@@ -13,7 +13,7 @@ import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { faviconHostnameOf } from "../../insiden/data/social-link.util";
 import { humanizeSince } from "../../spotting/data/humanize-since.util";
-import { LinePulse } from "../data/home.queries";
+import { LinePulse } from "../data/home-board.queries";
 import { LineStatusSheetService } from "../data/line-status-sheet.service";
 import { passengerLabel, passengerVariant } from "../data/passenger-status.util";
 import type { StatusConfidence } from "../data/status-confidence.util";
@@ -231,6 +231,7 @@ const MAX_PULSE_LINKS = 5;
             size="sm"
             variant="outline"
             [routerLink]="['/spotting', line().id, 'details']"
+            [attr.aria-label]="'Details for ' + line().displayName"
             data-testid="line-card-details"
             class="w-full sm:w-auto"
           >
@@ -239,6 +240,7 @@ const MAX_PULSE_LINKS = 5;
           <button
             hlmBtn
             size="sm"
+            [attr.aria-label]="'Report delay on ' + line().displayName"
             data-testid="submit-line-status"
             class="w-full sm:w-auto"
             (click)="sheet.openFor(line().id)"

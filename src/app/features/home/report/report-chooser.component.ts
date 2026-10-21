@@ -1,5 +1,4 @@
-import { isPlatformBrowser } from "@angular/common";
-import { Component, PLATFORM_ID, computed, inject, signal } from "@angular/core";
+import { Component, computed, inject, signal } from "@angular/core";
 import { Router } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -11,6 +10,7 @@ import {
   lucideClock,
 } from "@ng-icons/lucide";
 
+import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmInput } from "../../../ui/input/input";
@@ -19,7 +19,7 @@ import { IncidentSheetService } from "../../insiden/data/incident-sheet.service"
 import { LinkSheetService } from "../../insiden/data/link-sheet.service";
 import { ReportSheetService } from "../../spotting/data/report-sheet.service";
 import { HomeStore } from "../data/home.store";
-import type { LinePulse } from "../data/home.queries";
+import type { LinePulse } from "../data/home-board.queries";
 import { LineStatusSheetService } from "../data/line-status-sheet.service";
 import { passengerLabel } from "../data/passenger-status.util";
 import { filterChooserLines, orderChooserLines } from "./report-chooser-order.util";
@@ -205,6 +205,22 @@ const TILES: readonly ChooserTile[] = [
             }
           </div>
         } @else {
+          @if (_lastLine(); as last) {
+            <!-- The repeat-report shortcut: the line the reader last reported on, as one tap. It sits
+                 above the tiles because a repeat report is the common case on a phone, where the hero's
+                 own shortcut is out of sight. It goes straight to the line sheet, skipping the picker. -->
+            <div class="mb-3">
+              <button
+                hlmBtn
+                variant="outline"
+                class="h-11 max-w-full justify-start"
+                data-testid="chooser-report-last"
+                (click)="onReportLast(last)"
+              >
+                <span class="truncate">Report on {{ last.displayName }}</span>
+              </button>
+            </div>
+          }
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="chooser-tiles">
             @for (tile of TILES; track tile.intent) {
               <button
@@ -270,7 +286,7 @@ export class ReportChooserComponent {
   private readonly preferences = inject(PreferencesService);
   private readonly store = inject(HomeStore);
   private readonly router = inject(Router);
-  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  private readonly isBrowser = injectIsBrowser();
 
   protected readonly TILES = TILES;
 
@@ -285,6 +301,12 @@ export class ReportChooserComponent {
   protected readonly query = signal("");
 
   protected readonly _hasLines = computed(() => this.store.lines().length > 0);
+
+  /** The remembered line, resolved against the lines on screen; `null` hides the shortcut entirely. */
+  protected readonly _lastLine = computed<LinePulse | null>(() => {
+    const id = this.preferences.lastReportedLineId();
+    return id === null ? null : (this.store.lines().find((line) => line.id === id) ?? null);
+  });
 
   protected readonly _visibleLines = computed<LinePulse[]>(() =>
     filterChooserLines(
@@ -354,6 +376,13 @@ export class ReportChooserComponent {
     this.incidentSheet.open();
     this.chooser.setOpen(false);
     void this.router.navigate(["/insiden"]);
+  }
+
+  /** The repeat-report shortcut. Same order as a line pick: open the sheet, then close the chooser. */
+  protected onReportLast(line: LinePulse): void {
+    this.preferences.pushRecentLine(line.id);
+    this.lineStatusSheet.openFor(line.id);
+    this.chooser.setOpen(false);
   }
 
   protected onLineChosen(line: LinePulse): void {

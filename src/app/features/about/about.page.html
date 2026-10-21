@@ -1,7 +1,7 @@
 <app-nav />
 <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 sm:p-6 lg:w-[90%]">
   <main class="flex flex-1 flex-col gap-10">
-    <div class="flex items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold">About the project</h1>
       <div class="flex items-center gap-2">
         <a
@@ -13,6 +13,8 @@
           rel="noopener noreferrer"
         >
           View source on GitHub
+          <app-external-link-icon />
+          <span class="sr-only">(opens in new tab)</span>
         </a>
         @if (isAdmin() && !isLoading() && !isError() && !editMode()) {
           <button hlmBtn variant="outline" size="sm" (click)="beginEdit()">Edit</button>
@@ -21,320 +23,102 @@
     </div>
 
     @if (isLoading()) {
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-3" aria-busy="true">
+        <span class="sr-only" role="status">Loading the about page…</span>
         <div hlmSkeleton class="h-24 w-full"></div>
         <div hlmSkeleton class="h-24 w-full"></div>
       </div>
     } @else if (isError()) {
-      <div class="flex flex-col items-start gap-3 rounded-lg border border-destructive p-4">
+      <div
+        class="flex flex-col items-start gap-3 rounded-lg border border-destructive p-4"
+        role="alert"
+      >
         <p class="text-sm font-medium">Couldn't load the about page. Please try again.</p>
         <button hlmBtn variant="outline" size="sm" (click)="retry()">Retry</button>
       </div>
     } @else {
-      @if (!editMode()) {
-        <input
-          hlmInput
-          type="search"
-          placeholder="Search projects, personnel, tech stack…"
-          [value]="searchTerm()"
-          (input)="searchTerm.set($any($event.target).value)"
-        />
+      @if (!editMode() && !isEmptyDoc()) {
+        <div class="flex items-center gap-2">
+          <input
+            hlmInput
+            class="min-w-0 flex-1"
+            type="search"
+            aria-label="Search projects, personnel, tech stack"
+            placeholder="Search projects, personnel, tech stack…"
+            [value]="searchTerm()"
+            (input)="onSearch($event)"
+          />
+          @if (searchTerm()) {
+            <button hlmBtn variant="ghost" size="sm" (click)="clearSearch()">Clear</button>
+          }
+        </div>
+      }
+
+      @if (!editMode() && sectionLinks().length > 1) {
+        <nav aria-label="On this page" class="flex flex-wrap gap-2">
+          @for (link of sectionLinks(); track link.id) {
+            <button hlmBtn variant="outline" size="sm" (click)="jumpTo(link.id)">
+              {{ link.label }}
+            </button>
+          }
+        </nav>
       }
 
       @if (isAdmin() && editMode()) {
-        <section class="flex flex-col gap-6 rounded-lg border p-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold">Edit about page</h2>
-            <div class="flex gap-2">
-              <button hlmBtn variant="ghost" size="sm" (click)="cancelEdit()">Cancel</button>
-              <button hlmBtn size="sm" (click)="saveDraft()">Save</button>
-            </div>
+        @defer (on immediate) {
+          <app-about-editor
+            [initial]="data()"
+            [saving]="saving()"
+            (submitted)="saveDoc($event)"
+            (dismissed)="cancelEdit()"
+          />
+        } @loading {
+          <div class="flex flex-col gap-3" aria-busy="true">
+            <span class="sr-only" role="status">Loading the editor…</span>
+            <div hlmSkeleton class="h-24 w-full"></div>
+            <div hlmSkeleton class="h-24 w-full"></div>
           </div>
-
-          <div class="flex flex-col gap-2">
-            <label class="text-sm font-medium">About the project</label>
-            <textarea
-              hlmInput
-              rows="5"
-              [value]="draft()?.aboutProject"
-              (input)="patchDraft({ aboutProject: $any($event.target).value })"
-            ></textarea>
+        } @error {
+          <div
+            class="flex flex-col items-start gap-3 rounded-lg border border-destructive p-4"
+            role="alert"
+          >
+            <p class="text-sm font-medium">Couldn't load the editor.</p>
+            <button hlmBtn variant="outline" size="sm" (click)="cancelEdit()">Close</button>
           </div>
-
-          <div class="flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold">Projects</h3>
-              <button hlmBtn variant="outline" size="sm" (click)="addProject()">Add project</button>
-            </div>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              @for (project of draft()?.projects; track $index) {
-                <div hlmCard class="flex flex-col gap-3 p-4">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      hlmInput
-                      class="min-w-40 flex-1"
-                      placeholder="Name"
-                      [value]="project.name"
-                      (input)="updateProject($index, 'name', $any($event.target).value)"
-                    />
-                    <select
-                      hlmSelect
-                      class="w-32"
-                      [value]="project.status"
-                      (change)="updateProject($index, 'status', $any($event.target).value)"
-                    >
-                      <option value="alpha">alpha</option>
-                      <option value="beta">beta</option>
-                      <option value="stable">stable</option>
-                      <option value="planned">planned</option>
-                    </select>
-                    <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <hlm-checkbox
-                        [checked]="project.display"
-                        (checkedChange)="updateProject($index, 'display', $event)"
-                      />
-                      Show
-                    </label>
-                    <button hlmBtn variant="ghost" size="sm" (click)="removeProject($index)">
-                      Remove
-                    </button>
-                  </div>
-                  <input
-                    hlmInput
-                    placeholder="Start date (YYYY-MM-DD)"
-                    [value]="project.startDate"
-                    (input)="updateProject($index, 'startDate', $any($event.target).value)"
-                  />
-                  <textarea
-                    hlmInput
-                    rows="2"
-                    placeholder="Description"
-                    [value]="project.description"
-                    (input)="updateProject($index, 'description', $any($event.target).value)"
-                  ></textarea>
-                </div>
-              }
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold">Personnel</h3>
-              <button hlmBtn variant="outline" size="sm" (click)="addPersonnel()">
-                Add person
-              </button>
-            </div>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              @for (person of draft()?.personnel; track $index) {
-                <div hlmCard class="flex flex-col gap-3 p-4">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      hlmInput
-                      class="min-w-40 flex-1"
-                      placeholder="Name"
-                      [value]="person.name"
-                      (input)="updatePersonnel($index, 'name', $any($event.target).value)"
-                    />
-                    <input
-                      hlmInput
-                      class="w-24"
-                      type="number"
-                      placeholder="Order"
-                      [value]="person.order"
-                      (input)="
-                        updatePersonnel($index, 'order', asNumber($any($event.target).value))
-                      "
-                    />
-                    <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <hlm-checkbox
-                        [checked]="person.display"
-                        (checkedChange)="updatePersonnel($index, 'display', $event)"
-                      />
-                      Show
-                    </label>
-                    <button hlmBtn variant="ghost" size="sm" (click)="removePersonnel($index)">
-                      Remove
-                    </button>
-                  </div>
-                  <input
-                    hlmInput
-                    placeholder="Title"
-                    [value]="person.title"
-                    (input)="updatePersonnel($index, 'title', $any($event.target).value)"
-                  />
-                  <input
-                    hlmInput
-                    placeholder="Avatar image URL"
-                    [value]="person.avatar"
-                    (input)="updatePersonnel($index, 'avatar', $any($event.target).value)"
-                  />
-                  <textarea
-                    hlmInput
-                    rows="2"
-                    placeholder="Description"
-                    [value]="person.description"
-                    (input)="updatePersonnel($index, 'description', $any($event.target).value)"
-                  ></textarea>
-                  <div class="flex flex-col gap-2">
-                    <div class="text-xs font-medium text-muted-foreground">Socials</div>
-                    @for (social of person.socials; track socialIndex; let socialIndex = $index) {
-                      <div class="flex flex-wrap items-center gap-2">
-                        <input
-                          hlmInput
-                          class="min-w-24"
-                          placeholder="Name"
-                          [value]="social.name"
-                          (input)="
-                            updateSocial($index, socialIndex, 'name', $any($event.target).value)
-                          "
-                        />
-                        <input
-                          hlmInput
-                          class="flex-1"
-                          placeholder="https://…"
-                          [value]="social.link"
-                          (input)="
-                            updateSocial($index, socialIndex, 'link', $any($event.target).value)
-                          "
-                        />
-                        <button
-                          hlmBtn
-                          variant="ghost"
-                          size="sm"
-                          (click)="removeSocial($index, socialIndex)"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    }
-                    <button hlmBtn variant="outline" size="sm" (click)="addSocial($index)">
-                      Add social
-                    </button>
-                  </div>
-                </div>
-              }
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold">Tech Stack &amp; Open Source</h3>
-              <button hlmBtn variant="outline" size="sm" (click)="addTechStack()">
-                Add tech stack
-              </button>
-            </div>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              @for (stack of draft()?.techStacks; track $index) {
-                <div hlmCard class="flex flex-col gap-3 p-4">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      hlmInput
-                      class="min-w-40 flex-1"
-                      placeholder="Name"
-                      [value]="stack.name"
-                      (input)="updateTechStack($index, 'name', $any($event.target).value)"
-                    />
-                    <button hlmBtn variant="ghost" size="sm" (click)="removeTechStack($index)">
-                      Remove
-                    </button>
-                  </div>
-                  <input
-                    hlmInput
-                    placeholder="Icon image URL"
-                    [value]="stack.iconUrl"
-                    (input)="updateTechStack($index, 'iconUrl', $any($event.target).value)"
-                  />
-                  <input
-                    hlmInput
-                    placeholder="URL"
-                    [value]="stack.url"
-                    (input)="updateTechStack($index, 'url', $any($event.target).value)"
-                  />
-                  <textarea
-                    hlmInput
-                    rows="2"
-                    placeholder="Description"
-                    [value]="stack.description"
-                    (input)="updateTechStack($index, 'description', $any($event.target).value)"
-                  ></textarea>
-                </div>
-              }
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold">Other Community Projects</h3>
-              <button hlmBtn variant="outline" size="sm" (click)="addCommunityProject()">
-                Add community project
-              </button>
-            </div>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              @for (project of draft()?.communityProjects; track $index) {
-                <div hlmCard class="flex flex-col gap-3 p-4">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <input
-                      hlmInput
-                      class="min-w-40 flex-1"
-                      placeholder="Name"
-                      [value]="project.name"
-                      (input)="updateCommunityProject($index, 'name', $any($event.target).value)"
-                    />
-                    <button
-                      hlmBtn
-                      variant="ghost"
-                      size="sm"
-                      (click)="removeCommunityProject($index)"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  <input
-                    hlmInput
-                    placeholder="Icon image URL"
-                    [value]="project.iconUrl"
-                    (input)="updateCommunityProject($index, 'iconUrl', $any($event.target).value)"
-                  />
-                  <input
-                    hlmInput
-                    placeholder="URL"
-                    [value]="project.url"
-                    (input)="updateCommunityProject($index, 'url', $any($event.target).value)"
-                  />
-                  <textarea
-                    hlmInput
-                    rows="2"
-                    placeholder="Description"
-                    [value]="project.description"
-                    (input)="
-                      updateCommunityProject($index, 'description', $any($event.target).value)
-                    "
-                  ></textarea>
-                </div>
-              }
-            </div>
-          </div>
-
-          <div class="flex justify-end gap-2">
-            <button hlmBtn variant="ghost" (click)="cancelEdit()">Cancel</button>
-            <button hlmBtn (click)="saveDraft()">Save</button>
-          </div>
-        </section>
+        }
       }
 
       <section class="flex flex-col gap-4">
         @if (aboutProject()) {
-          <p class="whitespace-pre-wrap text-sm">{{ aboutProject() }}</p>
+          <p class="max-w-prose whitespace-pre-wrap text-base">{{ aboutProject() }}</p>
         }
 
         <a
           routerLink="/methodology"
-          class="text-muted-foreground hover:text-foreground self-start text-sm underline"
+          class="text-muted-foreground hover:text-foreground self-start text-sm underline focus-visible:ring-ring/50 rounded-sm focus-visible:ring-3 focus-visible:outline-none"
         >
           How this is counted
         </a>
 
+        @if (isEmptyDoc() && !editMode()) {
+          <p class="text-muted-foreground text-sm" data-testid="about-empty">
+            Nothing has been published on this page yet.
+          </p>
+        } @else if (noResults()) {
+          <p class="text-muted-foreground text-sm" role="status" data-testid="about-no-results">
+            No results for “{{ searchTerm().trim() }}”.
+          </p>
+        }
+
         @if (projects().length > 0) {
+          <h2
+            id="projects"
+            class="text-lg font-semibold scroll-mt-20 focus:outline-none"
+            tabindex="-1"
+          >
+            Projects
+          </h2>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             @for (project of projects(); track project.name) {
               <div hlmCard>
@@ -346,6 +130,9 @@
                 </div>
                 <div hlmCardContent>
                   <p class="text-muted-foreground text-sm">{{ project.description }}</p>
+                  @if (projectStart(project); as started) {
+                    <p class="text-muted-foreground text-xs">{{ started }}</p>
+                  }
                 </div>
               </div>
             }
@@ -363,11 +150,12 @@
             href="https://opencollective.com/mlptf/projects/community-site"
             target="_blank"
             rel="noopener noreferrer"
-            class="self-start"
+            class="self-start focus-visible:ring-ring/50 rounded-sm focus-visible:ring-3 focus-visible:outline-none"
           >
             <img
               src="https://opencollective.com/mlptf/contribute/button@2x.png?color=blue"
-              alt="Donate on Open Collective"
+              alt="Donate on Open Collective (opens in new tab)"
+              height="40"
               class="h-10"
             />
           </a>
@@ -381,53 +169,97 @@
         [label]="'Advertisement'"
       />
 
-      @if (personnel().length > 0) {
+      @if (activePersonnel().length > 0 || retiredPersonnel().length > 0) {
         <section class="flex flex-col gap-4">
-          <h1 class="text-2xl font-bold">About the team</h1>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            @for (person of personnel(); track person.name) {
-              <div hlmCard>
-                <div hlmCardContent class="flex-row items-center gap-3">
-                  @if (person.avatar) {
-                    <img
-                      [src]="person.avatar"
-                      [alt]="person.name"
-                      class="size-12 rounded-full object-cover"
-                    />
+          <h2 id="team" class="text-lg font-semibold scroll-mt-20 focus:outline-none" tabindex="-1">
+            About the team
+          </h2>
+          <ng-template #personCard let-person>
+            <div hlmCard>
+              <div hlmCardContent class="flex-row items-center gap-3">
+                <app-avatar [name]="person.name" [src]="person.avatar" />
+                <div class="flex flex-col">
+                  <span class="font-medium">{{ person.name }}</span>
+                  <span class="text-muted-foreground text-xs">{{ person.title }}</span>
+                  @if (personPeriod(person); as period) {
+                    <span class="text-muted-foreground text-xs">{{ period }}</span>
                   }
-                  <div class="flex flex-col">
-                    <span class="font-medium">{{ person.name }}</span>
-                    <span class="text-muted-foreground text-xs">{{ person.title }}</span>
-                  </div>
                 </div>
-                @if (person.description) {
-                  <div hlmCardContent>
-                    <p class="text-muted-foreground text-sm">{{ person.description }}</p>
-                  </div>
-                }
-                @if (person.socials.length > 0) {
-                  <div hlmCardContent class="flex-row gap-3">
-                    @for (social of person.socials; track social.link) {
-                      <a
-                        [href]="social.link"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="text-muted-foreground hover:text-foreground text-xs underline"
-                      >
-                        {{ social.name }}
-                      </a>
-                    }
-                  </div>
+              </div>
+              @if (person.description) {
+                <div hlmCardContent>
+                  <p class="text-muted-foreground text-sm">{{ person.description }}</p>
+                </div>
+              }
+              @if (person.socials.length > 0) {
+                <div hlmCardContent class="flex-row gap-3">
+                  @for (social of person.socials; track social.link) {
+                    <a
+                      [href]="social.link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs underline focus-visible:ring-ring/50 rounded-sm focus-visible:ring-3 focus-visible:outline-none"
+                    >
+                      {{ social.name }}
+                      <app-external-link-icon />
+                      <span class="sr-only">— {{ person.name }} (opens in new tab)</span>
+                    </a>
+                  }
+                </div>
+              }
+            </div>
+          </ng-template>
+          @if (activePersonnel().length > 0) {
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              @for (person of activePersonnel(); track person.name) {
+                <ng-container
+                  [ngTemplateOutlet]="personCard"
+                  [ngTemplateOutletContext]="{ $implicit: person }"
+                />
+              }
+            </div>
+          }
+          @if (retiredPersonnel().length > 0) {
+            <details class="group rounded-lg border" data-testid="personnel-retired">
+              <summary
+                class="focus-visible:ring-ring/50 flex cursor-pointer items-center gap-2 rounded-lg p-3 text-sm font-medium focus-visible:ring-3 focus-visible:outline-none"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  class="text-muted-foreground size-3.5 shrink-0 transition-transform duration-150 group-open:rotate-180"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+                Retired ({{ retiredPersonnel().length }})
+              </summary>
+              <div class="grid grid-cols-1 gap-3 p-3 pt-0 sm:grid-cols-2 lg:grid-cols-3">
+                @for (person of retiredPersonnel(); track person.name) {
+                  <ng-container
+                    [ngTemplateOutlet]="personCard"
+                    [ngTemplateOutletContext]="{ $implicit: person }"
+                  />
                 }
               </div>
-            }
-          </div>
+            </details>
+          }
         </section>
       }
 
       @if (techStacks().length > 0) {
         <section class="flex flex-col gap-4">
-          <h1 class="text-2xl font-bold">Tech Stack &amp; Open Source</h1>
+          <h2
+            id="tech-stack"
+            class="text-lg font-semibold scroll-mt-20 focus:outline-none"
+            tabindex="-1"
+          >
+            Tech Stack &amp; Open Source
+          </h2>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             @for (stack of techStacks(); track stack.name) {
               <a
@@ -435,13 +267,23 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 hlmCard
-                class="gap-3 hover:bg-muted/50"
+                class="gap-3 hover:bg-muted/50 focus-visible:ring-ring/50 focus-visible:ring-3 focus-visible:outline-none"
               >
                 <div class="flex items-center gap-3">
                   @if (stack.iconUrl) {
-                    <img [src]="stack.iconUrl" [alt]="stack.name" class="size-8 object-contain" />
+                    <img
+                      [src]="stack.iconUrl"
+                      alt=""
+                      width="32"
+                      height="32"
+                      loading="lazy"
+                      decoding="async"
+                      class="size-8 object-contain"
+                    />
                   }
                   <span class="font-medium">{{ stack.name }}</span>
+                  <app-external-link-icon class="text-muted-foreground ml-auto" />
+                  <span class="sr-only">(opens in new tab)</span>
                 </div>
                 @if (stack.description) {
                   <p class="text-muted-foreground text-sm">{{ stack.description }}</p>
@@ -454,7 +296,13 @@
 
       @if (communityProjects().length > 0) {
         <section class="flex flex-col gap-4">
-          <h1 class="text-2xl font-bold">Other Community Projects</h1>
+          <h2
+            id="community"
+            class="text-lg font-semibold scroll-mt-20 focus:outline-none"
+            tabindex="-1"
+          >
+            Other Community Projects
+          </h2>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             @for (project of communityProjects(); track project.name) {
               <a
@@ -462,17 +310,23 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 hlmCard
-                class="gap-3 hover:bg-muted/50"
+                class="gap-3 hover:bg-muted/50 focus-visible:ring-ring/50 focus-visible:ring-3 focus-visible:outline-none"
               >
                 <div class="flex items-center gap-3">
                   @if (project.iconUrl) {
                     <img
                       [src]="project.iconUrl"
-                      [alt]="project.name"
+                      alt=""
+                      width="32"
+                      height="32"
+                      loading="lazy"
+                      decoding="async"
                       class="size-8 object-contain"
                     />
                   }
                   <span class="font-medium">{{ project.name }}</span>
+                  <app-external-link-icon class="text-muted-foreground ml-auto" />
+                  <span class="sr-only">(opens in new tab)</span>
                 </div>
                 @if (project.description) {
                   <p class="text-muted-foreground text-sm">{{ project.description }}</p>

@@ -10,21 +10,33 @@ import {
 
 /**
  * Pure helpers for the /about admin editor. The `public/about` Firestore doc is hand-edited
- * legacy content: not every entry reliably carries every field (see the `socials ?? []`
- * comment in about.page.ts), so these defensively normalize on read and sanitize on write.
+ * legacy content: not every entry reliably carries every field, so these defensively normalize
+ * on read and sanitize on write.
  */
 
 /** Defaults injected when a doc field is missing so the editor can bind every input safely. */
 export function draftFromDoc(data: PublicAboutDocument): PublicAboutDocument {
   return {
     aboutProject: data.aboutProject ?? "",
-    projects: (data.projects ?? []).map((p) => ({ ...p, description: p.description ?? "" })),
+    projects: (data.projects ?? []).map((p) => ({
+      ...p,
+      name: p.name ?? "",
+      description: p.description ?? "",
+      // The public page hides rows without `display: true`; show the editor what visitors see
+      // rather than letting sanitizeDraft's `?? true` flip a hidden row to visible on save.
+      display: p.display ?? false,
+    })),
     personnel: (data.personnel ?? []).map((p) => ({
       ...p,
+      name: p.name ?? "",
+      display: p.display ?? false,
       avatar: p.avatar ?? "",
       title: p.title ?? "",
       description: p.description ?? "",
-      socials: (p.socials ?? []).map((s) => ({ ...s })),
+      retired: p.retired ?? false,
+      startDate: p.startDate ?? "",
+      endDate: p.endDate ?? "",
+      socials: (p.socials ?? []).map((s) => ({ ...s, name: s.name ?? "", link: s.link ?? "" })),
     })),
     techStacks: (data.techStacks ?? []).map((s) => ({
       name: s.name ?? "",
@@ -65,6 +77,9 @@ export function sanitizeDraft(draft: PublicAboutDocument): PublicAboutDocument {
         title: p.title ?? "",
         description: p.description ?? "",
         display: p.display ?? true,
+        retired: p.retired ?? false,
+        startDate: (p.startDate ?? "").trim(),
+        endDate: (p.endDate ?? "").trim(),
         order: p.order ?? 0,
         socials: (p.socials ?? []).filter((s) => s.name.trim() !== "" && s.link.trim() !== ""),
       })),
@@ -92,7 +107,18 @@ export function emptyProject(): Project {
 }
 
 export function emptyPersonnel(order: number): Personnel {
-  return { name: "", avatar: "", title: "", description: "", display: true, order, socials: [] };
+  return {
+    name: "",
+    avatar: "",
+    title: "",
+    description: "",
+    display: true,
+    retired: false,
+    startDate: "",
+    endDate: "",
+    order,
+    socials: [],
+  };
 }
 
 export function emptyTechStack(): TechStack {
@@ -107,7 +133,7 @@ export function emptySocial(): PersonnelSocial {
   return { name: "", link: "", type: "github" };
 }
 
-/** Projects visible on the page, matching the query, newest first by start date. */
+/** Projects visible on the page, matching the query, oldest first by start date. */
 export function filterAndSortProjects(projects: Project[], query: string): Project[] {
   const q = query.trim().toLowerCase();
   return projects
@@ -123,7 +149,13 @@ export function filterPersonnel(personnel: Personnel[], query: string): Personne
     .filter((p) => p.display && p.name)
     .filter((p) => !q || [p.name, p.title, p.description].some((s) => s?.toLowerCase().includes(q)))
     .sort((a, b) => a.order - b.order)
-    .map((p) => ({ ...p, socials: p.socials ?? [] }));
+    .map((p) => ({
+      ...p,
+      retired: !!p.retired,
+      startDate: p.startDate ?? "",
+      endDate: p.endDate ?? "",
+      socials: p.socials ?? [],
+    }));
 }
 
 export function filterTechStacks(stacks: TechStack[], query: string): TechStack[] {
@@ -141,4 +173,86 @@ export function filterCommunityProjects(
   return (projects ?? []).filter(
     (p) => !q || [p.name, p.description].some((t) => t?.toLowerCase().includes(q)),
   );
+}
+
+// --- Personnel period display helpers -------------------------------------
+
+/** Fixed month labels so "MMM YYYY" never depends on the runtime locale. */
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** Parses a month-precision "YYYY-MM" (leniently "YYYY-MM-DD") to a local-time month start. */
+function parseMonth(value: string): Date | undefined {
+  const match = /^(\d{4})-(\d{2})/.exec((value ?? "").trim());
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return undefined;
+  // Local-time constructor, NOT `new Date("YYYY-MM")` which parses as UTC.
+  return new Date(year, month - 1, 1);
+}
+
+function monthLabel(date: Date): string {
+  return `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/** "Jan 2024 - Present" / "Feb 2020 - Nov 2022", or "" when the start is missing/unparseable. */
+export function formatPeriod(startDate: string, endDate: string): string {
+  const start = parseMonth(startDate);
+  if (!start) return "";
+  const end = parseMonth(endDate);
+  return `${monthLabel(start)} - ${end ? monthLabel(end) : "Present"}`;
+}
+
+/**
+ * "Started Jan 2024" for a project card, or "" when there is nothing to say: no usable start date,
+ * or a `planned` project (its date, if any, is a target rather than a start).
+ */
+export function formatProjectStart(project: Pick<Project, "startDate" | "status">): string {
+  if (project.status === "planned") return "";
+  const start = parseMonth(project.startDate);
+  return start ? `Started ${monthLabel(start)}` : "";
+}
+
+/** Humanized whole-month tenure, e.g. "2 years 3 months"; negative spans clamp to "Less than a month". */
+export function formatElapsed(startDate: string, endDate: string, now: Date = new Date()): string {
+  const start = parseMonth(startDate);
+  if (!start) return "";
+  const end = parseMonth(endDate) ?? now;
+  const months = Math.max(
+    0,
+    (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()),
+  );
+  if (months < 1) return "Less than a month";
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  const parts: string[] = [];
+  if (years > 0) parts.push(`${years} ${years === 1 ? "year" : "years"}`);
+  if (rest > 0) parts.push(`${rest} ${rest === 1 ? "month" : "months"}`);
+  return parts.join(" ");
+}
+
+/** Composed "Jan 2024 - Present · 2 years 3 months", or "" when there is no period to show. */
+export function formatPersonPeriod(
+  person: Pick<Personnel, "startDate" | "endDate">,
+  now: Date = new Date(),
+): string {
+  const startDate = person?.startDate ?? "";
+  const endDate = person?.endDate ?? "";
+  const period = formatPeriod(startDate, endDate);
+  if (!period) return "";
+  const elapsed = formatElapsed(startDate, endDate, now);
+  return elapsed ? `${period} · ${elapsed}` : period;
 }

@@ -5,7 +5,8 @@ import {
   metricDoc,
   renderMethodologyCopy,
 } from "../../../core/methodology/methodology-render.util";
-import type { LinePulse, LineStatus, PassengerStatus } from "./home.queries";
+import type { LinePulse } from "./home-board.queries";
+import type { LineStatus, PassengerStatus } from "./home.queries";
 import {
   LINE_STATUS_SEVERITY_RANK,
   NEEDS_ATTENTION_PASSENGER_RANK,
@@ -30,7 +31,6 @@ function makeLine(overrides: Partial<LinePulse> = {}): LinePulse {
     inServiceVehicleCount: 12,
     totalVehicleCount: 16,
     passengerStatus: "NORMAL",
-    passengerStatusMessage: null,
     statusReportCount: 2,
     vehicleStatusCounts: [],
     passengerStatusCount: 1,
