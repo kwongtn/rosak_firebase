@@ -199,12 +199,18 @@ describe("app routes: what main.ts pulls into the initial bundle", () => {
     ).toEqual([]);
   });
 
-  it("statically imports no package that only a lazy page uses: markdown", () => {
+  it("statically imports no package that only a lazy page uses: markdown, reCAPTCHA, forms", () => {
     const { packages } = eagerImports();
 
     // As above, the walk has to see the real imports.
     expect(packages).toEqual(expect.arrayContaining(["@angular/core", "@sentry/angular"]));
     // ngx-markdown with marked is about 69 kB, for IncidentCardComponent alone, which provides it.
-    expect(packages.filter((name) => /^(?:ngx-markdown|marked)(?:\/|$)/.test(name))).toEqual([]);
+    // ng-recaptcha-2 brings @angular/forms, about 52 kB together, for /console/spotting alone,
+    // whose route provides it.
+    expect(
+      packages.filter((name) =>
+        /^(?:ngx-markdown|marked|ng-recaptcha-2|@angular\/forms)(?:\/|$)/.test(name),
+      ),
+    ).toEqual([]);
   });
 });

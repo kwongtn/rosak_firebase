@@ -91,8 +91,8 @@ function emptyFilterForm(): FilterFormModel {
  *
  * `markAsRead` is the one mutation in this app that still needs a real reCAPTCHA v3 token —
  * confirmed the backend actively enforces `IsRecaptchaChallengePassed` on it (unlike `addEvent`,
- * where that check is commented out server-side), so this page is also the reason
- * `RECAPTCHA_V3_SITE_KEY` is provided in app.config.ts.
+ * where that check is commented out server-side), so its route in console.routes.ts provides
+ * `RECAPTCHA_V3_SITE_KEY` and the ng-recaptcha-2 services.
  */
 @Component({
   selector: "app-console",

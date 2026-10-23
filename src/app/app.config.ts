@@ -15,14 +15,12 @@ import {
   withPreloading,
 } from "@angular/router";
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
-import { RECAPTCHA_V3_SITE_KEY, ReCaptchaV3Service, RecaptchaLoaderService } from "ng-recaptcha-2";
 import { provideServiceWorker } from "@angular/service-worker";
 import * as Sentry from "@sentry/angular";
 
 import { routes } from "./app.routes";
 import { authInterceptor } from "./core/http/auth.interceptor";
 import { provideClientHydration, withHttpTransferCacheOptions } from "@angular/platform-browser";
-import { environment } from "../environments/environment";
 import { NewVersionService } from "./core/version/new-version.service";
 import { isChunkLoadError } from "./core/version/chunk-load-error.util";
 import { HoverPreloadStrategy } from "./core/routing/hover-preload.strategy";
@@ -158,16 +156,6 @@ export const appConfig: ApplicationConfig = {
     // Angular 22's HttpClient uses the Fetch API by default — no withFetch() needed. The interceptor
     // signs backend requests with the viewer's token (see core/http/auth.interceptor.ts).
     provideHttpClient(withInterceptors([authInterceptor])),
-    // Only console's markAsRead mutation needs this today — the backend still actively enforces
-    // IsRecaptchaChallengePassed there (unlike addEvent, where it's been disabled server-side).
-    { provide: RECAPTCHA_V3_SITE_KEY, useValue: environment.captcha.siteKey },
-    // ng-recaptcha-2's own services are plain `@Injectable()` with no `providedIn` — unlike most
-    // Angular libraries, importing the class isn't enough; they need explicit registration here,
-    // or `inject(ReCaptchaV3Service)` in ConsolePage throws NG0201 (confirmed: this crashed SSR
-    // rendering entirely for /console, surfacing as a plain Express 404 rather than any visible
-    // Angular error).
-    ReCaptchaV3Service,
-    RecaptchaLoaderService,
     // Angular's service worker (ngsw-config.json; only the production build emits ngsw-worker.js):
     // it precaches the hashed JS/CSS and the CSR shell. Navigations try the network first, so SSR
     // still answers every one online; the cached CSR shell is only the offline fallback. Off under
