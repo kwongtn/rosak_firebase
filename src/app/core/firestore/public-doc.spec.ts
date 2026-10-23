@@ -74,6 +74,8 @@ describe("publicDocResource", () => {
     expect(request.request.method).toBe("GET");
     expect(request.request.url).toMatch(/^https:\/\/firestore\.googleapis\.com\/v1\/projects\//);
     expect(request.request.headers.keys()).toEqual([]);
+    // A stalled read gives up instead of holding the server render.
+    expect(request.request.timeout).toBe(5_000);
     expect(doc.isLoading()).toBe(true);
 
     request.flush({ name: "…/public/about", fields: { title: { stringValue: "Hello" } } });

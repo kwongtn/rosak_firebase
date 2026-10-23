@@ -45,10 +45,14 @@ const DOCUMENTS_URL = `https://firestore.googleapis.com/v1/projects/${environmen
  * referrers would fail on the server, which sends none).
  */
 export function publicDocResource<T>(name: string) {
-  const resource = httpResource(() => `${DOCUMENTS_URL}/public/${name}`, {
-    parse: (raw) =>
-      decodeFirestoreFields((raw as { fields?: Record<string, FirestoreValue> }).fields) as T,
-  });
+  // A stalled read must not hold the server render; after a timeout the browser reads again.
+  const resource = httpResource(
+    () => ({ url: `${DOCUMENTS_URL}/public/${name}`, timeout: 5_000 }),
+    {
+      parse: (raw) =>
+        decodeFirestoreFields((raw as { fields?: Record<string, FirestoreValue> }).fields) as T,
+    },
+  );
   return {
     /** The document, or `undefined` while the first read runs, after an error, or when it does
      * not exist. */
