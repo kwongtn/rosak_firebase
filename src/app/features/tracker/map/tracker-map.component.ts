@@ -2,6 +2,7 @@ import {
   Component,
   Injector,
   OnDestroy,
+  ViewEncapsulation,
   afterNextRender,
   effect,
   inject,
@@ -42,6 +43,66 @@ const RAIL_LINE_FILE = "malaysia_railway.geo.json";
 @Component({
   selector: "app-tracker-map",
   template: '<div id="map" class="h-full w-full"></div>',
+  // Global rules (no encapsulation), because L7 builds the popup and logo DOM itself, outside this
+  // template. They ship with this lazy chunk rather than styles.css, so a route without a map never
+  // downloads them. L7's own CSS is not imported anywhere: `@antv/l7-component` injects it into
+  // <head> when its module loads (that sheet gives `.l7-marker` the `position: absolute` its
+  // left/top coordinates need), and `@antv/l7-map`'s sheet styles only L7's own base map, which
+  // this Mapbox-backed scene never creates.
+  encapsulation: ViewEncapsulation.None,
+  styles: `
+    /* Overrides @antv/l7's own default popup chrome (see rt-marker-layer.controller.ts /
+       vehicle-popup-content.ts) — its built-in .less styles hardcode a plain white box, a 3px
+       radius and a tiny native-looking close button, which reads as an unstyled foreign widget
+       dropped onto the map rather than part of this app. Only the "top" anchor variant is themed
+       since that's the only one this app ever uses (see the new Popup({ anchor: "top" }) call).
+       !important on every property here is deliberate, not sloppy: L7's own background: #fff
+       on this exact compound selector (.l7-popup .l7-popup-content) sits in the <style> tag
+       @antv/l7-component appends to <head> at runtime, with equal specificity, so which rule wins
+       would otherwise depend on which of the two tags lands later. That is what once made the popup
+       render a background frozen at white regardless of theme (only ever looking "fine" in light
+       mode, where white already happened to look plausible), confirmed by walking
+       document.styleSheets directly. !important is the one thing that reliably wins that
+       fight without depending on the injection order, a detail this app has no control over and
+       that could silently shift with an unrelated dependency bump. */
+    .l7-popup .l7-popup-content {
+      background: var(--popover) !important;
+      color: var(--popover-foreground) !important;
+      padding: 10px 12px !important;
+      border-radius: calc(var(--radius) - 2px) !important;
+      box-shadow:
+        0 4px 16px -4px rgb(0 0 0 / 25%),
+        0 0 0 1px var(--border) !important;
+    }
+    .l7-popup-close-button {
+      color: var(--muted-foreground) !important;
+      font-size: 16px !important;
+    }
+    .l7-popup-anchor-top .l7-popup-tip {
+      border-bottom-color: var(--popover) !important;
+    }
+
+    /* AntV L7's own vanity logo (.l7-control-logo, inside .l7-control-container's bottom-left
+       quadrant) — a raw DOM node the library injects itself (not something Angular templates here),
+       by default parked bottom-left at z-index 999. This is NOT map-tile attribution: Mapbox's own
+       required "© Mapbox © OpenStreetMap" control (.l7-control-attribution) is a separate element
+       this rule never touches, so hiding this one carries no tile-license implication.
+       On /tracker's mobile layout, the logo's default corner is the exact one
+       MobileLayerSheetComponent's bottom sheet lives in, and 999 comfortably outranks the sheet's own
+       z-30 — so it sat on top of, and blocked taps on, the sheet's header bar. An earlier revision
+       tried repositioning it to the top-right corner instead (12px, matching the floating nav pill's
+       own top-3/left-3 on the opposite corner) — confirmed still visibly wrong in a real mobile
+       browser even after that (this repo's own headless test setup can't render the underlying WebGL
+       map at all to debug further, and re-deriving the exact interaction across L7's several layers
+       of vendored quadrant/margin CSS wasn't worth it for what's ultimately a AntV-branded watermark,
+       not required attribution). Removing it outright below sm: is the reliable fix — nothing to
+       mis-position if it's never rendered. */
+    @media (max-width: 639px) {
+      .l7-control-container .l7-control-logo {
+        display: none !important;
+      }
+    }
+  `,
 })
 export class TrackerMapComponent implements OnDestroy {
   /** Emits true once the L7 scene, Mapbox, and initial data fetches have started. */

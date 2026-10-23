@@ -58,7 +58,7 @@ function textElement(tag: string, className: string, text: string): HTMLElement 
  * Builds the realtime marker popup's content element — plain Tailwind-classed DOM (not an Angular
  * component: L7's `Popup` mounts its content directly into the map's own DOM, outside Angular's
  * component tree, so there's nothing to bind to; Tailwind's utility classes are plain global CSS
- * and apply here exactly as anywhere else in the app). See styles.css's `.l7-popup-content`
+ * and apply here exactly as anywhere else in the app). See TrackerMapComponent's `.l7-popup-content`
  * override for the surrounding chrome (background/shadow/radius) this content sits inside.
  *
  * Every feed string goes in through `textContent`, so escaping is structural: a vehicle label of
