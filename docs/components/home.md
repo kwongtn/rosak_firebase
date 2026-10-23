@@ -28,8 +28,9 @@
   Firestore.
 - **Subcomponent map** (details in the sections below):
   - `home.page.ts` — the routed page: skip link (first child of `main`), nav → rider layout (board left
-    / feed right from `lg`; board above feed when stacked) **or** `app-pro-dashboard` → footer. Hosts
-    `app-report-chooser` (first sheet), the line-status sheet, the spotting `ReportFormComponent` in an
+    / feed right from `lg`; board above feed when stacked) **or** `app-pro-dashboard` (a deferred
+    block, its own chunk) → footer. Hosts `app-report-chooser` (first sheet), the line-status sheet
+    (both build their content on the first open), the spotting `ReportFormComponent` in an
     `hlm-sheet` (created only once that sheet opens), the shared `app-link-sheet` and the mobile action
     bar. Starts/stops the store's polling, adapts the store to the retry banner, sets the route's
     `<meta name="description">`. Link previews take their image and site name from the static tags in
@@ -894,7 +895,9 @@ hook); it is ONE `ng-template` (`#boardRow`, card for Needs attention, row elsew
   first).
 - 🔴 **The Pro heat grid mounts only when the effective view is `pro`** (`@if (_view() === "pro")`, the
   same `_view()` the controls row writes) and `embedHeatStrip` is on — it compares lines against each
-  other, costs a screen of width, and a Rider view must not pay for it.
+  other, costs a screen of width, and a Rider view must not pay for it. Inside that `@if` it is a
+  `@defer (on immediate)` block (with the `@if (true)` bind-in-place wrapper), so its code ships in a
+  lazy chunk with the Pro dashboard instead of in every Rider board.
 - **Controls row** (`board-controls`): operator-family chips (`board-family-<code>`; only with more than
   one family; derived from EVERY line so a chip survives a Pro filter hiding its lines; popover
   `line-status.operator-family`) and two labelled `role="group"` segmented controls of `aria-pressed`
@@ -1399,11 +1402,26 @@ rows.
 
 ```html
 @if (viewMode.view() === "pro") {
-<app-pro-dashboard />
+<div class="flex min-h-screen flex-col" data-testid="pro-dashboard-slot">
+  @defer (on immediate) { @if (true) { <app-pro-dashboard id="line-board" tabindex="-1" /> } }
+  @placeholder {
+  <div hlmSkeleton id="line-board" tabindex="-1" data-testid="pro-dashboard-placeholder"></div>
+  }
+</div>
 } @else {
 <div data-testid="home-panels">… the board + feed columns (board first) …</div>
 }
 ```
+
+🔴 **The dashboard is a lazy chunk.** Only the Pro branch is deferred, so a Rider visit never
+downloads or parses the bento (the board's embedded heat grid is deferred the same way). There are no
+hydrate triggers (`withIncrementalHydration()` is not enabled), so the server renders the PLACEHOLDER
+for `?view=pro`, without the widgets' reads in the HTML or TransferState, and the client loads and
+renders the dashboard right after hydration. The placeholder carries the skip link's `#line-board`
+target until then. `@if (true)` creates and binds the dashboard in the block's own refresh (without it
+the first frame painted unbound markup and the bento's own rows shifted), and the slot's
+`min-h-screen` holds the space through the one frame between the placeholder leaving and the
+dashboard's first render, which otherwise pulled the footer up into view and back.
 
 The hero, retry banner, footer, **every sheet** and the mobile action bar sit outside that branch, so a
 report, a link submission and a spotting entry run exactly the same code in both views — a "mode" that
@@ -1652,9 +1670,9 @@ hourly and the header says so).
 A `data-testid` on an `InfoPopover` is its **PANEL**, not the trigger — reach the trigger via
 `row.querySelector("app-info-popover")`.
 
-- **Page:** `home-skip-link`, `home-panels`, `line-board`, `home-mobile-bar`, `home-mobile-report`,
-  `home-mobile-spot`, `home-mobile-refresh`, `home-mobile-map`, `spotting-entry-sheet`,
-  `submit-spotting-entry`.
+- **Page:** `home-skip-link`, `home-panels`, `line-board`, `pro-dashboard-slot`,
+  `pro-dashboard-placeholder`, `home-mobile-bar`, `home-mobile-report`, `home-mobile-spot`,
+  `home-mobile-refresh`, `home-mobile-map`, `spotting-entry-sheet`, `submit-spotting-entry`.
 - **Feed:** `login-to-submit`, `advanced-input`, `feed-submit-error`, `duplicate-indicator`,
   `feed-scroll`, `feed-skeleton`, `feed-empty`, `feed-empty-copy`, `feed-empty-cta`, `feed-footer`,
   `feed-count`, `feed-load-more`, `feed-tab-today`, `feed-tab-lastweek` (panel DOM ids
@@ -1856,9 +1874,10 @@ accessible name and `focus-visible` ring from their primitives.
   `sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50`. `focus:fixed`, not
   `focus:relative`: a relative link pushes the hero down the moment it is focused, moving the content it
   exists to jump past. 🔴 The target is `id="line-board"` + **`tabindex="-1"`** — on the rider board
-  `<section>` in one branch and on `<app-pro-dashboard>` in the other (an anchor to an element without
-  `tabindex` scrolls but leaves the caret at the top: the classic half-working skip link). The branches
-  are exclusive, so the id is on exactly one element in either layout.
+  `<section>` in one branch and on `<app-pro-dashboard>` in the other, or on its placeholder while the
+  deferred dashboard loads (an anchor to an element without `tabindex` scrolls but leaves the caret at
+  the top: the classic half-working skip link). The branches and the defer states are exclusive, so the
+  id is on exactly one element at any time.
 - **`aria-expanded` + `aria-controls` on both expand toggles** — ids scoped **per line**
   (`line-card-expanded-<id>` / `line-row-expanded-<id>`; every row is one of sixteen instances). 🔴
   Panels stay behind `@if`, not pre-rendered-and-hidden: an `aria-controls` target that does not exist
@@ -1887,12 +1906,12 @@ accessible name and `focus-visible` ring from their primitives.
 
 ### Deliberate deviations
 
-- **No `@defer`** for the below-the-fold Pro widgets. The page's only `@defer` blocks are the
-  sheet-hosted forms (to keep a closed sheet's reads off SSR), and `TestBed`'s `deferBlockBehavior` /
-  `fixture.deferBlocks` would make every widget spec assert on a manual flush instead of behaviour.
-  Independent loading — the real requirement — is by construction:
-  each widget owns its resource and failure flag and opts its read in from its own constructor, so
-  nothing is shared but the store.
+- **No per-widget `@defer`** inside the Pro dashboard. The dashboard as a whole is one deferred block
+  (see Pro dashboard), and the other `@defer` blocks are the sheet-hosted forms (to keep a closed
+  sheet's reads off SSR) and the board's embedded heat grid; deferring each below-the-fold widget again
+  would make every widget spec assert on a manual flush instead of behaviour. Independent loading — the
+  real requirement — is by construction: each widget owns its resource and failure flag and opts its
+  read in from its own constructor, so nothing is shared but the store.
 - **`NetworkBoardComponent` has two layout inputs** (`embedHeatStrip`, `foldQuiet`) despite taking no
   data inputs; without `embedHeatStrip` the dashboard would render the heat grid twice.
 - **The mobile action bar stays outside the rider/Pro branch** as shared chrome (see HomePage).

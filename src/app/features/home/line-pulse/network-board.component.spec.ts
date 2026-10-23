@@ -829,6 +829,8 @@ describe("NetworkBoardComponent", () => {
 
     riderRoot.querySelector<HTMLElement>('[data-testid="board-view-pro"]')?.click();
     fixture.detectChanges();
+    // The grid is a deferred block (its code ships with the Pro chunk): let it load and mount.
+    await fixture.whenStable();
 
     // Pro with no history data: the grid is mounted but draws nothing, because "no data" is its own
     // hidden state rather than an empty grid of quiet lines.

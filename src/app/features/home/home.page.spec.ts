@@ -1667,11 +1667,33 @@ describe("HomePage", () => {
   it("swaps to the Pro dashboard for ?view=pro, dropping the rider panels entirely", async () => {
     await TestBed.inject(Router).navigateByUrl("/?view=pro");
     fixture.detectChanges();
+    await fixture.whenStable();
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector("app-pro-dashboard")).not.toBeNull();
+    expect(root.querySelector('[data-testid="pro-dashboard-placeholder"]')).toBeNull();
     // Not "both": two layouts at once would double every read the page makes.
     expect(root.querySelector('[data-testid="home-panels"]')).toBeNull();
+  });
+
+  it("loads the Pro dashboard as a deferred block, holding #line-board in its placeholder", async () => {
+    await TestBed.inject(Router).navigateByUrl("/?view=pro");
+    fixture.detectChanges();
+
+    // The bento is its own chunk, so the branch first paints a placeholder (also what the server
+    // renders for ?view=pro) — one that keeps the skip link's target, so the skip never dangles.
+    const root = fixture.nativeElement as HTMLElement;
+    const placeholder = root.querySelector<HTMLElement>(
+      '[data-testid="pro-dashboard-placeholder"]',
+    );
+    expect(placeholder).not.toBeNull();
+    expect(root.querySelector("app-pro-dashboard")).toBeNull();
+    expect(placeholder?.id).toBe("line-board");
+    expect(placeholder?.getAttribute("tabindex")).toBe("-1");
+
+    await fixture.whenStable();
+    expect(root.querySelector("app-pro-dashboard")).not.toBeNull();
+    expect(root.querySelectorAll("#line-board").length).toBe(1);
   });
 
   it("keeps the hero, the sheets and the mobile bar OUTSIDE the branch — one submission path", async () => {
@@ -1776,6 +1798,7 @@ describe("HomePage", () => {
   it("carries the same #line-board target on the Pro dashboard, so both layouts resolve the skip", async () => {
     await TestBed.inject(Router).navigateByUrl("/?view=pro");
     fixture.detectChanges();
+    await fixture.whenStable();
 
     const root = fixture.nativeElement as HTMLElement;
     const targets = root.querySelectorAll("#line-board");

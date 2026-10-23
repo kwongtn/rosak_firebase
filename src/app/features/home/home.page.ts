@@ -163,7 +163,28 @@ type FeedTab = (typeof FEED_TABS)[number];
            and a "mode" that quietly grew its own submission path is the thing this refactor exists to
            prevent. The mobile action bar below is shared chrome for the same reason. -->
       @if (viewMode.view() === "pro") {
-        <app-pro-dashboard id="line-board" tabindex="-1" />
+        <!-- 🔴 Its own chunk: a Rider visit never downloads or parses the bento. The server renders
+             the placeholder (no hydrate triggers: incremental hydration is not enabled), and the
+             placeholder keeps the skip link's #line-board target until the chunk lands. The
+             wrapper's min-height holds the space through the frame between the placeholder leaving
+             and the bento's first render, which otherwise pulled the footer up into view. -->
+        <div class="flex min-h-screen flex-col" data-testid="pro-dashboard-slot">
+          @defer (on immediate) {
+            <!-- @if (true): created and bound in the block's own refresh, not painted unbound a
+                 tick early (the same NG0950 trap as the sheet forms). -->
+            @if (true) {
+              <app-pro-dashboard id="line-board" tabindex="-1" />
+            }
+          } @placeholder {
+            <div
+              hlmSkeleton
+              id="line-board"
+              tabindex="-1"
+              class="h-[60vh] w-full rounded-xl"
+              data-testid="pro-dashboard-placeholder"
+            ></div>
+          }
+        </div>
       } @else {
         <div
           class="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start"

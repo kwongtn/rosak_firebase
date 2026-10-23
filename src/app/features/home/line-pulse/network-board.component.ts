@@ -233,7 +233,13 @@ class BoardRowTemplate {
              switched does not pay for it. It hides itself on a failed read (see
              NetworkHeatStripComponent) rather than tripping the page's retry banner. -->
         @if (_view() === "pro" && embedHeatStrip()) {
-          <app-network-heat-strip />
+          <!-- Deferred so the grid's code ships with the Pro chunk, not with every Rider board. -->
+          @defer (on immediate) {
+            <!-- @if (true): created and bound in the block's own refresh (NG0950 trap). -->
+            @if (true) {
+              <app-network-heat-strip />
+            }
+          }
         }
 
         <!-- The attention group renders only when it has lines, and is the FIRST section under the
