@@ -17,7 +17,7 @@ import {
   type WritableSignal,
 } from "@angular/core";
 import { RouterLink } from "@angular/router";
-import { MarkdownComponent } from "ngx-markdown";
+import { MarkdownComponent, provideMarkdown } from "ngx-markdown";
 import { resolveAdSlot } from "../../../core/ads/ads.config";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { downloadIcs } from "../../../core/export/csv.util";
@@ -130,6 +130,11 @@ const CHRONOLOGY_STATUS_VARIANT: Record<string, BadgeVariants["variant"]> = {
     InfiniteScrollDirective,
     MediaViewerComponent,
   ],
+  // The only markdown renderer, so its MarkdownService lives here and ngx-markdown and marked stay
+  // out of the initial bundle (docs/COMPONENTS.md -> Initial bundle). DI creates it on the first
+  // expanded details, one per card. Mermaid/KaTeX/Prism/emoji extensions are left off on purpose:
+  // no incident content uses them, and each pulls in a sizeable extra dependency.
+  providers: [provideMarkdown()],
   templateUrl: "./incident-card.component.html",
 })
 export class IncidentCardComponent implements OnDestroy {

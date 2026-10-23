@@ -142,19 +142,21 @@ const fs = (
   }
 ).process.getBuiltinModule("node:fs");
 
-/** A static value import or re-export of a relative path. `import type` is erased, import() lazy. */
-const STATIC_IMPORT =
-  /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\bfrom\s+)?["'](\.{1,2}\/[^"']+)["']/gm;
+/** A static value import or re-export. `import type` is erased, import() lazy. */
+const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\bfrom\s+)?["']([^"']+)["']/gm;
 
 /**
- * Every source file `src/main.ts` reaches through static imports, as paths relative to the project
- * root (where `ng test` runs): esbuild puts all of them in the initial bundle.
- * shortcut: a regex over source text, so a value-style import used only as a type counts as eager
- * and a non-relative app import is not followed; walk `ng build --stats-json`'s metafile instead if
- * either ever matters.
+ * What `src/main.ts` reaches through static imports: every source file, as a path relative to the
+ * project root (where `ng test` runs), and every package those files import. esbuild puts all of
+ * them in the initial bundle.
+ * shortcut: a regex over source text, so a value-style import used only as a type counts as eager,
+ * a non-relative app import is not followed and a package's own imports are not seen (`marked`
+ * comes in through `ngx-markdown`); walk `ng build --stats-json`'s metafile instead if any of
+ * that ever matters.
  */
-function eagerSourceFiles(): string[] {
+function eagerImports(): { files: string[]; packages: string[] } {
   const seen = new Set<string>();
+  const packages = new Set<string>();
   const queue = ["src/main.ts"];
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
     if (seen.has(file)) {
@@ -162,6 +164,10 @@ function eagerSourceFiles(): string[] {
     }
     seen.add(file);
     for (const [, specifier] of fs.readFileSync(file, "utf8").matchAll(STATIC_IMPORT)) {
+      if (!specifier.startsWith(".")) {
+        packages.add(specifier);
+        continue;
+      }
       const base = new URL(specifier, `file:///${file}`).pathname.slice(1);
       const target = [`${base}.ts`, `${base}/index.ts`, base].find((path) => fs.existsSync(path));
       if (target === undefined) {
@@ -170,12 +176,12 @@ function eagerSourceFiles(): string[] {
       queue.push(target);
     }
   }
-  return [...seen];
+  return { files: [...seen], packages: [...packages] };
 }
 
 describe("app routes: what main.ts pulls into the initial bundle", () => {
   it("statically reaches no page, shell, auth, GraphQL client, preferences, methodology, outbox or push code", () => {
-    const eager = eagerSourceFiles();
+    const eager = eagerImports().files;
 
     // The walk has to see the real graph, or the check below passes on an empty list.
     expect(eager).toEqual(
@@ -191,5 +197,14 @@ describe("app routes: what main.ts pulls into the initial bundle", () => {
         ),
       ),
     ).toEqual([]);
+  });
+
+  it("statically imports no package that only a lazy page uses: markdown", () => {
+    const { packages } = eagerImports();
+
+    // As above, the walk has to see the real imports.
+    expect(packages).toEqual(expect.arrayContaining(["@angular/core", "@sentry/angular"]));
+    // ngx-markdown with marked is about 69 kB, for IncidentCardComponent alone, which provides it.
+    expect(packages.filter((name) => /^(?:ngx-markdown|marked)(?:\/|$)/.test(name))).toEqual([]);
   });
 });

@@ -16,7 +16,6 @@ import {
 } from "@angular/router";
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { RECAPTCHA_V3_SITE_KEY, ReCaptchaV3Service, RecaptchaLoaderService } from "ng-recaptcha-2";
-import { provideMarkdown } from "ngx-markdown";
 import { provideServiceWorker } from "@angular/service-worker";
 import * as Sentry from "@sentry/angular";
 
@@ -169,10 +168,6 @@ export const appConfig: ApplicationConfig = {
     // Angular error).
     ReCaptchaV3Service,
     RecaptchaLoaderService,
-    // Renders CalendarIncident.details on /insiden. Mermaid/KaTeX/Prism/emoji extensions
-    // deliberately left off — no incident content uses them today, and each pulls in a sizeable
-    // extra dependency; trivial to add later if a real incident writeup needs one.
-    provideMarkdown(),
     // Angular's service worker (ngsw-config.json; only the production build emits ngsw-worker.js):
     // it precaches the hashed JS/CSS and the CSR shell. Navigations try the network first, so SSR
     // still answers every one online; the cached CSR shell is only the offline fallback. Off under

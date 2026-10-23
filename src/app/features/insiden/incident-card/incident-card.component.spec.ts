@@ -1,6 +1,5 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideZonelessChangeDetection, signal } from "@angular/core";
-import { provideMarkdown } from "ngx-markdown";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -988,10 +987,9 @@ describe("IncidentCardComponent history line", () => {
     await TestBed.configureTestingModule({
       imports: [IncidentCardComponent],
       providers: [
+        // No provideMarkdown(): the details area renders <markdown> with the card's own
+        // MarkdownService, which is what keeps ngx-markdown out of the initial bundle.
         provideZonelessChangeDetection(),
-        // The details area renders <markdown> (the history line lives at its top), so the
-        // ngx-markdown service is needed whenever an incident has details.
-        provideMarkdown(),
         {
           provide: AuthService,
           useValue: {
@@ -1108,6 +1106,22 @@ describe("IncidentCardComponent history line", () => {
     await fixture.whenStable();
     await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
     expect(requestMock.mock.calls[1][1]).toEqual({ id: "99", limit: 1 });
+  });
+
+  it("renders the details as markdown through the card's own MarkdownService", async () => {
+    fixture.componentRef.setInput(
+      "incident",
+      makeIncident({ hasDetails: true, details: "Signal **fault** near KL Sentral" }),
+    );
+    await fixture.whenStable();
+
+    detailsToggle()?.click();
+
+    await vi.waitFor(() =>
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector("markdown strong")?.textContent,
+      ).toBe("fault"),
+    );
   });
 
   it("keeps the line on a same-id payload refresh (no re-fetch)", async () => {
