@@ -1912,6 +1912,14 @@ accessible name and `focus-visible` ring from their primitives.
   would make every widget spec assert on a manual flush instead of behaviour. Independent loading — the
   real requirement — is by construction: each widget owns its resource and failure flag and opts its
   read in from its own constructor, so nothing is shared but the store.
+- 🔴 **A stored Pro preference is not known to the server, on purpose.** `view()` falls back to
+  `PreferencesService.viewMode()`, which is read after hydration (reading storage earlier throws NG0500,
+  see `core/preferences`). So a returning Pro reader whose URL has no `?view=pro` gets the Rider layout
+  in the SSR HTML and the Pro dashboard after hydration. Making the server know would mean a view
+  cookie read in `src/server.ts` plus `Vary: Cookie` (or no `s-maxage`) in `src/server-cache-control.ts`,
+  which splits or disables the public cache of `/` for every reader. Kept as is: `setView()` writes
+  `?view=pro` and the service mirrors a stored Pro view into the URL on load, so bookmarks and shared
+  links carry it. Revisit with cookie and `Vary` handling only if Pro usage turns out to be significant.
 - **`NetworkBoardComponent` has two layout inputs** (`embedHeatStrip`, `foldQuiet`) despite taking no
   data inputs; without `embedHeatStrip` the dashboard would render the heat grid twice.
 - **The mobile action bar stays outside the rider/Pro branch** as shared chrome (see HomePage).
