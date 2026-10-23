@@ -289,6 +289,22 @@ other components still use raw palette utilities.
 - **Sheet hosts** (home, `/insiden`, `/spotting`, every Situasi tab) mount the form of a closed sheet
   behind `@defer (when <sheet>.isOpen(); prefetch on idle)`, so its reads stay out of SSR and
   TransferState. Footers reach the form through a string-locator `viewChild`, null-safe.
+- **Hydration** (`provideClientHydration` in `app.config.ts`): Angular 22.2 enables incremental
+  hydration and event replay by default (only `withNoIncrementalHydration()` turns them off), so
+  adding `withIncrementalHydration()` changes nothing, and a `hydrate` trigger works with no config
+  change. No `@defer` block has one. The five that exist hold closed-sheet forms or the
+  client-rendered `/about` editor, and a `hydrate` trigger would make the server render the form
+  and its reads again. Measured 2026-10-24 against the local API: the `ng-state` script is
+  15,080 bytes on `/` (about 9.8 kB of it the line board's read, 3.0 kB hydration data), 46,282 on
+  `/spotting/4` (about 34.6 kB the line's own vehicle read, 9.0 kB hydration data) and 2,797 on
+  `/insiden`. About 2.2, 1.4 and 0.7 kB of those are the local API's `debugToolbar` field, which
+  production does not send. A trial `@defer (on immediate; hydrate on viewport)` around each vehicle
+  list on the line overview cut that page's median total blocking time from 3,968 ms to 2,773 ms
+  (six headless Chromium loads each at 4x CPU throttle, on a busy machine). It costs 6.63 kB more
+  initial JS on every route (the `hydrate` trigger runtime: 743.22 kB to 749.85 kB) and 3.4 kB more
+  HTML on that page, and lists below the fold stay static until scrolled to. Rendering one
+  vehicle-list layout instead of both (F218) removes about half of the same work, so measure again
+  after it before adding `hydrate` triggers.
 - **Unit-test isolation** (no `core/` module): `@angular/build:unit-test` runs Vitest with
   `isolate: false` (its default; `ng test --isolate` flips it, at roughly three times the run time
   here). One worker process then runs many spec files on ONE jsdom window (DOM, storage,
@@ -370,9 +386,9 @@ metafile) from `main-*.js` through its `import-statement` imports. The list belo
 metafile's per-input `bytesInOutput`, which overstates the emitted size by about a fifth; "Last
 measured" quotes the file sizes the build prints.
 
-**Eager, and why** (2026-10-22):
+**Eager, and why** (2026-10-24):
 
-- The framework, about 517 kB: Angular core, common, platform-browser, router and service worker,
+- The framework, about 520 kB: Angular core, common, platform-browser, router and service worker,
   rxjs and Spartan Brain (the toaster), behind `App`, `app.config.ts` and its app initializers.
 - The `@defer (on idle)` trigger runtime, 0.2 kB of the Angular core chunk: `line-overview.page.ts`
   renders every vehicle list below the first behind it. `on viewport` there would add 1.7 kB instead
@@ -381,24 +397,25 @@ measured" quotes the file sizes the build prints.
   `@sentry/browser-utils` 39 kB, `@sentry/angular` 6 kB): `main.ts` calls `Sentry.init()` before
   bootstrap and `AppErrorHandler` wraps `Sentry.createErrorHandler()`. Replay and feedback are lazy
   (`core/sentry/`).
-- `marked` 53 kB and `ngx-markdown` 16 kB: the root `provideMarkdown()` in `app.config.ts`, though
-  only `IncidentCardComponent` renders markdown (on `/insiden`, the spotting line page's insiden
-  tab and `/console/insiden/pending`).
-- `@angular/forms` 48 kB and `ng-recaptcha-2` 4 kB: the root ng-recaptcha-2 providers in
-  `app.config.ts`, though only `ConsolePage` (`/console/spotting`) injects `ReCaptchaV3Service`.
 - Firebase app, analytics, installations and their helpers, about 57 kB: `AnalyticsService`, which
   `App` injects. It touches the SDK only after the first render, but imports it statically.
-- About 21 kB of app code: the services the app initializers start (new-version check, scroll
+- About 22 kB of app code: the services the app initializers start (new-version check, scroll
   memory), the analytics service, the route strategies, the toaster, the nav progress bar, theme,
   network state, the auth interceptor and the environment.
 
 Everything else is lazy, the front page included (`features/home/home.routes.ts`, see
 [home](components/home.md) → Route). So are the shell (the pages import it), `AuthService` with
 Firebase Auth (a shared chunk of about 91 kB), `GraphQLClient`, `PreferencesService`, the
-methodology registry and the report outbox. A static import of any of them from `main.ts`,
-`app.config.ts`, `app.routes.ts` or anything they import moves it into `main`. `app.routes.spec.ts`
-walks the static imports from `main.ts` and fails when it reaches `features/`, `shell/` or
-`core/{auth,graphql,preferences,methodology,offline,push}/`.
+methodology registry and the report outbox. So are markdown (`ngx-markdown` and `marked`:
+`IncidentCardComponent`, the only renderer, lists `provideMarkdown()` in its own `providers`) and
+reCAPTCHA with `@angular/forms` (the console's `spotting` route provides the ng-recaptcha-2
+services for `ConsolePage`). A static import of any of them from `main.ts`, `app.config.ts`,
+`app.routes.ts` or anything they import moves it into `main`, and a provider listed in
+`app.config.ts` is such an import. `app.routes.spec.ts` walks the static imports from `main.ts` and
+fails when it reaches `features/`, `shell/` or
+`core/{auth,graphql,preferences,methodology,offline,push}/`, or imports `ngx-markdown`, `marked`,
+`ng-recaptcha-2` or `@angular/forms`. It reads app source only, so it cannot see a package that
+another package imports: check the metafile after adding a dependency to the eager graph.
 
 **Last measured** (`npx ng build`, 2026-10-22, after the home route's providers moved out of
 `app.routes.ts`):
@@ -435,19 +452,30 @@ walks the static imports from `main.ts` and fails when it reaches `features/`, `
   Limiting Tailwind's source detection to `src/` (F404) took 5.28 kB off `styles` (the total read
   838.39 kB right after it), and the later packages added 1.94 kB, the last 0.45 kB of it from the auth
   interceptor package (839.88 kB before it).
+- F120 moved markdown and reCAPTCHA out of `main` (2026-10-24, measured from the staging tip after
+  the F520 bumps): `Initial total | 842.69 kB | 225.16 kB` became `743.17 kB | 200.71 kB`, and
+  `main` went from 208.54 kB to 109.01 kB. The other initial files did not change. Markdown alone
+  took 57.15 kB (`785.54 kB`, `main` 151.38 kB) and reCAPTCHA with `@angular/forms` 42.37 kB; the
+  metafile had attributed 69,179 and 51,973 bytes to them.
+- Lazy after F120: `ngx-markdown` and `marked` share one chunk with `IncidentCardComponent`
+  (84.69 kB), which `/insiden`, the spotting line page and `/console/insiden/pending` import.
+  `ng-recaptcha-2` is in the console routes chunk (0.78 kB before, 4.08 kB after), which now
+  imports the shared `@angular/forms` chunk (38.55 kB), so `/console/links` still loads it, now
+  lazily. Every
+  route fetches 99,527 bytes less initial JS. With each route's static lazy chunks added (metafile
+  bytes), `/insiden` fetches 1,148,521 bytes before and 1,105,381 after, the spotting line page
+  1,141,931 and 1,098,210, `/console/spotting` 995,467 and 938,635, `/console/links` 1,049,362 and
+  992,477, and `/console/insiden/pending` 1,166,327 and 1,165,108.
+- The methodology registry (F425) is a lazy chunk of 28.13 kB (`methodology.content.ts` with its
+  constants and renderer), imported only by the home route, `/insiden`, the line details page,
+  `/profile`, `/methodology` and `/station/:id`. Nothing in the initial set reaches it.
 
 **Next candidates**, smallest risk first:
 
-1. Markdown: `provideMarkdown()` without options provides only `MarkdownService`, so listing it in
-   `IncidentCardComponent`'s `providers` (one cheap service per card) moves about 69 kB out of
-   `main`.
-2. reCAPTCHA: provide `RECAPTCHA_V3_SITE_KEY`, `ReCaptchaV3Service` and `RecaptchaLoaderService`
-   on the console's `spotting` route. That moves about 52 kB, `@angular/forms` included (nothing
-   else eager imports it).
-3. Analytics: `AnalyticsService` already waits for the first render and `isSupported()`. Load
+1. Analytics: `AnalyticsService` already waits for the first render and `isSupported()`. Load
    `firebase/analytics` with a dynamic import inside its `start()` and the SDK leaves `main`, about
    57 kB.
-4. Sentry: the largest, about 200 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
+2. Sentry: the largest, about 200 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
    that keeps errors thrown before it loads and flushes them into Sentry, an `ErrorHandler` that
    works before and after, and `scripts/check-sentry-lazy.mjs` kept green.
 

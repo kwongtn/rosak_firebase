@@ -26,6 +26,7 @@
   | `insiden/links` (`pathMatch: "full"`) | `redirectTo: "links"` (legacy bookmark / shared URL) | none (redirect)  |
   - `pathMatch: "full"` on the bare redirect is **mandatory**, or it would also swallow `/console/insiden/*` and `/console/links`.
   - Angular rejects `canActivate` on a redirect route. Both redirect targets are guarded, so `/console` and `/console/insiden/links` are guarded transitively.
+  - The `spotting` route's `providers` hold `RECAPTCHA_V3_SITE_KEY` (`environment.captcha.siteKey`), `ReCaptchaV3Service` and `RecaptchaLoaderService` for `ConsolePage`, the only injector. They have no `providedIn`, so without them `inject(ReCaptchaV3Service)` throws NG0201. In `app.config.ts` they kept `ng-recaptcha-2` and `@angular/forms` in the initial bundle (`app.routes.spec.ts` fails if `main.ts` imports either again).
   - `adminOnlyGuard` (`core/auth/admin-only.guard.ts`) awaits `auth.whenReady` and redirects non-admins to `/spotting`. It is **not** a stub — do not "re-fix" it (see AGENTS.md).
   - Nav: `shell/nav-config.ts::CONSOLE_LINKS` is the one list of console sections (`console-nav.component.ts` renders it; `<app-nav>` and `<app-compact-nav>` read it too). It points at `/console/links` (never the legacy path) so `RouterLinkActive` follows the real URL, and the switcher marks the active pill with `aria-current="page"`.
 
@@ -41,7 +42,7 @@
 - **Dependencies:**
   - `GraphQLClient` (`core/graphql/graphql-client.ts`) — POST wrapper over `environment.backendGraphqlUrl`; throws `GraphQLRequestError` when a response carries a top-level `errors` array (even next to partial `data`) or has no `data` at all, and toasts and reports it to Sentry in the browser only.
   - The auth interceptor (`core/http/auth.interceptor.ts`) adds the admin's `firebase-auth-key` to every console request; no console file reads the token itself.
-  - `ReCaptchaV3Service` (`ng-recaptcha-2`, provided in `app.config.ts`) — `markAsRead` sends `g-recaptcha-response` because the backend enforces `IsRecaptchaChallengePassed` on it. `firstValueFrom` bridges the Observable into the async handler. (Profile's `deleteSpottingEntry` also sends a token, through the separate `core/recaptcha/recaptcha.service.ts`.)
+  - `ReCaptchaV3Service` (`ng-recaptcha-2`, provided on the `spotting` route, see Routes) — `markAsRead` sends `g-recaptcha-response` because the backend enforces `IsRecaptchaChallengePassed` on it. `firstValueFrom` bridges the Observable into the async handler. (Profile's `deleteSpottingEntry` also sends a token, through the separate `core/recaptcha/recaptcha.service.ts`.)
   - `ToastService`, `RouterLink` (row vehicle → `/spotting/:lineId/vehicle/:vehicleId`), `AppNavComponent`/`AppFooterComponent` (`src/app/shell/*`), `VehicleStatusBadge`/`SpottingTypeBadge` (`src/app/domain-ui/*`), Helm UI kit (`src/app/ui/*`).
   - `environment.backendUrl` — deep links into the Django admin for an event / reporter.
   - Types mirrored from the backend: `SpottingType`, `SpottingVehicleStatus` (all 7 schema values), `VehicleStatus`, `WheelStatus` (`core/graphql/types.ts`).

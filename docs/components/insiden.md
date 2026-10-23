@@ -84,7 +84,7 @@
   - `PhotoPickerComponent` (`features/spotting/report-form/photo-picker/`) — `model<ImageFile[]>` `files` binding and an `isCompressing` computed.
   - `RetryBannerComponent` (`ui/retry-banner/`) — consumes any object matching the structural `RetryableResource` (`retryCountdownSec`, `retryNow`).
   - `InfiniteScrollDirective` (`ui/infinite-scroll/`) — IntersectionObserver sentinel for cursor-paginated link lists (Submitted Links tab, per-card link sections).
-  - `ToastService`; `HlmSkeleton`/`HlmButton`/`HlmBadge`/`HlmCardImports`/`HlmCombobox`/`HlmSheet` (`src/app/ui/*`); `AppNavComponent`/`AppFooterComponent` (`shell/`); `MarkdownComponent` (`ngx-markdown`, renders `details`); `Router`.
+  - `ToastService`; `HlmSkeleton`/`HlmButton`/`HlmBadge`/`HlmCardImports`/`HlmCombobox`/`HlmSheet` (`src/app/ui/*`); `AppNavComponent`/`AppFooterComponent` (`shell/`); `MarkdownComponent` (`ngx-markdown`, renders `details`; `IncidentCardComponent` lists `provideMarkdown()` in its own `providers`, so `ngx-markdown` and `marked` stay out of the initial bundle); `Router`.
 
 ## ⚙️ Internal State & Logic
 
