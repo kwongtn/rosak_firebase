@@ -2,8 +2,7 @@ import { Injectable, signal } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { inject } from "@angular/core";
 import { firstValueFrom } from "rxjs";
-import JSZip from "jszip";
-import Papa from "papaparse";
+import type JSZip from "jszip";
 import type { FeatureCollection, GeoJsonProperties, Point } from "geojson";
 import * as Sentry from "@sentry/angular";
 
@@ -23,7 +22,8 @@ interface StopRow {
  * only extracts `stops.txt` — the old version also parsed routes.txt/trips.txt/shapes.txt into
  * GeoJSON that nothing ever rendered (see Known Quirks in tracker.md); dropped as genuinely
  * dead work rather than ported faithfully. Uses `papaparse` instead of `csvtojson`, which is
- * Node-oriented and not browser-safe.
+ * Node-oriented and not browser-safe. `jszip` and `papaparse` are loaded with `import()` on the
+ * first Stops layer, so they are chunks of their own and not part of the tracker's page chunk.
  */
 export class StaticSource {
   readonly isLoading = signal(true);
@@ -41,6 +41,7 @@ export class StaticSource {
         throw new Error("stops.txt not found in GTFS zip");
       }
       const csv = await file.async("string");
+      const { default: Papa } = await import("papaparse");
       const { data } = Papa.parse<StopRow>(csv, {
         header: true,
         dynamicTyping: true,
@@ -97,8 +98,12 @@ export class GtfsStaticService {
       // fetch is blocked outright regardless of how it's made; a server-to-server fetch
       // isn't subject to that browser-side restriction.
       const proxied = `/api/gtfs-proxy?url=${encodeURIComponent(url)}`;
-      const body = await firstValueFrom(this.http.get(proxied, { responseType: "arraybuffer" }));
-      const zip = await JSZip.loadAsync(body);
+      // jszip is fetched while the archive downloads, not after it.
+      const [body, jszip] = await Promise.all([
+        firstValueFrom(this.http.get(proxied, { responseType: "arraybuffer" })),
+        import("jszip"),
+      ]);
+      const zip = await jszip.default.loadAsync(body);
       await source.load(zip);
     } catch (err) {
       Sentry.captureException(err);
