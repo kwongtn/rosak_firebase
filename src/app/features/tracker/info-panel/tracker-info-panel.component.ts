@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -12,11 +13,14 @@ import {
 } from "@angular/core";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { observeHeight } from "../../../core/dom/observe-height";
-import { downloadCsv, toCsv } from "../../../core/export/csv.util";
+import { downloadCsv, neutralizeSpreadsheetFormula, toCsv } from "../../../core/export/csv.util";
+import { downloadJson } from "../../../core/export/json.util";
 import { escapeHtml } from "../../../core/util/escape-html.util";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmIconButton } from "../../../ui/icon-button/icon-button";
+import { HlmInput } from "../../../ui/input/input";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import { ToastService } from "../../../ui/toast/toast.service";
 import { GtfsRealtimeService } from "../data/gtfs-realtime.service";
 import { GtfsStaticService } from "../data/gtfs-static.service";
 import { LayerSelectionService } from "../data/layer-selection.service";
@@ -32,6 +36,14 @@ type SortDir = 1 | -1;
 
 const RING_RADIUS = 8;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+/** Table rows rendered at once; "Show more" adds this many again. A stops layer holds thousands. */
+const TABLE_PAGE_SIZE = 100;
+/** Entries (vehicles or stops) in the Raw JSON preview; Copy and Download carry all of them. */
+const JSON_PREVIEW_ENTRIES = 200;
+/** Above this many characters the preview is plain text: the highlighter makes one `<span>` per
+ * token, which froze a phone on a large preview. */
+const HIGHLIGHT_MAX_CHARS = 100_000;
 
 /** A small hand-rolled JSON syntax highlighter — this app already avoids pulling in a charting
  * library for one-off visualizations (see vehicle-status-trend's own doc comment); a colorized
@@ -76,7 +88,7 @@ function highlightJson(json: string): string {
  */
 @Component({
   selector: "app-tracker-info-panel",
-  imports: [HlmSheet, HlmSheetHeader, HlmSheetBody, HlmButton, HlmIconButton],
+  imports: [HlmSheet, HlmSheetHeader, HlmSheetBody, HlmButton, HlmIconButton, HlmInput],
   template: `
     <hlm-sheet
       [open]="open()"
@@ -282,6 +294,15 @@ function highlightJson(json: string): string {
             }
           </div>
         } @else if (view() === "table") {
+          <input
+            hlmInput
+            type="search"
+            class="mb-3 max-w-xs"
+            placeholder="Filter rows"
+            aria-label="Filter rows"
+            [value]="filterText()"
+            (input)="onFilterInput($event)"
+          />
           <!-- No wrapping overflow-auto div around this table (there used to be one,
                          purely for independent horizontal scroll) — *any* ancestor with overflow
                          other than visible on either axis becomes the containing block for
@@ -315,7 +336,7 @@ function highlightJson(json: string): string {
               </tr>
             </thead>
             <tbody>
-              @for (row of sortedRows(); track row["id"]) {
+              @for (row of pagedRows(); track row["id"]) {
                 <tr class="border-b">
                   @for (col of tableColumns(); track col) {
                     <td class="px-2 py-1 whitespace-nowrap">{{ formatCell(col, row[col]) }}</td>
@@ -324,18 +345,41 @@ function highlightJson(json: string): string {
               }
             </tbody>
           </table>
-          <button hlmBtn variant="outline" size="sm" class="mt-3" (click)="onExportCsv()">
-            Export CSV
-          </button>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <span class="text-muted-foreground text-xs tabular-nums">
+              {{ pagedRows().length }} of {{ sortedRows().length }} rows shown
+            </span>
+            @if (sortedRows().length > pagedRows().length) {
+              <button hlmBtn variant="outline" size="sm" (click)="onShowMore()">Show more</button>
+            }
+            <button hlmBtn variant="outline" size="sm" (click)="onExportCsv()">Export CSV</button>
+          </div>
         } @else {
           <div class="flex flex-col gap-2">
-            <button hlmBtn variant="outline" size="sm" class="self-start" (click)="onCopyJson()">
-              {{ copied() ? "Copied!" : "Copy JSON" }}
-            </button>
-            <pre
-              class="bg-muted max-h-[50vh] overflow-auto rounded-lg p-3 text-xs"
-              [innerHTML]="highlightedJson()"
-            ></pre>
+            <div class="flex flex-wrap items-center gap-2">
+              <button hlmBtn variant="outline" size="sm" (click)="onCopyJson()">
+                {{ copied() ? "Copied!" : "Copy JSON" }}
+              </button>
+              <button hlmBtn variant="outline" size="sm" (click)="onDownloadJson()">
+                Download full JSON
+              </button>
+            </div>
+            @if (jsonEntryCount() > JSON_PREVIEW_ENTRIES) {
+              <p class="text-muted-foreground text-xs">
+                Showing the first {{ JSON_PREVIEW_ENTRIES }} of {{ jsonEntryCount() }} entries. Copy
+                and Download include all of them.
+              </p>
+            }
+            @if (highlightedJson(); as html) {
+              <pre
+                class="bg-muted max-h-[50vh] overflow-auto rounded-lg p-3 text-xs"
+                [innerHTML]="html"
+              ></pre>
+            } @else {
+              <pre class="bg-muted max-h-[50vh] overflow-auto rounded-lg p-3 text-xs">{{
+                jsonPreviewText()
+              }}</pre>
+            }
           </div>
         }
       </div>
@@ -354,11 +398,13 @@ export class TrackerInfoPanelComponent {
   readonly docsUrl = input<string | null>(null);
 
   private readonly isBrowser = injectIsBrowser();
+  private readonly toast = inject(ToastService);
   private readonly gtfsRealtime = inject(GtfsRealtimeService);
   private readonly gtfsStatic = inject(GtfsStaticService);
   private readonly layerSelection = inject(LayerSelectionService);
 
   protected readonly RING_CIRCUMFERENCE = RING_CIRCUMFERENCE;
+  protected readonly JSON_PREVIEW_ENTRIES = JSON_PREVIEW_ENTRIES;
   /** The sticky tabs row's own real height — the Table view's sticky <thead> stacks directly
    * beneath it, at exactly this offset, same "measure, don't guess" pattern as every other
    * stacked sticky bar in this app (see observeHeight's own doc comment). */
@@ -368,6 +414,22 @@ export class TrackerInfoPanelComponent {
   protected readonly copied = signal(false);
   protected readonly fullscreen = signal(false);
   protected readonly sortState = signal<{ col: string; dir: SortDir } | null>(null);
+  /** The Table view's text filter, emptied whenever the panel opens on a layer. */
+  protected readonly filterText = linkedSignal(() => {
+    this.open();
+    this.kind();
+    this.sourceKey();
+    return "";
+  });
+  /** How many of the filtered rows the Table renders: one page again whenever the panel opens on a
+   * layer or the filter changes. */
+  protected readonly visibleCount = linkedSignal(() => {
+    this.open();
+    this.kind();
+    this.sourceKey();
+    this.filterText();
+    return TABLE_PAGE_SIZE;
+  });
 
   /** The realtime source behind this panel, if any — exposed so the template can drive the
    * refresh-countdown ring straight off it without this component re-deriving its own timer. */
@@ -473,9 +535,23 @@ export class TrackerInfoPanelComponent {
     return [];
   });
 
+  /** The rows whose shown text contains the filter, case-insensitively, in any column. */
+  private readonly filteredRows = computed(() => {
+    const query = this.filterText().trim().toLowerCase();
+    const rows = this.rows();
+    if (!query) {
+      return rows;
+    }
+    const columns = this.tableColumns();
+    return rows.filter((row) =>
+      columns.some((col) => this.formatCell(col, row[col]).toLowerCase().includes(query)),
+    );
+  });
+
+  /** The filtered rows in the order shown: what the Table pages through and Export CSV writes. */
   protected readonly sortedRows = computed(() => {
     const state = this.sortState();
-    const rows = this.rows();
+    const rows = this.filteredRows();
     if (!state) {
       return rows;
     }
@@ -490,17 +566,44 @@ export class TrackerInfoPanelComponent {
     });
   });
 
-  protected readonly jsonText = computed(() => {
+  protected readonly pagedRows = computed(() => this.sortedRows().slice(0, this.visibleCount()));
+
+  /** Everything the Raw JSON view stands for; Copy and Download carry all of it. */
+  private readonly jsonValue = computed<unknown>(() => {
     if (this.kind() === "realtime") {
-      return JSON.stringify(this.snapshotVehicles(), null, 2);
+      return this.snapshotVehicles();
     }
     if (this.kind() === "stops") {
-      return JSON.stringify(this._stops(), null, 2);
+      return this._stops();
     }
-    return JSON.stringify({ applied: this.layerSelection.appliedRailway() }, null, 2);
+    return { applied: this.layerSelection.appliedRailway() };
   });
 
-  protected readonly highlightedJson = computed(() => highlightJson(this.jsonText()));
+  /** Vehicles or stops behind the JSON (0 for the railway's single flag). */
+  protected readonly jsonEntryCount = computed(() => {
+    if (this.kind() === "realtime") {
+      return Object.keys(this.snapshotVehicles()).length;
+    }
+    return this.kind() === "stops" ? this._stops().length : 0;
+  });
+
+  /** The first {@link JSON_PREVIEW_ENTRIES} entries, pretty-printed: what the view renders. */
+  protected readonly jsonPreviewText = computed(() => {
+    if (this.kind() === "realtime") {
+      const entries = Object.entries(this.snapshotVehicles()).slice(0, JSON_PREVIEW_ENTRIES);
+      return JSON.stringify(Object.fromEntries(entries), null, 2);
+    }
+    if (this.kind() === "stops") {
+      return JSON.stringify(this._stops().slice(0, JSON_PREVIEW_ENTRIES), null, 2);
+    }
+    return JSON.stringify(this.jsonValue(), null, 2);
+  });
+
+  /** The highlighted preview markup, or null when the preview is too large to highlight. */
+  protected readonly highlightedJson = computed(() => {
+    const text = this.jsonPreviewText();
+    return text.length > HIGHLIGHT_MAX_CHARS ? null : highlightJson(text);
+  });
 
   constructor() {
     observeHeight(this.tabsRow, (h) => this.tabsRowHeight.set(h));
@@ -550,16 +653,45 @@ export class TrackerInfoPanelComponent {
     });
   }
 
+  protected onFilterInput(event: Event): void {
+    this.filterText.set((event.target as HTMLInputElement).value);
+  }
+
+  protected onShowMore(): void {
+    this.visibleCount.update((count) => count + TABLE_PAGE_SIZE);
+  }
+
   protected async onCopyJson(): Promise<void> {
-    await navigator.clipboard.writeText(this.jsonText());
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(this.jsonValue(), null, 2));
+    } catch {
+      // Expected when the browser refuses clipboard access (a denied permission, or no
+      // `navigator.clipboard` outside a secure context): the download still works.
+      this.toast.error("Couldn't copy the JSON", "Use Download full JSON instead.");
+      return;
+    }
     this.copied.set(true);
     setTimeout(() => this.copied.set(false), 1500);
   }
 
+  protected onDownloadJson(): void {
+    downloadJson(`${this.sourceKey() ?? this.kind()}.json`, this.jsonValue(), this.isBrowser);
+  }
+
   protected onExportCsv(): void {
+    // Labels, ids and stop names come from third-party feeds: a cell starting with = + - or @
+    // would run as a formula in a spreadsheet. The numbers are left as they are.
+    const rows = this.sortedRows().map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([col, cell]) => [
+          col,
+          typeof cell === "string" ? neutralizeSpreadsheetFormula(cell) : cell,
+        ]),
+      ),
+    );
     downloadCsv(
       `${this.sourceKey() ?? this.kind()}.csv`,
-      toCsv(this.tableColumns(), this.sortedRows()),
+      toCsv(this.tableColumns(), rows),
       this.isBrowser,
     );
   }
