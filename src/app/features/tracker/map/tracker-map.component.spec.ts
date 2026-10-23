@@ -16,7 +16,14 @@ const l7 = vi.hoisted(() => {
     getContext: (type: string) =>
       type === "webgl2" ? { getExtension: () => ({ loseContext }) } : null,
   };
-  return { sceneDestroy: vi.fn(), sceneStopAnimate: vi.fn(), loseContext, canvas };
+  return {
+    sceneDestroy: vi.fn(),
+    sceneStopAnimate: vi.fn(),
+    addImage: vi.fn(),
+    lineAnimate: vi.fn(),
+    loseContext,
+    canvas,
+  };
 });
 
 // The unit-test builder shares one module cache across spec files (`isolate: false`), so reset it on
@@ -29,7 +36,34 @@ vi.mock("@sentry/angular", () => ({
 // L7 needs WebGL, which jsdom lacks: the scene only has to accept the calls init() makes and
 // record destroy().
 vi.mock("@antv/l7-maps/mapbox", () => ({ Mapbox: class {} }));
-vi.mock("@antv/l7-layers", () => ({ LineLayer: class {}, PointLayer: class {} }));
+vi.mock("@antv/l7-layers", () => ({
+  // The rail line's builder chain; animate() is the call the reduced-motion rule decides on.
+  LineLayer: class {
+    source() {
+      return this;
+    }
+    size() {
+      return this;
+    }
+    shape() {
+      return this;
+    }
+    texture() {
+      return this;
+    }
+    color() {
+      return this;
+    }
+    style() {
+      return this;
+    }
+    animate(options: unknown) {
+      l7.lineAnimate(options);
+      return this;
+    }
+  },
+  PointLayer: class {},
+}));
 vi.mock("@antv/l7-scene", () => ({
   Scene: class {
     destroy = l7.sceneDestroy;
@@ -37,7 +71,7 @@ vi.mock("@antv/l7-scene", () => ({
     getServiceContainer() {
       return { rendererService: { getCanvas: () => l7.canvas } };
     }
-    addImage() {}
+    addImage = l7.addImage;
     setMapStyle() {}
     addLayer() {}
     removeLayer() {}
@@ -52,6 +86,8 @@ describe("TrackerMapComponent", () => {
     l7.sceneDestroy.mockClear();
     l7.sceneStopAnimate.mockClear();
     l7.loseContext.mockClear();
+    l7.addImage.mockClear();
+    l7.lineAnimate.mockClear();
     TestBed.configureTestingModule({
       providers: [
         {
@@ -68,6 +104,44 @@ describe("TrackerMapComponent", () => {
 
   afterEach(() => {
     document.documentElement.style.overflow = "";
+    vi.unstubAllGlobals();
+  });
+
+  /** Renders the map with a resolved overlay and `prefers-reduced-motion` set as given, and waits
+   * for the rail layer to be built. */
+  async function renderWithRailLayer(reducedMotion: boolean): Promise<void> {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: reducedMotion && query === "(prefers-reduced-motion: reduce)",
+    }));
+    TestBed.overrideProvider(GeojsonStorageService, {
+      useValue: { getData: vi.fn().mockResolvedValue({ type: "FeatureCollection", features: [] }) },
+    });
+    const fixture = TestBed.createComponent(TrackerMapComponent);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.destroy();
+  }
+
+  it("loads only the rail arrow texture, from this site", () => {
+    const fixture = TestBed.createComponent(TrackerMapComponent);
+    fixture.detectChanges();
+
+    expect(l7.addImage.mock.calls).toEqual([["arrow", "/rail-arrow.svg"]]);
+    fixture.destroy();
+  });
+
+  it("animates the rail arrows", async () => {
+    await renderWithRailLayer(false);
+
+    expect(l7.lineAnimate).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("keeps the rail arrows still when the reader asks for reduced motion", async () => {
+    await renderWithRailLayer(true);
+
+    expect(l7.lineAnimate).not.toHaveBeenCalled();
+    expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
   it("routes rail line overlay load failure to Sentry.captureException", async () => {

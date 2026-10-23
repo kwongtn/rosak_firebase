@@ -147,14 +147,10 @@ export class TrackerMapComponent implements OnDestroy {
     // Scene created - map is now interactive, emit ready event so shell can swap skeleton
     queueMicrotask(() => this.mapReady.emit());
 
-    this.scene.addImage(
-      "marker",
-      "https://gw.alipayobjects.com/mdn/antv_site/afts/img/A*BJ6cTpDcuLcAAAAAAAAAAABkARQnAQ",
-    );
-    this.scene.addImage(
-      "arrow",
-      "https://gw.alipayobjects.com/zos/bmw-prod/ce83fc30-701f-415b-9750-4b146f4b3dd6.svg",
-    );
+    // Self-hosted copy of the AntV demo arrow the rail line's texture used to load from an Alipay
+    // CDN. Its name has no content hash and static files get a one-year max-age: rename the file
+    // if its content changes.
+    this.scene.addImage("arrow", "/rail-arrow.svg");
 
     // Skips the redundant first call (the constructor above already set the initial style) —
     // `effect()` always fires once immediately on creation, so without this the map would
@@ -181,13 +177,12 @@ export class TrackerMapComponent implements OnDestroy {
     this.geojsonStorage
       .getData(RAIL_LINE_GS_URL, RAIL_LINE_FILE)
       .then((data) => {
-        this.lineLayer = new LineLayer({})
+        const lineLayer = new LineLayer({})
           .source(data)
           .size(3)
           .shape("line")
           .texture("arrow")
           .color("rgb(22,119,255)")
-          .animate({ interval: 1, duration: 1, trailLength: 2 })
           .style({
             opacity: 0.6,
             lineTexture: true,
@@ -195,6 +190,12 @@ export class TrackerMapComponent implements OnDestroy {
             borderWidth: 0.4,
             borderColor: "#fff",
           });
+        // The moving arrows keep L7 rendering every frame while the map is open, so a reader who
+        // asks for reduced motion gets them standing still.
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          lineLayer.animate({ interval: 1, duration: 1, trailLength: 2 });
+        }
+        this.lineLayer = lineLayer;
 
         effect(
           () => {
