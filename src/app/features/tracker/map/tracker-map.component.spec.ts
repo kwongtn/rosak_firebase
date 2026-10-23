@@ -28,10 +28,9 @@ vi.mock("@sentry/angular", () => ({
 
 // L7 needs WebGL, which jsdom lacks: the scene only has to accept the calls init() makes and
 // record destroy().
-vi.mock("@antv/l7", () => ({
-  Mapbox: class {},
-  LineLayer: class {},
-  PointLayer: class {},
+vi.mock("@antv/l7-maps/mapbox", () => ({ Mapbox: class {} }));
+vi.mock("@antv/l7-layers", () => ({ LineLayer: class {}, PointLayer: class {} }));
+vi.mock("@antv/l7-scene", () => ({
   Scene: class {
     destroy = l7.sceneDestroy;
     stopAnimate = l7.sceneStopAnimate;

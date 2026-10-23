@@ -1,5 +1,7 @@
 import { Injector, effect } from "@angular/core";
-import { IMarker, IPopup, Marker, MarkerLayer, Popup, Scene } from "@antv/l7";
+import { Marker, MarkerLayer, Popup } from "@antv/l7-component";
+import type { IMarker, IPopup } from "@antv/l7-core";
+import type { Scene } from "@antv/l7-scene";
 import { anchorType } from "@antv/l7-utils";
 import { RtSource } from "../data/gtfs-realtime.service";
 import { IFeedEntity } from "../data/types";

@@ -7,7 +7,12 @@ import {
   inject,
   output,
 } from "@angular/core";
-import { ILayer, LineLayer, Mapbox, PointLayer, Scene } from "@antv/l7";
+// Per package, not the `@antv/l7` barrel: the barrel re-exports every map adapter, so it bundled
+// MapLibre GL next to the Mapbox GL this map uses.
+import type { ILayer } from "@antv/l7-core";
+import { LineLayer, PointLayer } from "@antv/l7-layers";
+import { Mapbox } from "@antv/l7-maps/mapbox";
+import { Scene } from "@antv/l7-scene";
 import { environment } from "../../../../environments/environment";
 import { ThemeService } from "../../../core/theme/theme.service";
 import { GeojsonStorageService } from "../data/geojson-storage.service";
