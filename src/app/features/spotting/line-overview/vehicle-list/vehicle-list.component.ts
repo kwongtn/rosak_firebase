@@ -2,6 +2,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -61,7 +62,8 @@ export const DEFAULT_SORT_DIRECTION: SortDirection = "asc";
  * A vehicle type's fleet roster. Renders a table on wider viewports and a card list below the
  * `md` breakpoint, rather than the old app's fixed 1330px-wide horizontally-scrolling table
  * (see the redesign rationale in the rewrite plan / spotting.md Known Quirks). Sorted by
- * vehicle ID by default; every column header is clickable to re-sort.
+ * vehicle ID by default; every column header is clickable to re-sort. Only one of the table and
+ * the cards is ever in the DOM (`isNarrow`), and the server always renders the table.
  *
  * The header is sticky (stacking below both the sticky app-nav bar and the line-overview page's
  * own sticky line-name bar, at `stickyOffset()` — the *measured* height of both, passed down
@@ -273,7 +275,37 @@ export const DEFAULT_SORT_DIRECTION: SortDirection = "asc";
                   </tbody>
                 </table>
               </div>
+            } @else if (isNarrow()) {
+              <!-- Mobile cards: vehicle, status, wheel, last spotted, notes — the fields
+                               that matter at a glance; times-spotted is skipped here (still on the
+                               desktop table) since it isn't useful without a time window to compare against. -->
+              <div class="flex flex-col gap-3">
+                @for (vehicle of _sortedVehicles(); track vehicle.id) {
+                  <a [routerLink]="['vehicle', vehicle.id]" hlmCard class="gap-2 p-3">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-medium">{{ vehicle.identificationNo }}</span>
+                      <div class="flex items-center gap-1.5">
+                        <vehicle-status-badge [status]="vehicle.status" />
+                        <wheel-status-badge [status]="vehicle.wheelStatus" />
+                      </div>
+                    </div>
+                    @if (vehicle.nickname) {
+                      <div class="text-muted-foreground text-xs">{{ vehicle.nickname }}</div>
+                    }
+                    <div class="text-muted-foreground text-xs">
+                      Last spotted
+                      {{ vehicle.lastSpottingDate ? (vehicle.lastSpottingDate | date) : "—" }}
+                    </div>
+                    @if (vehicle.notes) {
+                      <p class="text-muted-foreground line-clamp-2 text-xs">{{ vehicle.notes }}</p>
+                    }
+                  </a>
+                }
+              </div>
             } @else {
+              <!-- hidden below md: the server renders this table on every viewport, and a phone
+                               shows nothing here rather than a squeezed seven-column table until its
+                               first render swaps in the cards. -->
               <div class="relative w-full hidden md:block">
                 <table hlmTable>
                   <thead hlmTHead>
@@ -346,33 +378,6 @@ export const DEFAULT_SORT_DIRECTION: SortDirection = "asc";
                 </table>
               </div>
             }
-
-            <!-- Mobile cards: vehicle, status, wheel, last spotted, notes — the fields
-                             that matter at a glance; times-spotted is skipped here (still on the
-                             desktop table) since it isn't useful without a time window to compare against. -->
-            <div [class]="showFullTable() ? 'hidden' : 'flex flex-col gap-3 md:hidden'">
-              @for (vehicle of _sortedVehicles(); track vehicle.id) {
-                <a [routerLink]="['vehicle', vehicle.id]" hlmCard class="gap-2 p-3">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-medium">{{ vehicle.identificationNo }}</span>
-                    <div class="flex items-center gap-1.5">
-                      <vehicle-status-badge [status]="vehicle.status" />
-                      <wheel-status-badge [status]="vehicle.wheelStatus" />
-                    </div>
-                  </div>
-                  @if (vehicle.nickname) {
-                    <div class="text-muted-foreground text-xs">{{ vehicle.nickname }}</div>
-                  }
-                  <div class="text-muted-foreground text-xs">
-                    Last spotted
-                    {{ vehicle.lastSpottingDate ? (vehicle.lastSpottingDate | date) : "—" }}
-                  </div>
-                  @if (vehicle.notes) {
-                    <p class="text-muted-foreground line-clamp-2 text-xs">{{ vehicle.notes }}</p>
-                  }
-                </a>
-              }
-            </div>
           </div>
         }
       </div>
@@ -399,6 +404,11 @@ export class VehicleListComponent {
   /** Lets a mobile user opt into the desktop table (horizontally scrollable) instead of cards,
    * when they want every column at once rather than the at-a-glance summary. */
   protected readonly showFullTable = signal(false);
+  /** True below Tailwind's `md` (`48rem`, so this and the `md:` classes agree at any default font
+   * size): the roster renders the cards instead of the table. False on the server, which cannot
+   * know the viewport, so the server HTML is always the table; false through the client's first
+   * (hydration) render too, which must match it. Read from `matchMedia` in `afterNextRender`. */
+  protected readonly isNarrow = signal(false);
   /** Expanded by default — the full, clickable-to-filter status row and vehicle roster.
    * Collapsing leaves just the title plus a compact inline status summary. */
   protected readonly isExpanded = signal(true);
@@ -457,6 +467,17 @@ export class VehicleListComponent {
       this.headerObserver = observer;
     });
     destroyRef.onDestroy(() => this.headerObserver?.disconnect());
+
+    afterNextRender(() => {
+      if (typeof window.matchMedia !== "function") {
+        return;
+      }
+      const mediaQuery = window.matchMedia("(min-width: 48rem)");
+      this.isNarrow.set(!mediaQuery.matches);
+      const onChange = (event: MediaQueryListEvent) => this.isNarrow.set(!event.matches);
+      mediaQuery.addEventListener("change", onChange);
+      destroyRef.onDestroy(() => mediaQuery.removeEventListener("change", onChange));
+    });
   }
 
   protected readonly _sortedVehicles = computed(() => {

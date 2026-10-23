@@ -167,21 +167,41 @@ function isSortColumn(value: string | null): value is SortColumn {
 
           <div class="flex flex-col gap-6">
             @for (vehicleType of _vehicleTypes(); track vehicleType.id) {
-              <app-vehicle-list
-                [vehicleType]="vehicleType"
-                [statusFilter]="statusFilter()"
-                [sortColumn]="sortColumn()"
-                [sortDirection]="sortDirection()"
-                [stickyOffset]="vehicleListStickyTop()"
-                (statusSelected)="statusFilter.set($event)"
-                (sortChanged)="onSortChanged($event)"
-              />
-              @if ($index === 0) {
+              @if ($first) {
+                <app-vehicle-list
+                  [vehicleType]="vehicleType"
+                  [statusFilter]="statusFilter()"
+                  [sortColumn]="sortColumn()"
+                  [sortDirection]="sortDirection()"
+                  [stickyOffset]="vehicleListStickyTop()"
+                  (statusSelected)="statusFilter.set($event)"
+                  (sortChanged)="onSortChanged($event)"
+                />
                 <app-ad-slot
                   [slotId]="lineOverviewBetweenTypesSlotId"
                   [minHeightPx]="250"
                   [label]="'Advertisement'"
                 />
+              } @else {
+                <!-- Every type below the first renders at the first idle moment after
+                                 hydration, so the server HTML and the hydration pass carry the
+                                 first roster only (a long fleet is 100+ vehicles) while in-page
+                                 find still reaches every vehicle soon after load. Not "on
+                                 viewport": its trigger adds 1.6 kB to the initial bundle for a
+                                 list that idle renders a moment later anyway. -->
+                @defer (on idle) {
+                  <app-vehicle-list
+                    [vehicleType]="vehicleType"
+                    [statusFilter]="statusFilter()"
+                    [sortColumn]="sortColumn()"
+                    [sortDirection]="sortDirection()"
+                    [stickyOffset]="vehicleListStickyTop()"
+                    (statusSelected)="statusFilter.set($event)"
+                    (sortChanged)="onSortChanged($event)"
+                  />
+                } @placeholder {
+                  <div hlmSkeleton class="h-40 w-full rounded-xl"></div>
+                }
               }
             }
           </div>

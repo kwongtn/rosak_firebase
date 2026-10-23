@@ -5,14 +5,20 @@ import {
   type WritableSignal,
 } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import {
+  ComponentFixture,
+  DeferBlockBehavior,
+  DeferBlockState,
+  TestBed,
+} from "@angular/core/testing";
 import { Router, provideRouter } from "@angular/router";
 import { toastState } from "@spartan-ng/brain/sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ImageUploadService } from "../../../core/upload/image-upload.service";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
-import type { Line } from "../data/spotting.queries";
+import type { Line, VehicleType } from "../data/spotting.queries";
 import { LineOverviewPage } from "./line-overview.page";
 
 const LINE: Line = { id: "4", code: "KJL", displayName: "Kelana Jaya Line", status: "ACTIVE" };
@@ -193,5 +199,89 @@ describe("LineOverviewPage", () => {
 
     expect(toastState.toasts()).toHaveLength(0);
     expect(redirects()).toEqual([]);
+  });
+});
+
+describe("LineOverviewPage (vehicle types below the first)", () => {
+  function vehicleType(id: string, vehicleIds: string[]): VehicleType {
+    return {
+      id,
+      internalName: id,
+      displayName: `Type ${id}`,
+      vehicleStatusInServiceCount: vehicleIds.length,
+      vehicleStatusNotSpottedCount: 0,
+      vehicleStatusOutOfServiceCount: 0,
+      vehicleStatusDecommissionedCount: 0,
+      vehicleStatusMarriedCount: 0,
+      vehicleStatusTestingCount: 0,
+      vehicleStatusUnknownCount: 0,
+      vehicleTotalCount: vehicleIds.length,
+      vehicles: vehicleIds.map((vehicleId) => ({
+        id: vehicleId,
+        identificationNo: vehicleId,
+        status: "IN_SERVICE" as const,
+        nickname: null,
+        lastSpottingDate: null,
+        lastSpottedAt: null,
+        inServiceSince: null,
+        spottingCount: 0,
+        notes: null,
+        incidentCount: 0,
+        wheelStatus: null,
+      })),
+    };
+  }
+
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  it("renders the first roster at once and the rest only from their own trigger", async () => {
+    // Manual: no trigger fires, which is what the server render and the hydration pass see.
+    await TestBed.configureTestingModule({
+      imports: [LineOverviewPage],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: "**", children: [] }]),
+        {
+          provide: SpottingLinesStore,
+          useValue: {
+            isLoading: signal(false),
+            lines: signal([LINE]),
+            firstLineId: signal(LINE.id),
+            lineById: () => LINE,
+          },
+        },
+        { provide: ImageUploadService, useValue: { pendingCount: signal(0) } },
+      ],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    }).compileComponents();
+    const fixture = TestBed.createComponent(LineOverviewPage);
+    fixture.componentRef.setInput("lineId", LINE.id);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController)
+      .expectOne((request) => String(request.body?.query).includes("VehicleTypesByLine"))
+      .flush({
+        data: {
+          vehicleTypes: [
+            vehicleType("a", ["101", "102"]),
+            vehicleType("b", ["201"]),
+            vehicleType("c", ["301"]),
+          ],
+        },
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const lists = () =>
+      Array.from(root.querySelectorAll("app-vehicle-list h3")).map((h) => h.textContent?.trim());
+
+    expect(lists()).toEqual(["Type a"]);
+    const deferred = await fixture.getDeferBlocks();
+    expect(deferred).toHaveLength(2);
+
+    await deferred[1].render(DeferBlockState.Complete);
+    expect(lists()).toEqual(["Type a", "Type c"]);
   });
 });
