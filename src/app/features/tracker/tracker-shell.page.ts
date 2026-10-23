@@ -31,12 +31,19 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
     <div class="relative h-screen w-screen overflow-hidden">
       <app-compact-nav currentModulePath="/tracker" currentModuleLabel="Tracker" />
 
-      <!-- The map component is ALWAYS rendered at full size. L7/Mapbox measures its
+      <!-- The map is the one part of this page the server cannot render (WebGL), so it is
+           deferred: the server sends the nav, the layer card and the skeleton below, and the
+           L7/Mapbox code arrives in its own chunk once the page is running in the browser. A
+           defer block never renders its content on the server, so nothing else is needed to
+           keep L7 off it.
+           Once created, the map component is ALWAYS rendered at full size. L7/Mapbox measures its
            container at init time, so hiding it (display:none / @if) during init leaves the
            scene sized 0x0 — it then renders as a small box in the corner and the path
            projection is offset. Instead we keep the map visible underneath and overlay the
            skeleton *on top* (higher z-index, non-interactive) until the map emits ready. -->
-      <app-tracker-map class="absolute inset-0" (mapReady)="mapReady.set(true)" />
+      @defer (on immediate) {
+        <app-tracker-map class="absolute inset-0" (mapReady)="mapReady.set(true)" />
+      }
       @if (!mapReady()) {
         <div class="absolute inset-0 z-20 pointer-events-none">
           <app-tracker-map-skeleton class="absolute inset-0" />

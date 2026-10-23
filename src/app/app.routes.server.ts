@@ -20,11 +20,13 @@ export const serverRoutes: ServerRoute[] = [
     path: "profile/**",
     renderMode: RenderMode.Client,
   },
-  // /tracker renders a WebGL map (@antv/l7) that requires a real browser canvas/GL context —
-  // it cannot run during SSR at all.
+  // /tracker's WebGL map (@antv/l7) needs a real browser canvas/GL context, so the shell defers it
+  // (`@defer` content never renders on the server). Everything else on the page is plain markup:
+  // the server sends the nav, the layer card and the map skeleton, and they paint before the map
+  // chunk arrives instead of after it.
   {
     path: "tracker/**",
-    renderMode: RenderMode.Client,
+    renderMode: RenderMode.Server,
   },
   // /about and /gdpr are public, hand-edited Firestore docs read over the REST API (no SDK), so the
   // server renders their text for crawlers, link previews and privacy reviewers.
