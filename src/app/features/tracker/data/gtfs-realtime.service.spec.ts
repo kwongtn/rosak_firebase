@@ -32,6 +32,25 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+/** The document's visibility, driven by the tests: `document.hidden` is read through this. */
+let documentHidden = false;
+
+/** Shadows `document.hidden` on the instance; `removeDocumentHidden` takes the shadow away again. */
+function installDocumentHidden(): void {
+  documentHidden = false;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => documentHidden });
+}
+
+function removeDocumentHidden(): void {
+  Reflect.deleteProperty(document, "hidden");
+}
+
+/** Flips `document.hidden` and fires `visibilitychange`, the way a tab switch does. */
+function setDocumentHidden(hidden: boolean): void {
+  documentHidden = hidden;
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
 describe("RtSource", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   let source: RtSource;
@@ -316,6 +335,243 @@ describe("RtSource", () => {
     });
   });
 
+  describe("document visibility", () => {
+    beforeEach(installDocumentHidden);
+    afterEach(removeDocumentHidden);
+
+    /** A source that has fetched once and now waits out `intervalMs`. */
+    async function startPolling(intervalMs: number | null = INTERVAL_MS): Promise<void> {
+      fetchMock.mockImplementation(() => Promise.resolve(okResponse(["v1"])));
+      source = new RtSource({ sourceUrl: URL_A, intervalMs });
+      source.resume();
+      await flush();
+    }
+
+    it("pauses while the tab is hidden: no fetch and no timer however long it stays hidden", async () => {
+      await startPolling();
+      await vi.advanceTimersByTimeAsync(10_000);
+      const frozen = source.secondsRemaining();
+
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(source.secondsRemaining()).toBe(frozen);
+    });
+
+    it("fetches once on becoming visible when the deadline passed while hidden", async () => {
+      await startPolling();
+      await vi.advanceTimersByTimeAsync(10_000);
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      setDocumentHidden(false);
+      await flush();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // The cadence restarts from that fetch, not from the old deadline.
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("reads an empty countdown, not the frozen one, while the catch-up fetch is in flight", async () => {
+      await startPolling();
+      await vi.advanceTimersByTimeAsync(10_000);
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const pending = deferred<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+
+      setDocumentHidden(false);
+
+      expect(source.isLoading()).toBe(true);
+      expect(source.secondsRemaining()).toBe(0);
+      expect(source.percentRemaining()).toBe(0);
+    });
+
+    it("re-arms for the time that remained when the tab returns before the deadline", async () => {
+      await startPolling();
+      await vi.advanceTimersByTimeAsync(10_000);
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      setDocumentHidden(false);
+      await flush();
+
+      // The 30 s deadline was set at t=0 and it is now t=15 s, so 15 s remain, on the same scale.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(source.secondsRemaining()).toBeCloseTo(15, 0);
+      expect(source.percentRemaining()).toBeCloseTo(50, 0);
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not re-arm the poll when a fetch that was in flight lands while hidden", async () => {
+      const pending = deferred<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValue(okResponse(["v1"]));
+      source = new RtSource({ sourceUrl: URL_A, intervalMs: 1000 });
+      source.resume();
+      await flush();
+
+      setDocumentHidden(true);
+      pending.resolve(okResponse(["v1"]));
+      await flush();
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(Object.keys(source.feedEntities())).toEqual(["v1"]);
+      // The deadline it set was kept, and it passed while hidden: one catch-up fetch.
+      setDocumentHidden(false);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not start a second fetch when the tab returns while one is still in flight", async () => {
+      const pending = deferred<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      source = new RtSource({ sourceUrl: URL_A });
+      source.resume();
+      await flush();
+
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await flush();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for the tab to become visible when it is started while hidden", async () => {
+      documentHidden = true;
+      fetchMock.mockImplementation(() => Promise.resolve(okResponse(["v1"])));
+      source = new RtSource({ sourceUrl: URL_A });
+
+      source.resume();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+
+      setDocumentHidden(false);
+      await flush();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(Object.keys(source.feedEntities())).toEqual(["v1"]);
+    });
+
+    it("retries a failed feed on becoming visible when its backoff wait ended while hidden", async () => {
+      fetchMock.mockResolvedValueOnce(failResponse()).mockResolvedValue(okResponse(["v1"]));
+      source = new RtSource({ sourceUrl: URL_A });
+      source.resume();
+      await flush();
+      expect(source.hasError()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      setDocumentHidden(false);
+      await flush();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(source.hasError()).toBe(false);
+    });
+
+    it("leaves a 'Do not refresh' source quiet through a hide and a show", async () => {
+      await startPolling(null);
+
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(source.secondsRemaining()).toBe(0);
+    });
+
+    it("stops following the tab once paused", async () => {
+      await startPolling();
+      source.pause();
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await flush();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("countdown ticker", () => {
+    async function startPolling(intervalMs: number | null = INTERVAL_MS): Promise<void> {
+      fetchMock.mockImplementation(() => Promise.resolve(okResponse(["v1"])));
+      source = new RtSource({ sourceUrl: URL_A, intervalMs });
+      source.resume();
+      await flush();
+    }
+
+    it("is full the moment a poll is scheduled, without waiting for a tick", async () => {
+      await startPolling();
+
+      expect(source.secondsRemaining()).toBe(30);
+      expect(source.percentRemaining()).toBe(100);
+    });
+
+    it("ticks once a second, not ten times", async () => {
+      await startPolling();
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(source.secondsRemaining()).toBe(30);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(source.secondsRemaining()).toBe(29);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(source.secondsRemaining()).toBe(28);
+    });
+
+    it("runs no timer at all once a 'Do not refresh' source has fetched", async () => {
+      await startPolling(null);
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("stops ticking when the interval is switched to 'Do not refresh'", async () => {
+      await startPolling();
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      source.setRefreshInterval(null);
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(source.secondsRemaining()).toBe(0);
+      expect(source.percentRemaining()).toBe(0);
+    });
+
+    it("still counts a backoff wait down for a 'Do not refresh' source", async () => {
+      fetchMock.mockImplementation(() => Promise.resolve(failResponse()));
+      source = new RtSource({ sourceUrl: URL_A, intervalMs: null });
+      source.resume();
+      await flush();
+      expect(source.secondsRemaining()).toBe(5);
+
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(source.secondsRemaining()).toBe(3);
+    });
+
+    it("stops with pause()", async () => {
+      await startPolling();
+
+      source.pause();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe("setRefreshInterval", () => {
     it("null stops polling after the current success and 'Do not refresh' stays quiet", async () => {
       fetchMock.mockImplementation(() => Promise.resolve(okResponse(["v1"])));
@@ -490,5 +746,69 @@ describe("GtfsRealtimeService", () => {
     await vi.advanceTimersByTimeAsync(3_600_000);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("document visibility", () => {
+    beforeEach(installDocumentHidden);
+    afterEach(removeDocumentHidden);
+
+    it("pauses every source while the tab is hidden and refetches each one once on return", async () => {
+      service.upsertSources({ a: { sourceUrl: URL_A }, b: { sourceUrl: URL_A } });
+      await vi.advanceTimersByTimeAsync(0);
+      fetchMock.mockClear();
+
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(10 * INTERVAL_MS);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      setDocumentHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves sources paused by pauseAll paused through a hide and a show", async () => {
+      service.upsertSources({ a: { sourceUrl: URL_A }, b: { sourceUrl: URL_A } });
+      await vi.advanceTimersByTimeAsync(0);
+      fetchMock.mockClear();
+
+      service.pauseAll();
+      await vi.advanceTimersByTimeAsync(2 * INTERVAL_MS);
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves a source that was dropped paused through a hide and a show", async () => {
+      service.upsertSources({ a: { sourceUrl: URL_A }, b: { sourceUrl: URL_A } });
+      await vi.advanceTimersByTimeAsync(0);
+      service.upsertSources({ a: { sourceUrl: URL_A } });
+      fetchMock.mockClear();
+
+      setDocumentHidden(true);
+      await vi.advanceTimersByTimeAsync(2 * INTERVAL_MS);
+      setDocumentHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Only the kept source catches up: the dropped one stopped listening with its pause().
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("resumeAll in a hidden tab fetches when the tab becomes visible, not before", async () => {
+      service.upsertSources({ a: { sourceUrl: URL_A } });
+      await vi.advanceTimersByTimeAsync(0);
+      service.pauseAll();
+      fetchMock.mockClear();
+
+      documentHidden = true;
+      service.resumeAll();
+      await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      setDocumentHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });
