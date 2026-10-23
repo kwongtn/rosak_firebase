@@ -570,7 +570,9 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
     `MediaViewerComponent` (from gallery), `PhotoPickerComponent` (from spotting), `klDateKey`
     (`core/time`), `ngx-markdown`, `InfiniteScrollDirective`, `PreferencesService` (pinned lines),
     `core/url-state`, `core/export/{csv,ics}.util.ts`, the methodology registry.
-  - Extend: `insiden.queries.ts` (single flat-query seam); `incident-filter.util.ts` (a new filter
+  - Extend: `insiden.queries.ts` (flat-query seam: the lean `INSIDEN_MONTH_QUERY` for the calendar,
+    chips, counts and export, the full `INSIDEN_INCIDENTS_QUERY` for cards only, the line tab's
+    `LINE_INCIDENT_IDS_QUERY`); `incident-filter.util.ts` (a new filter
     axis), `incident-export.util.ts` (CSV columns / event fields), `core/export/ics.util.ts`,
     `insiden-history.queries.ts` + `incident-monthly.util.ts` (the "Last 12 months" read); `SEVERITY_*`/`CHRONOLOGY_DOT` lookup
     tables; `RetryableResource` structural interface; pure utils (`canEditIncident`,
