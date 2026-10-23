@@ -163,7 +163,7 @@
           </div>
         </div>
       } @else if (hasError()) {
-        <app-retry-banner [resource]="incidentsResource" message="Couldn't load incidents." />
+        <app-retry-banner [resource]="incidentReads" message="Couldn't load incidents." />
       } @else {
         <div class="flex flex-col gap-6 lg:flex-row">
           <app-incident-calendar
@@ -225,7 +225,11 @@
               <h2 class="text-muted-foreground text-sm font-semibold tracking-wide uppercase">
                 {{ selectedDateObj() | date: "MMMM d, y" : "UTC" }}
               </h2>
-              @if (dayApproved().length === 0 && dayPending().length === 0) {
+              @if (!dayLoaded()) {
+                <!-- A picked day reads its own cards: hold the place until they arrive. -->
+                <div hlmSkeleton class="h-24 w-full" data-testid="day-loading"></div>
+                <div hlmSkeleton class="h-24 w-full"></div>
+              } @else if (dayApproved().length === 0 && dayPending().length === 0) {
                 <p class="text-muted-foreground text-sm" data-testid="day-empty">
                   {{
                     filterActive()
@@ -305,10 +309,10 @@
 
 <!-- Mounted only once the sheet has been opened: the form's reference read (every line, vehicle and
      station) would otherwise run during SSR and ship in TransferState for a sheet most readers never
-     open. The form owns its HlmSheet, so the whole sheet is created on first open. The month is
-     read again only after a save: a cancelled sheet changed nothing. -->
+     open. The form owns its HlmSheet, so the whole sheet is created on first open. The incidents
+     are read again only after a save: a cancelled sheet changed nothing. -->
 @defer (when incidentSheet.isOpen(); prefetch on idle) {
-  <app-incident-form (saved)="incidentsResource.reload()" />
+  <app-incident-form (saved)="reloadIncidents()" />
 }
 
 <app-link-sheet />

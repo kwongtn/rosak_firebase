@@ -134,6 +134,8 @@ for (const viewport of [
   }, true);
 
   await configure({
+    // The page reads the month (lean) and its cards (full) with two documents.
+    InsidenMonthIncidents: { calendarIncidents: INCIDENTS },
     CalendarIncidents: { calendarIncidents: INCIDENTS },
     PendingIncidents: { pendingCalendarIncidents: PENDING },
     ConsoleCategories: { calendarIncidentCategories: [] },

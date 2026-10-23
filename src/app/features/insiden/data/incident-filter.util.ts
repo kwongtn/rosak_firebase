@@ -13,7 +13,7 @@ import type { CalendarIncident } from "./insiden.queries";
  * Router/Preferences wiring, so the rules below are testable without either.
  *
  * 🔴 **The filter applies to the LOADED window only** — the selected month +/- 14 days plus every
- * unresolved incident (see `calendarMonthRange` and `INSIDEN_INCIDENTS_QUERY`) — never to all
+ * unresolved incident (see `calendarMonthRange` and `INSIDEN_MONTH_QUERY`) — never to all
  * history, and the page says so beside the controls. Narrowing a month to "my line" is the use case;
  * a cross-month search would need a wider fetch.
  */
@@ -165,10 +165,10 @@ export function severityFromSelectValue(value: string): IncidentFilterSeverity |
  * `incidents` narrowed by `criteria`. The very array that came in when no filter is active, so the
  * computed signals downstream keep their reference (and skip a pointless re-render).
  */
-export function filterIncidents(
-  incidents: CalendarIncident[],
+export function filterIncidents<T extends Pick<CalendarIncident, "severity" | "lines">>(
+  incidents: T[],
   criteria: IncidentFilterCriteria,
-): CalendarIncident[] {
+): T[] {
   if (!isIncidentFilterActive(criteria)) {
     return incidents;
   }
@@ -197,7 +197,7 @@ export interface IncidentLineOption {
  * part of the "My lines" selection, and the caller counts it via {@link unlistedLineIds}.
  */
 export function incidentLineOptions(
-  incidents: readonly CalendarIncident[],
+  incidents: readonly Pick<CalendarIncident, "lines">[],
   pinnedLineIds: readonly string[],
 ): IncidentLineOption[] {
   const pinned = new Set(pinnedLineIds);

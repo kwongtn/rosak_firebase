@@ -4,7 +4,7 @@ import { klDateKey } from "../../../core/time/kl-date";
 import { HlmButton } from "../../../ui/button/button";
 import { ComboboxItem, HlmCombobox } from "../../../ui/combobox/combobox";
 import { InfoPopover, type InfoPopoverLink } from "../../../ui/info-popover/info-popover";
-import { CalendarIncident, CalendarIncidentSeverity } from "../data/insiden.queries";
+import { CalendarIncidentSeverity, CalendarIncidentSummary } from "../data/insiden.queries";
 import { dateKeyOf, incidentCoversDate } from "../data/calendar-date.util";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -206,7 +206,7 @@ interface DayCell {
   `,
 })
 export class IncidentCalendarComponent implements OnDestroy {
-  readonly incidents = input.required<CalendarIncident[]>();
+  readonly incidents = input.required<CalendarIncidentSummary[]>();
   readonly selectedDate = input.required<string>();
   readonly daySelected = output<string>();
   /** How many incidents "Export month" would write. The page owns the data (it is the filtered

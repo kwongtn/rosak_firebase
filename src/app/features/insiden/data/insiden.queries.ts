@@ -26,11 +26,17 @@ export type CalendarIncidentStatus =
  * calendarIncidents — line/vehicle/station-level service disruptions. A genuinely different
  * backend model from the vehicleIncidents already used on the spotting vehicle-detail page (see
  * rosak_backend/incident/schema/scalars.py — CalendarIncidentScalar vs VehicleIncident, no shared
- * identity). No filter args needed: `CalendarIncidentFilter` only supports id/severity/a 60-day-
- * windowed date filter, and the whole dataset is small (280 records, ~290KB, ~5s including
- * details+medias — verified directly against the live backend), so everything is fetched once
- * and filtered/grouped client-side rather than juggling per-view queries like the old app did
- * (separate list/details/medias services, lazy-loaded per interaction).
+ * identity). `CalendarIncidentFilter` (rosak_backend incident/schema/filters.py) narrows a read by
+ * one exact `id`, `severity`, `status`, `ongoing`, `activeNow`, `upcomingWithinDays`, `lines`,
+ * `stations`, and `date` as a `range` of at most 60 days, an `exact` day, a month or a year; there
+ * is no pagination. The field set is split, because details, chronologies, links and photos are
+ * most of an incident's bytes and most of the resolver's time, and a server render waits for
+ * every read:
+ *
+ * - INSIDEN_INCIDENTS_QUERY, FULL: only for the incidents that render as cards. /insiden reads it
+ *   for the unresolved incidents (`ongoing: true`) and for the selected day (`date.exact`).
+ * - INSIDEN_MONTH_QUERY, LEAN: /insiden's month window, for the calendar's dots, the filter chips,
+ *   the counts and "Export month".
  * ---------------------------------------------------------------------- */
 
 export const INSIDEN_INCIDENTS_QUERY = /* GraphQL */ `
@@ -287,6 +293,53 @@ export interface CalendarIncident {
 
 export interface InsidenIncidentsQueryData {
   calendarIncidents: CalendarIncident[];
+}
+
+/** What `INSIDEN_MONTH_QUERY` selects: an incident without its timeline, links, photos and details.
+ * Enough for the calendar's dots, the filter chips, the counts and "Export month" (`brief` is the
+ * iCalendar DESCRIPTION, `stations` a CSV column); never enough for a card. */
+export type CalendarIncidentSummary = Pick<
+  CalendarIncident,
+  | "id"
+  | "startDatetime"
+  | "endDatetime"
+  | "severity"
+  | "title"
+  | "brief"
+  | "longTerm"
+  | "status"
+  | "lines"
+  | "stations"
+>;
+
+/** /insiden's month window, LEAN (see the note at the top of this file). Selects exactly the
+ * fields of `CalendarIncidentSummary`. */
+export const INSIDEN_MONTH_QUERY = /* GraphQL */ `
+  query InsidenMonthIncidents($filters: CalendarIncidentFilter) {
+    calendarIncidents(filters: $filters) {
+      id
+      startDatetime
+      endDatetime
+      severity
+      title
+      brief
+      longTerm
+      status
+      lines {
+        id
+        code
+        displayName
+      }
+      stations {
+        id
+        displayName
+      }
+    }
+  }
+`;
+
+export interface InsidenMonthQueryData {
+  calendarIncidents: CalendarIncidentSummary[];
 }
 
 /* ---------------------------------------------------------------------- *

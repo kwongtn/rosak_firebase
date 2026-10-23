@@ -57,6 +57,8 @@ test.beforeEach(async ({ page }) => {
 test.describe("incident workflows", () => {
   test("USER: submit an incident from the report sheet", async ({ page }) => {
     await configureMock({
+      // The page reads the month (lean) and its cards (full) with two documents.
+      InsidenMonthIncidents: { calendarIncidents: [INCIDENT] },
       CalendarIncidents: { calendarIncidents: [INCIDENT] },
       InsidenReferenceData: REFERENCE_DATA,
       CreateCalendarIncident: { createCalendarIncident: { ok: true, id: 555 } },
@@ -94,6 +96,8 @@ test.describe("incident workflows", () => {
 
   test("USER: upvote an incident from its card", async ({ page }) => {
     await configureMock({
+      // The page reads the month (lean) and its cards (full) with two documents.
+      InsidenMonthIncidents: { calendarIncidents: [INCIDENT] },
       CalendarIncidents: { calendarIncidents: [INCIDENT] },
       Upvote: { upvote: { ok: true } },
     });

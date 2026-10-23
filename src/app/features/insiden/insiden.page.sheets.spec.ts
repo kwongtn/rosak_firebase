@@ -17,7 +17,11 @@ import { AdSlotComponent } from "../../ui/ad-slot/ad-slot.component";
 import { ToastService } from "../../ui/toast/toast.service";
 import { IncidentCalendarComponent } from "./calendar/calendar.component";
 import { IncidentSheetService } from "./data/incident-sheet.service";
-import { INSIDEN_INCIDENTS_QUERY, type CalendarIncident } from "./data/insiden.queries";
+import {
+  INSIDEN_INCIDENTS_QUERY,
+  INSIDEN_MONTH_QUERY,
+  type CalendarIncident,
+} from "./data/insiden.queries";
 import { IncidentCardComponent } from "./incident-card/incident-card.component";
 import { IncidentFormComponent } from "./incident-form/incident-form.component";
 import { InsidenPage } from "./insiden.page";
@@ -130,14 +134,20 @@ describe("InsidenPage incident sheet hosting", () => {
     httpMock.verify();
   });
 
-  /** Mounts the page and answers its own incidents read; the sheet's reads are NOT touched. */
+  /** The page's own incident reads: the month (lean), the unresolved and the day's cards (full). */
+  const isIncidentsRead = (request: { body?: { query?: string } | null }): boolean =>
+    request.body?.query === INSIDEN_MONTH_QUERY || request.body?.query === INSIDEN_INCIDENTS_QUERY;
+
+  /** Mounts the page and answers its own incident reads; the sheet's reads are NOT touched. */
   function mountPage(): void {
     fixture = TestBed.createComponent(InsidenPage);
     fixture.detectChanges();
     TestBed.tick();
-    httpMock
-      .expectOne((request) => request.body?.query === INSIDEN_INCIDENTS_QUERY)
-      .flush({ data: { calendarIncidents: [] } });
+    const reads = httpMock.match(isIncidentsRead);
+    expect(reads).toHaveLength(3);
+    for (const read of reads) {
+      read.flush({ data: { calendarIncidents: [] } });
+    }
   }
 
   it("creates no incident form, and so no reference read, while the sheet stays closed", async () => {
@@ -170,9 +180,7 @@ describe("InsidenPage incident sheet hosting", () => {
     expect(mountedForm()).not.toBeNull();
   });
 
-  it("reads the shown month again after the form saves, and not after a cancel", async () => {
-    const isIncidentsRead = (request: { body?: { query?: string } }): boolean =>
-      request.body?.query === INSIDEN_INCIDENTS_QUERY;
+  it("reads the incidents again after the form saves, and not after a cancel", async () => {
     mountPage();
     await fixture.whenStable();
     sheet.open();
@@ -185,12 +193,16 @@ describe("InsidenPage incident sheet hosting", () => {
     sheet.open();
     await fixture.whenStable();
     (mountedForm().componentInstance as IncidentFormComponent).saved.emit();
-    const [reload] = await vi.waitFor(() => {
-      const found = httpMock.match(isIncidentsRead);
-      if (found.length === 0) throw new Error("no reload yet");
-      return found;
+    // `match()` dequeues, so the three reads are collected as they appear and then answered.
+    const reloads: ReturnType<HttpTestingController["match"]> = [];
+    await vi.waitFor(() => {
+      reloads.push(...httpMock.match(isIncidentsRead));
+      if (reloads.length < 3) throw new Error(`${reloads.length} of 3 reads again so far`);
     });
-    reload.flush({ data: { calendarIncidents: [] } });
+    expect(reloads.map((read) => read.request.body.query === INSIDEN_MONTH_QUERY)).toContain(true);
+    for (const read of reloads) {
+      read.flush({ data: { calendarIncidents: [] } });
+    }
   });
 
   it("hydrates an incident the sheet was opened for before the form existed", async () => {

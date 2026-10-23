@@ -1,4 +1,13 @@
-import { Component, computed, inject, input, linkedSignal, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+  untracked,
+} from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DatePipe } from "@angular/common";
 import { ActivatedRoute, Router } from "@angular/router";
@@ -13,7 +22,10 @@ import { resolveAdSlot } from "../../core/ads/ads.config";
 import { HlmButton } from "../../ui/button/button";
 import { HlmBadge } from "../../ui/badge/badge";
 import { HlmSkeleton } from "../../ui/skeleton/skeleton";
-import { RetryBannerComponent } from "../../ui/retry-banner/retry-banner.component";
+import {
+  RetryBannerComponent,
+  type RetryableResource,
+} from "../../ui/retry-banner/retry-banner.component";
 import { AdSlotComponent } from "../../ui/ad-slot/ad-slot.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
@@ -26,8 +38,11 @@ import { IncidentSheetService } from "./data/incident-sheet.service";
 import { LinkSheetService } from "./data/link-sheet.service";
 import {
   CalendarIncident,
+  CalendarIncidentSummary,
   INSIDEN_INCIDENTS_QUERY,
+  INSIDEN_MONTH_QUERY,
   InsidenIncidentsQueryData,
+  InsidenMonthQueryData,
 } from "./data/insiden.queries";
 import {
   CALENDAR_WINDOW_PAD_DAYS,
@@ -129,18 +144,73 @@ export class InsidenPage {
 
   protected readonly selectedMonth = computed(() => this.selectedDate().slice(0, 7));
 
-  protected readonly incidentsResource = graphqlResource<InsidenIncidentsQueryData>(() => ({
+  /** Month key -> that month's lean window, kept for the page's life, so Prev and Next back to a
+   * month already seen make no request. Filled by the effect in the constructor (a `computed` cannot
+   * hold it: the month read below consults it), emptied by a save (`reloadIncidents`). */
+  private readonly monthCache = signal<ReadonlyMap<string, CalendarIncidentSummary[]>>(new Map());
+  /** Bumped by a save, so the month read runs again even when the cache had answered it. */
+  private readonly monthReloads = signal(0);
+
+  /** The month window, LEAN: the calendar's dots, the filter chips, the counts and "Export month".
+   * The shown month ±`CALENDAR_WINDOW_PAD_DAYS` days, OR unresolved (so the chips and counts cover
+   * the pinned section too). No request for a month already in `monthCache`. */
+  protected readonly monthResource = graphqlResource<InsidenMonthQueryData>(() => {
+    this.monthReloads();
+    const month = this.selectedMonth();
+    // Untracked: caching an answer must not switch off the request that brought it.
+    if (untracked(this.monthCache).has(month)) {
+      return undefined;
+    }
+    return {
+      query: INSIDEN_MONTH_QUERY,
+      variables: { filters: { date: { range: calendarMonthRange(month) }, OR: { ongoing: true } } },
+    };
+  });
+
+  /** FULL, for the "Ongoing & Long-Running" cards: every unresolved incident. The same request for
+   * every day and month, so picking a day never reloads (or blinks) that section. */
+  protected readonly ongoingResource = graphqlResource<InsidenIncidentsQueryData>(() => ({
     query: INSIDEN_INCIDENTS_QUERY,
-    variables: {
-      filters: {
-        date: { range: calendarMonthRange(this.selectedMonth()) },
-        OR: { ongoing: true },
-      },
-    },
+    variables: { filters: { ongoing: true } },
   }));
 
-  protected readonly isLoading = this.incidentsResource.isLoading;
-  protected readonly hasError = this.incidentsResource.hasError;
+  /** FULL, for the day list's cards: the incidents covering the selected day (`date.exact` is the
+   * backend's own "covers this day", the rule `incidentCoversDate` mirrors). */
+  protected readonly dayResource = graphqlResource<InsidenIncidentsQueryData>(() => ({
+    query: INSIDEN_INCIDENTS_QUERY,
+    variables: { filters: { date: { exact: this.selectedDate() } } },
+  }));
+
+  private readonly incidentResources = [this.monthResource, this.ongoingResource, this.dayResource];
+
+  /** The skeleton: the very first answer of any of the three reads is still on its way. */
+  protected readonly isLoading = computed(() =>
+    this.incidentResources.some((resource) => resource.isLoading()),
+  );
+  /** A month the cache answers made no request, so an earlier month's failure must not cover it. */
+  private readonly monthHasError = computed(
+    () => this.monthResource.hasError() && !this.monthCache().has(this.selectedMonth()),
+  );
+  protected readonly hasError = computed(
+    () => this.monthHasError() || this.ongoingResource.hasError() || this.dayResource.hasError(),
+  );
+  /** The three reads as one for the retry banner: the soonest automatic retry, and "Try Now"
+   * retries every read that failed. */
+  protected readonly incidentReads: RetryableResource = {
+    retryCountdownSec: () => {
+      const countdowns = this.incidentResources
+        .map((resource) => resource.retryCountdownSec())
+        .filter((seconds) => seconds !== null);
+      return countdowns.length > 0 ? Math.min(...countdowns) : null;
+    },
+    retryNow: () => {
+      for (const resource of this.incidentResources) {
+        if (resource.hasError()) {
+          resource.retryNow();
+        }
+      }
+    },
+  };
 
   /** The query params as a signal, SEEDED FROM THE SNAPSHOT so the server render and the first
    * client render read the same filters (an empty seed would paint the unfiltered list over a
@@ -185,20 +255,23 @@ export class InsidenPage {
     { value: "minor", label: "Minor" },
   ] as const;
 
+  /** The shown month's window, from the cache or the read; `undefined` until it is in hand. */
+  private readonly loadedMonth = computed(
+    () =>
+      this.monthCache().get(this.selectedMonth()) ?? this.monthResource.data()?.calendarIncidents,
+  );
   /** Everything the month's read returned, before any filter. The line chips come from THIS, so
    * narrowing to one line never removes the other lines' chips. */
-  private readonly loadedIncidents = computed(
-    () => this.incidentsResource.data()?.calendarIncidents ?? [],
-  );
+  private readonly loadedIncidents = computed(() => this.loadedMonth() ?? []);
   protected readonly loadedCount = computed(() => this.loadedIncidents().length);
   /** Whether an answer for the CURRENT month is in hand. `data()` is dropped the moment the month
    * changes, so every note that counts the loaded incidents ("Showing 2 of 5", "no incident in this
    * window") waits for it instead of announcing "0 of 0" for the length of the request. */
-  protected readonly hasLoaded = computed(() => this.incidentsResource.data() !== undefined);
+  protected readonly hasLoaded = computed(() => this.loadedMonth() !== undefined);
 
-  /** The incidents every list and the calendar render: the loaded window narrowed by the filter.
-   * `dayIncidents`, `pinned` and the calendar's dots all derive from this, so a filter applies to
-   * them uniformly. */
+  /** The loaded window narrowed by the filter: the calendar's dots, the count and the export. The
+   * cards (`dayIncidents`, `pinned`) come from the full reads, narrowed by the same filter, so a
+   * filter applies to all of them uniformly. */
   protected readonly allIncidents = computed(() =>
     filterIncidents(this.loadedIncidents(), this.filterCriteria()),
   );
@@ -220,7 +293,7 @@ export class InsidenPage {
   >({
     source: () => ({
       options: incidentLineOptions(this.loadedIncidents(), this.preferences.pinnedLineIds()),
-      fetching: this.incidentsResource.isFetching(),
+      fetching: this.monthResource.isFetching(),
     }),
     computation: ({ options, fetching }, previous) =>
       fetching && previous !== undefined ? previous.value : options,
@@ -231,15 +304,18 @@ export class InsidenPage {
     () => unlistedLineIds(this.filterCriteria().lineIds, this.lineOptions()).length,
   );
 
-  private readonly _sorted = computed(() =>
-    [...this.allIncidents()].sort((a, b) => b.startDatetime.localeCompare(a.startDatetime)),
-  );
+  /** Whether the selected day's cards are in hand: a picked day reads its cards, and the list shows a
+   * skeleton meanwhile instead of claiming "No incidents on this day". */
+  protected readonly dayLoaded = computed(() => this.dayResource.data() !== undefined);
 
   /** Everything covering the selected day (see calendar-date.util's coverage semantics —
-   * multi-day incidents show here on every day they span, not just their start day). */
+   * multi-day incidents show here on every day they span, not just their start day). The read
+   * already asks for exactly that; the client check keeps the rule in one visible place. */
   protected readonly dayIncidents = computed(() => {
     const date = this.selectedDate();
-    return this._sorted().filter((incident) => incidentCoversDate(incident, date));
+    return this.narrowed(this.dayResource.data()?.calendarIncidents).filter((incident) =>
+      incidentCoversDate(incident, date),
+    );
   });
 
   /** Still-unresolved incidents NOT already covering the selected day — kept out of this list
@@ -250,10 +326,17 @@ export class InsidenPage {
    * resolved and must drop out of this section like any other, not stay pinned forever. */
   protected readonly pinned = computed(() => {
     const date = this.selectedDate();
-    return this._sorted().filter(
+    return this.narrowed(this.ongoingResource.data()?.calendarIncidents).filter(
       (incident) => incident.endDatetime === null && !incidentCoversDate(incident, date),
     );
   });
+
+  /** A full read's incidents, narrowed by the filter, newest first. */
+  private narrowed(incidents: CalendarIncident[] = []): CalendarIncident[] {
+    return [...filterIncidents(incidents, this.filterCriteria())].sort((a, b) =>
+      b.startDatetime.localeCompare(a.startDatetime),
+    );
+  }
 
   private readonly _isPending = (incident: CalendarIncident): boolean =>
     isPendingIncidentStatus(incident.status);
@@ -278,6 +361,28 @@ export class InsidenPage {
    * doesn't also expand the (date-scoped) day list's. */
   protected readonly pinnedPendingExpanded = signal(false);
   protected readonly dayPendingExpanded = signal(false);
+
+  constructor() {
+    // Caches each month's answer. `data()` only ever answers the CURRENT request, which is for
+    // `selectedMonth()`, so an answer is never filed under another month. The write is untracked:
+    // this effect must not re-run (and re-file a stale answer) when a save empties the cache.
+    effect(() => {
+      const incidents = this.monthResource.data()?.calendarIncidents;
+      const month = this.selectedMonth();
+      if (incidents) {
+        untracked(() => this.monthCache.update((cache) => new Map(cache).set(month, incidents)));
+      }
+    });
+  }
+
+  /** After a save: every read again, the month too even when the cache had answered it, and the
+   * other cached months dropped (the saved incident may belong to any of them). */
+  protected reloadIncidents(): void {
+    this.monthCache.set(new Map());
+    this.monthReloads.update((count) => count + 1);
+    this.ongoingResource.reload();
+    this.dayResource.reload();
+  }
 
   /** Routes the selection rather than just writing to a local signal, so the viewed day is a
    * real, shareable/bookmarkable URL (and Back/Forward walks through previously viewed days). */

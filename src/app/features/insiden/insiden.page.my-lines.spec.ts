@@ -12,7 +12,11 @@ import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { AdSlotComponent } from "../../ui/ad-slot/ad-slot.component";
 import { ToastService } from "../../ui/toast/toast.service";
 import { IncidentCalendarComponent } from "./calendar/calendar.component";
-import { INSIDEN_INCIDENTS_QUERY, type CalendarIncident } from "./data/insiden.queries";
+import {
+  INSIDEN_INCIDENTS_QUERY,
+  INSIDEN_MONTH_QUERY,
+  type CalendarIncident,
+} from "./data/insiden.queries";
 import { IncidentCardComponent } from "./incident-card/incident-card.component";
 import { IncidentHistoryComponent } from "./incident-history/incident-history.component";
 import { InsidenPage } from "./insiden.page";
@@ -101,13 +105,23 @@ describe("InsidenPage My lines with the real PreferencesService", () => {
     fixture.componentRef.setInput("date", "2026-10-05");
     fixture.detectChanges();
     TestBed.tick();
+    // Both incidents cover the day and are resolved: in the month and day reads, not the unresolved.
+    const incidents = [incident("a", "3", "KJL"), incident("b", "1", "AG")];
     httpMock
-      .expectOne((request) => request.body?.query === INSIDEN_INCIDENTS_QUERY)
-      .flush({
-        data: {
-          calendarIncidents: [incident("a", "3", "KJL"), incident("b", "1", "AG")],
-        },
-      });
+      .expectOne((request) => request.body?.query === INSIDEN_MONTH_QUERY)
+      .flush({ data: { calendarIncidents: incidents } });
+    httpMock
+      .expectOne(
+        (request) =>
+          request.body?.query === INSIDEN_INCIDENTS_QUERY && request.body.variables.filters.ongoing,
+      )
+      .flush({ data: { calendarIncidents: [] } });
+    httpMock
+      .expectOne(
+        (request) =>
+          request.body?.query === INSIDEN_INCIDENTS_QUERY && request.body.variables.filters.date,
+      )
+      .flush({ data: { calendarIncidents: incidents } });
     await fixture.whenStable();
     fixture.detectChanges();
   }

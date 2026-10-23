@@ -2,7 +2,7 @@ import { neutralizeSpreadsheetFormula, toCsv, type CsvRow } from "../../../core/
 import { buildIcs, type IcsEvent, type IcsEventStatus } from "../../../core/export/ics.util";
 import type { IncidentFilterCriteria, IncidentLineOption } from "./incident-filter.util";
 import { isLiveIncidentStatus } from "./incident-status.util";
-import type { CalendarIncident } from "./insiden.queries";
+import type { CalendarIncident, CalendarIncidentSummary } from "./insiden.queries";
 
 /**
  * Turns the incidents on `/insiden` into the two things a reader can take away: a CSV for
@@ -47,7 +47,7 @@ function statusLabel(status: string | undefined): string {
 }
 
 /** One incident as a CSV row, keyed by {@link INCIDENT_CSV_COLUMNS}. */
-export function incidentToCsvRow(incident: CalendarIncident): CsvRow {
+export function incidentToCsvRow(incident: CalendarIncidentSummary): CsvRow {
   return {
     date: incident.startDatetime.slice(0, 10),
     title: neutralizeSpreadsheetFormula(incident.title),
@@ -62,7 +62,7 @@ export function incidentToCsvRow(incident: CalendarIncident): CsvRow {
 }
 
 /** `incidents` as one CSV document, in the order given (header only when there are none). */
-export function incidentsToCsv(incidents: readonly CalendarIncident[]): string {
+export function incidentsToCsv(incidents: readonly CalendarIncidentSummary[]): string {
   return toCsv(INCIDENT_CSV_COLUMNS, incidents.map(incidentToCsvRow));
 }
 
@@ -90,7 +90,7 @@ function icsStatusOf(status: string | undefined): IcsEventStatus | undefined {
  * re-importing updates the event instead of duplicating it), the offset-free start/end the API sends
  * (an ongoing incident has no end), the title, the brief and the page URL.
  */
-export function incidentToIcsEvent(incident: CalendarIncident): IcsEvent {
+export function incidentToIcsEvent(incident: CalendarIncidentSummary): IcsEvent {
   return {
     uid: `incident-${incident.id}@${UID_DOMAIN}`,
     start: incident.startDatetime,
@@ -103,7 +103,7 @@ export function incidentToIcsEvent(incident: CalendarIncident): IcsEvent {
 }
 
 /** `incidents` as one iCalendar, in the order given. `now` pins `DTSTAMP` for a spec. */
-export function incidentsToIcs(incidents: readonly CalendarIncident[], now?: Date): string {
+export function incidentsToIcs(incidents: readonly CalendarIncidentSummary[], now?: Date): string {
   return buildIcs(incidents.map(incidentToIcsEvent), { now });
 }
 
@@ -118,9 +118,9 @@ export function incidentsToIcs(incidents: readonly CalendarIncident[], now?: Dat
  * decides what may leave the page.
  */
 export function incidentsStartingInMonth(
-  incidents: readonly CalendarIncident[],
+  incidents: readonly CalendarIncidentSummary[],
   monthKey: string,
-): CalendarIncident[] {
+): CalendarIncidentSummary[] {
   return incidents
     .filter((incident) => incident.startDatetime.slice(0, 7) === monthKey)
     .sort(
@@ -141,9 +141,9 @@ export function incidentsStartingInMonth(
  * for the month are the same number.
  */
 export function incidentsForMonthExport(
-  incidents: readonly CalendarIncident[],
+  incidents: readonly CalendarIncidentSummary[],
   monthKey: string,
-): CalendarIncident[] {
+): CalendarIncidentSummary[] {
   return incidentsStartingInMonth(
     incidents.filter((incident) => isLiveIncidentStatus(incident.status)),
     monthKey,

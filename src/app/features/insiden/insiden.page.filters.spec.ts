@@ -18,8 +18,12 @@ import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { AdSlotComponent } from "../../ui/ad-slot/ad-slot.component";
 import { ToastService } from "../../ui/toast/toast.service";
 import { IncidentCalendarComponent } from "./calendar/calendar.component";
-import { CALENDAR_WINDOW_PAD_DAYS } from "./data/calendar-date.util";
-import { INSIDEN_INCIDENTS_QUERY, type CalendarIncident } from "./data/insiden.queries";
+import { CALENDAR_WINDOW_PAD_DAYS, incidentCoversDate } from "./data/calendar-date.util";
+import {
+  INSIDEN_INCIDENTS_QUERY,
+  INSIDEN_MONTH_QUERY,
+  type CalendarIncident,
+} from "./data/insiden.queries";
 import { INSIDEN_MONTHLY_HISTORY_QUERY } from "./data/insiden-history.queries";
 import { IncidentCardComponent } from "./incident-card/incident-card.component";
 import { InsidenPage } from "./insiden.page";
@@ -125,16 +129,49 @@ describe("InsidenPage incident filters", () => {
     httpMock.verify();
   });
 
-  /** Boots the page on `url` (query string included) with the incidents read answered. */
+  type ReadMatcher = (request: {
+    body?: { query?: string; variables?: unknown } | null;
+  }) => boolean;
+  const isMonthRead: ReadMatcher = (request) => request.body?.query === INSIDEN_MONTH_QUERY;
+  /** The full read for one kind of card: `"ongoing"` (the pinned section) or `"date"` (the day). */
+  const isCardRead =
+    (filter: "ongoing" | "date"): ReadMatcher =>
+    (request) =>
+      request.body?.query === INSIDEN_INCIDENTS_QUERY &&
+      Object.keys(
+        (request.body.variables as { filters?: Record<string, unknown> } | undefined)?.filters ??
+          {},
+      ).includes(filter);
+
+  /** Answers the page's reads the way the API would from `incidents` (all in the month's window):
+   * the month read with all of them, the unresolved read with the open-ended ones and the day read
+   * with the ones covering `day`. `ongoing: false` skips that read, which a new day does not repeat. */
+  function answerReads(
+    incidents: CalendarIncident[],
+    day: string,
+    { ongoing = true, month = true } = {},
+  ): void {
+    if (month) {
+      httpMock.expectOne(isMonthRead).flush({ data: { calendarIncidents: incidents } });
+    }
+    if (ongoing) {
+      httpMock.expectOne(isCardRead("ongoing")).flush({
+        data: { calendarIncidents: incidents.filter((entry) => entry.endDatetime === null) },
+      });
+    }
+    httpMock.expectOne(isCardRead("date")).flush({
+      data: { calendarIncidents: incidents.filter((entry) => incidentCoversDate(entry, day)) },
+    });
+  }
+
+  /** Boots the page on `url` (query string included) with the incidents reads answered. */
   async function boot(url = "/", incidents: CalendarIncident[] = INCIDENTS): Promise<void> {
     await router.navigateByUrl(url);
     fixture = TestBed.createComponent(InsidenPage);
     fixture.componentRef.setInput("date", "2026-10-05");
     fixture.detectChanges();
     TestBed.tick();
-    httpMock
-      .expectOne((request) => request.body?.query === INSIDEN_INCIDENTS_QUERY)
-      .flush({ data: { calendarIncidents: incidents } });
+    answerReads(incidents, "2026-10-05");
     await fixture.whenStable();
     fixture.detectChanges();
   }
@@ -155,14 +192,17 @@ describe("InsidenPage incident filters", () => {
     return el;
   }
 
-  /** The `incident` each card in the section headed `heading` was handed, by id. */
-  function cardIdsIn(heading: string): string[] {
+  /** The cards in the section headed `heading`. */
+  function cardsIn(heading: string): Element[] {
     const section = [...root().querySelectorAll("section")].find((candidate) =>
       candidate.querySelector("h2")?.textContent?.includes(heading),
     );
-    return [...(section?.querySelectorAll("app-incident-card") ?? [])].map(
-      (card) => (Reflect.get(card, "incident") as CalendarIncident).id,
-    );
+    return [...(section?.querySelectorAll("app-incident-card") ?? [])];
+  }
+
+  /** The `incident` each card in the section headed `heading` was handed, by id. */
+  function cardIdsIn(heading: string): string[] {
+    return cardsIn(heading).map((card) => (Reflect.get(card, "incident") as CalendarIncident).id);
   }
 
   function calendarIncidentIds(): string[] {
@@ -515,14 +555,13 @@ describe("InsidenPage incident filters", () => {
     });
 
     describe("while the next month loads", () => {
-      /** Moves the page to November and leaves its read in flight. */
+      /** Moves the page to November and leaves its month read in flight (the day's is answered). */
       function startNextMonth(): ReturnType<HttpTestingController["expectOne"]> {
         fixture.componentRef.setInput("date", "2026-11-03");
         fixture.detectChanges();
         TestBed.tick();
-        const read = httpMock.expectOne(
-          (request) => request.body?.query === INSIDEN_INCIDENTS_QUERY,
-        );
+        const read = httpMock.expectOne(isMonthRead);
+        answerReads([], "2026-11-03", { ongoing: false, month: false });
         fixture.detectChanges();
         return read;
       }
@@ -562,6 +601,33 @@ describe("InsidenPage incident filters", () => {
         );
         expect(byTestId("filter-unlisted").textContent).toContain("1 selected line has");
         expect(chipCodes()).toEqual([]);
+      });
+    });
+
+    describe("while a picked day's cards load", () => {
+      it("holds the day list's place and leaves the pinned section and the month alone", async () => {
+        await boot();
+        const pinnedCard = cardsIn("Ongoing")[0];
+
+        fixture.componentRef.setInput("date", "2026-10-06");
+        fixture.detectChanges();
+        TestBed.tick();
+        // Only the day's cards are read: the month is the same, and the unresolved read is per page.
+        const read = httpMock.expectOne(isCardRead("date"));
+        httpMock.expectNone(isMonthRead);
+        httpMock.expectNone(isCardRead("ongoing"));
+        fixture.detectChanges();
+
+        expect(root().querySelector('[data-testid="day-loading"]')).not.toBeNull();
+        expect(root().querySelector('[data-testid="day-empty"]')).toBeNull();
+        expect(cardsIn("Ongoing")[0]).toBe(pinnedCard);
+        expect(calendarIncidentIds().sort()).toEqual(["a", "b", "c", "d", "e"]);
+
+        read.flush({ data: { calendarIncidents: [] } });
+        await settle();
+        expect(root().querySelector('[data-testid="day-loading"]')).toBeNull();
+        expect(byTestId("day-empty").textContent?.trim()).toBe("No incidents on this day.");
+        expect(cardsIn("Ongoing")[0]).toBe(pinnedCard);
       });
     });
 
@@ -823,9 +889,7 @@ describe("InsidenPage incident filters", () => {
       fixture.componentRef.setInput("date", "2027-01-10");
       fixture.detectChanges();
       TestBed.tick();
-      httpMock
-        .expectOne((request) => request.body?.query === INSIDEN_INCIDENTS_QUERY)
-        .flush({ data: { calendarIncidents: [] } });
+      answerReads([], "2027-01-10", { ongoing: false });
       const history = httpMock.expectOne(isHistoryRead);
 
       expect(history.request.body.variables).toEqual({
@@ -847,9 +911,7 @@ describe("InsidenPage incident filters", () => {
       fixture.componentRef.setInput("date", "2026-03-10");
       fixture.detectChanges();
       TestBed.tick();
-      httpMock
-        .expectOne((request) => request.body?.query === INSIDEN_INCIDENTS_QUERY)
-        .flush({ data: { calendarIncidents: [] } });
+      answerReads([], "2026-03-10", { ongoing: false });
       await settle();
 
       expect(httpMock.match(isHistoryRead)).toHaveLength(0);

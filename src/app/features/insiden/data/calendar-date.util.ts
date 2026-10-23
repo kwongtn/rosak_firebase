@@ -30,7 +30,10 @@ export function dateKeyOf(date: Date): string {
  * semantics (rosak_backend/incident/schema/filters.py) exactly, so a multi-day incident shows on
  * every day it covers rather than just the day it started. ISO date-key strings compare
  * lexicographically the same as their dates, so plain string comparison is enough here. */
-export function incidentCoversDate(incident: CalendarIncident, dateKey: string): boolean {
+export function incidentCoversDate(
+  incident: Pick<CalendarIncident, "startDatetime" | "endDatetime">,
+  dateKey: string,
+): boolean {
   const startKey = incident.startDatetime.slice(0, 10);
   if (startKey > dateKey) {
     return false;
