@@ -32,7 +32,9 @@
   - The document comes from `publicDocResource<PublicAboutDocument>("about")`
     (`core/firestore/public-doc.ts`): one `httpResource` GET of the REST API, rendered on the server
     and handed to the browser by the SSR transfer cache, so the browser makes no Firestore request
-    on a first load. There is no live listener: a remote edit shows on the next visit.
+    on a first load. The read gives up after 5 s, so a stalled Firestore cannot hold the server
+    render: the server then renders the error state, nothing enters the transfer cache, and the
+    browser reads again. There is no live listener: a remote edit shows on the next visit.
   - Page meta: the constructor sets `description`, `og:title`, `og:description` and `og:type` via
     `Meta.updateTag`. They are in the server HTML, so link-preview scrapers (WhatsApp, Telegram)
     see them beside the site-wide `og:site_name`, `og:image` (`share-card.png`), `og:image:alt` and
