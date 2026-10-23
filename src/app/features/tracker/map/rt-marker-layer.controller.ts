@@ -1,6 +1,6 @@
 import { Injector, effect } from "@angular/core";
 import { Marker, MarkerLayer, Popup } from "@antv/l7-component";
-import type { IMarker, IPopup } from "@antv/l7-core";
+import type { IMarker } from "@antv/l7-core";
 import type { Scene } from "@antv/l7-scene";
 import { anchorType } from "@antv/l7-utils";
 import { RtSource } from "../data/gtfs-realtime.service";
@@ -9,20 +9,20 @@ import { buildVehiclePopupElement } from "./vehicle-popup-content";
 import { VehicleIconMode, createVehicleMarkerElement } from "./vehicle-marker-icon";
 import * as Sentry from "@sentry/angular";
 
-interface PopupState {
-  instance: IPopup;
-  isClosed: boolean;
-}
-
 /**
  * Renders one realtime feed's vehicles as markers with popups, redrawing on every feed refresh.
  * Ported from the `RtLayer` class in the old map.component.ts, reactive to a signal instead of
  * an RxJS BehaviorSubject.
+ *
+ * A popup's content is built when the popup opens, from the newest data, not for every vehicle on
+ * every refresh: a feed of N vehicles used to build N popup trees per poll that nobody looked at.
  */
 export class RtMarkerLayerController {
   private readonly markerLayer = new MarkerLayer();
   private readonly markers = new Map<string, IMarker>();
-  private readonly popups = new Map<string, PopupState>();
+  private readonly popups = new Map<string, Popup>();
+  /** The feed last drawn; a popup reads its vehicle from here when it opens. */
+  private entities: IFeedEntity = {};
   private readonly stopEffect: () => void;
 
   constructor(
@@ -42,6 +42,15 @@ export class RtMarkerLayerController {
   }
 
   private redraw(entities: IFeedEntity): void {
+    this.entities = entities;
+    // The popups a reader has open, and has not hidden with the close button, open again below:
+    // clear() closes every popup, and they should stay up across a poll with its data.
+    const openIds = new Set<string>();
+    for (const [vehicleId, popup] of this.popups) {
+      if (popup.isOpen() && popup.getIsShow()) {
+        openIds.add(vehicleId);
+      }
+    }
     // `clear()` (not remove/re-add of the whole layer): `MarkerLayer.addMarker` has no
     // de-dup check, so without clearing first, every poll re-pushed every already-seen
     // vehicle's Marker onto the layer's internal array again — duplicates piling up forever
@@ -61,31 +70,28 @@ export class RtMarkerLayerController {
           element: createVehicleMarkerElement(this.iconMode),
           anchor: anchorType.CENTER,
         }).setLnglat(lngLat);
+        marker.setPopup(this.createPopup(vehicleId));
         this.markers.set(vehicleId, marker);
       }
       marker.setLnglat(lngLat);
 
-      let popup = this.popups.get(vehicleId);
-      if (!popup) {
-        const instance: IPopup = new Popup({ anchor: "top" });
-        popup = { instance, isClosed: true };
-        marker.setPopup(popup.instance);
-        popup.instance.on("hide", () => (popup!.isClosed = true));
-        popup.instance.on("show", () => (popup!.isClosed = false));
-        this.popups.set(vehicleId, popup);
-      }
-      // No separate `title` option — folding everything into `html` gives full control
-      // over the layout instead of fighting L7's own bolded-title default styling for
-      // just the one line.
-      popup.instance.setOptions({ html: buildVehiclePopupElement(vehicle) });
-      if (popup.isClosed) {
-        popup.instance.close();
-      } else {
-        popup.instance.open();
-      }
-
       this.markerLayer.addMarker(marker);
+      if (openIds.has(vehicleId)) {
+        marker.openPopup();
+      }
     }
+  }
+
+  /** An empty popup that fills itself on every open (a tap on its marker, or the reopen after a
+   * poll), from the vehicle's newest data. */
+  private createPopup(vehicleId: string): Popup {
+    const popup = new Popup({ anchor: "top" });
+    // No separate `title` option — folding everything into `html` gives full control
+    // over the layout instead of fighting L7's own bolded-title default styling for
+    // just the one line.
+    popup.on("open", () => popup.setHTML(buildVehiclePopupElement(this.entities[vehicleId])));
+    this.popups.set(vehicleId, popup);
+    return popup;
   }
 
   tearDown(): void {
