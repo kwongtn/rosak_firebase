@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from "@angular/core";
+import { Component, computed, inject, input, linkedSignal } from "@angular/core";
 import { Router } from "@angular/router";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { PollingSource } from "../../../../core/polling/polling-source";
@@ -9,10 +9,19 @@ import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { RetryBannerComponent } from "../../../../ui/retry-banner/retry-banner.component";
 import { IncidentCardComponent } from "../../../insiden/incident-card/incident-card.component";
 import {
+  CalendarIncident,
   INSIDEN_INCIDENTS_QUERY,
   InsidenIncidentsQueryData,
+  LINE_INCIDENT_IDS_QUERY,
+  LineIncidentIdsQueryData,
 } from "../../../insiden/data/insiden.queries";
-import { incidentsForLine } from "./insiden-section.util";
+import { incidentIdsFilter, orderLineIncidents } from "./insiden-section.util";
+
+/** How many cards the tab shows at first, and how many more each "Show more" adds. */
+const CARD_PAGE_SIZE = 10;
+
+/** The tab's default refresh. A line's incidents change slowly, and each beat reads two documents. */
+const DEFAULT_REFRESH_MS = 120_000;
 
 interface RefreshIntervalOption {
   label: string;
@@ -37,11 +46,13 @@ function optionValueToRefreshInterval(value: string): number | null {
 }
 
 /**
- * The "Insiden" tab of /spotting/:lineId/details — this line's calendar incidents (the same
- * `calendarIncidents` feed /insiden uses, filtered client-side by line id). Ongoing incidents
- * (endDatetime === null) come first, then resolved ones newest-first by startDatetime. Refresh
- * behavior mirrors SituasiSectionComponent: a PollingSource wired to reload() with the
- * layer-checklist interval select and countdown.
+ * The "Insiden" tab of /spotting/:lineId/details — this line's calendar incidents. Two reads: the
+ * line's incidents as ids and dates (`LINE_INCIDENT_IDS_QUERY`, narrowed to the line by the API),
+ * ordered ongoing first (endDatetime === null) and then newest-first by startDatetime; and the full
+ * incidents (`INSIDEN_INCIDENTS_QUERY`) for the first `CARD_PAGE_SIZE` of them only, with "Show more"
+ * adding a page at a time. Refresh behavior mirrors SituasiSectionComponent: a PollingSource wired to
+ * both reads with the layer-checklist interval select and countdown, every 2 minutes by default.
+ * PollingSource pauses while the document is hidden, so a background tab costs no requests.
  */
 @Component({
   selector: "app-insiden-section",
@@ -98,21 +109,43 @@ function optionValueToRefreshInterval(value: string): number | null {
         </div>
       </div>
 
-      @if (resource.isLoading()) {
+      @if (refsResource.hasError()) {
+        <app-retry-banner
+          [resource]="refsResource"
+          message="Couldn't load incidents for this line."
+        />
+      } @else if (ordered() === undefined) {
         <div class="flex flex-col gap-4">
           <div hlmSkeleton class="h-28 w-full"></div>
           <div hlmSkeleton class="h-28 w-full"></div>
         </div>
-      } @else if (resource.hasError()) {
-        <app-retry-banner [resource]="resource" message="Couldn't load incidents for this line." />
-      } @else if (incidents().length === 0) {
+      } @else if (total() === 0) {
         <p class="text-muted-foreground text-sm">No incidents recorded for this line.</p>
       } @else {
+        @if (cardsResource.hasError()) {
+          <app-retry-banner [resource]="cardsResource" message="Couldn't load these incidents." />
+        }
         <div class="flex flex-col gap-4">
-          @for (incident of incidents(); track incident.id) {
-            <app-incident-card [incident]="incident" />
+          @for (ref of shownRefs(); track ref.id) {
+            @if (cardsById().get(ref.id); as incident) {
+              <app-incident-card [incident]="incident" />
+            } @else {
+              <div hlmSkeleton class="h-28 w-full" data-testid="incident-card-loading"></div>
+            }
           }
         </div>
+        @if (total() > shown()) {
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            class="self-start"
+            data-testid="show-more-incidents"
+            (click)="showMore()"
+          >
+            Show more ({{ total() - shown() }} left)
+          </button>
+        }
       }
     </div>
   `,
@@ -122,9 +155,48 @@ export class InsidenSectionComponent {
 
   protected readonly REFRESH_INTERVAL_OPTIONS = REFRESH_INTERVAL_OPTIONS;
 
-  protected readonly resource = graphqlResource<InsidenIncidentsQueryData>(() => ({
-    query: INSIDEN_INCIDENTS_QUERY,
+  /** The line's incidents as ids and dates, narrowed to the line by the API. */
+  protected readonly refsResource = graphqlResource<LineIncidentIdsQueryData>(() => ({
+    query: LINE_INCIDENT_IDS_QUERY,
+    variables: { lineId: this.lineId() },
   }));
+
+  /** In display order; `undefined` until this line's answer is in hand. */
+  protected readonly ordered = computed(() => {
+    const refs = this.refsResource.data()?.calendarIncidents;
+    return refs && orderLineIncidents(refs);
+  });
+  protected readonly total = computed(() => this.ordered()?.length ?? 0);
+
+  /** How many cards are shown; back to one page for another line. */
+  protected readonly shown = linkedSignal({
+    source: this.lineId,
+    computation: () => CARD_PAGE_SIZE,
+  });
+  protected readonly shownRefs = computed(() => this.ordered()?.slice(0, this.shown()) ?? []);
+  /** Compared by value, so a refresh that leaves the shown ids alone does not read the cards again. */
+  private readonly shownIds = computed(() => this.shownRefs().map((ref) => ref.id), {
+    equal: (a, b) => a.join() === b.join(),
+  });
+
+  /** The full incidents behind the shown cards, and only those. */
+  protected readonly cardsResource = graphqlResource<InsidenIncidentsQueryData>(() => {
+    const filters = incidentIdsFilter(this.shownIds());
+    return filters && { query: INSIDEN_INCIDENTS_QUERY, variables: { filters } };
+  });
+
+  /** The shown cards' incidents by id, KEPT while the next answer is on its way: "Show more" reads
+   * every shown id again, and the cards already on screen must not blink out meanwhile. */
+  protected readonly cardsById = linkedSignal<
+    InsidenIncidentsQueryData | undefined,
+    ReadonlyMap<string, CalendarIncident>
+  >({
+    source: () => this.cardsResource.data(),
+    computation: (data, previous) =>
+      data
+        ? new Map(data.calendarIncidents.map((incident) => [incident.id, incident]))
+        : (previous?.value ?? new Map()),
+  });
 
   private readonly router = inject(Router);
 
@@ -132,7 +204,7 @@ export class InsidenSectionComponent {
     // Keep-alive detaches this page behind other routes; revalidateOnReturn already refreshes it on
     // return, so skip the beat while it is not the active route instead of polling invisibly.
     if (isSpottingDetailsRoute(urlPath(this.router.url))) {
-      this.resource.reload();
+      this.reload();
     }
   });
 
@@ -140,17 +212,21 @@ export class InsidenSectionComponent {
     refreshIntervalToOptionValue(this.polling.intervalMs()),
   );
 
-  /** This line's incidents — filter + ordering live in incidentsForLine (single place to change
-   * if the requested order is revised). */
-  protected readonly incidents = computed(() =>
-    incidentsForLine(this.resource.data()?.calendarIncidents ?? [], this.lineId()),
-  );
-
   constructor() {
+    this.polling.setIntervalMs(DEFAULT_REFRESH_MS);
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
     revalidateOnReturn(isSpottingDetailsRoute, () => {
-      this.resource.reload();
+      this.reload();
     });
+  }
+
+  protected showMore(): void {
+    this.shown.update((count) => count + CARD_PAGE_SIZE);
+  }
+
+  private reload(): void {
+    this.refsResource.reload();
+    this.cardsResource.reload();
   }
 
   protected onRefreshIntervalChange(event: Event): void {

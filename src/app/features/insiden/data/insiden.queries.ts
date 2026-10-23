@@ -34,9 +34,12 @@ export type CalendarIncidentStatus =
  * every read:
  *
  * - INSIDEN_INCIDENTS_QUERY, FULL: only for the incidents that render as cards. /insiden reads it
- *   for the unresolved incidents (`ongoing: true`) and for the selected day (`date.exact`).
+ *   for the unresolved incidents (`ongoing: true`) and for the selected day (`date.exact`); the
+ *   line tab of /spotting/:lineId/details reads it for the ids it shows.
  * - INSIDEN_MONTH_QUERY, LEAN: /insiden's month window, for the calendar's dots, the filter chips,
  *   the counts and "Export month".
+ * - LINE_INCIDENT_IDS_QUERY: one line's incidents as ids and dates, to order them and pick the
+ *   page of cards the line tab shows.
  * ---------------------------------------------------------------------- */
 
 export const INSIDEN_INCIDENTS_QUERY = /* GraphQL */ `
@@ -340,6 +343,23 @@ export const INSIDEN_MONTH_QUERY = /* GraphQL */ `
 
 export interface InsidenMonthQueryData {
   calendarIncidents: CalendarIncidentSummary[];
+}
+
+/** One line's incidents as ids and dates (see the note at the top of this file). */
+export const LINE_INCIDENT_IDS_QUERY = /* GraphQL */ `
+  query LineIncidentIds($lineId: ID!) {
+    calendarIncidents(filters: { lines: { id: $lineId } }) {
+      id
+      startDatetime
+      endDatetime
+    }
+  }
+`;
+
+export type LineIncidentRef = Pick<CalendarIncident, "id" | "startDatetime" | "endDatetime">;
+
+export interface LineIncidentIdsQueryData {
+  calendarIncidents: LineIncidentRef[];
 }
 
 /* ---------------------------------------------------------------------- *
