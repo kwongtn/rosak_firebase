@@ -1,10 +1,10 @@
 import { HttpClient } from "@angular/common/http";
 
 import { Injectable, InjectionToken, inject, signal } from "@angular/core";
-import { PromisePool } from "@supercharge/promise-pool";
 import { firstValueFrom } from "rxjs";
 
 import { injectIsBrowser } from "../composables/is-browser";
+import { runWithConcurrency } from "../util/concurrency.util";
 import { environment } from "../../../environments/environment";
 import { ImageFile } from "./image-file";
 import { deletePendingUpload, loadAllPendingUploads, savePendingUpload } from "./upload-queue-db";
@@ -42,9 +42,10 @@ interface PendingUpload {
  * App-wide photo upload queue, ported from src/app/services/image-upload.service.ts.
  * Same REST contract (`POST {backendUrl}upload/`, multipart `related_id`/`upload_type`/
  * `image`, `Firebase-Auth-Key` header from the auth interceptor), same unbounded-retry-on-error behavior, same
- * PromisePool-bounded concurrency. Rewritten on signals instead of RxJS BehaviorSubjects;
- * exposes counts only — callers (e.g. the spotting shell) decide how to surface progress/
- * completion in the UI, keeping this core service UI-library-agnostic.
+ * bounded concurrency (`runWithConcurrency`, which replaced `@supercharge/promise-pool` and keeps
+ * its rule: a failing photo never stops the others). Rewritten on signals instead of RxJS
+ * BehaviorSubjects; exposes counts only — callers (e.g. the spotting shell) decide how to surface
+ * progress/completion in the UI, keeping this core service UI-library-agnostic.
  *
  * Improved over both the old app and this file's own first pass: every queued item is also
  * persisted to IndexedDB (see upload-queue-db.ts) and reloaded on the next app start, so an
@@ -141,36 +142,34 @@ export class ImageUploadService {
     this.pendingUploads = [];
     this.isUploading = true;
 
-    await PromisePool.withConcurrency(environment.upload.concurrency)
-      .for(batch)
-      .process(async (item) => {
-        const { type, relatedId, file, dbId } = item;
-        if (file.toCompress && !file.isCompressed) {
-          this.pendingUploads.push(item);
-          return;
-        }
+    await runWithConcurrency(batch, environment.upload.concurrency, async (item) => {
+      const { type, relatedId, file, dbId } = item;
+      if (file.toCompress && !file.isCompressed) {
+        this.pendingUploads.push(item);
+        return;
+      }
 
-        const body = new FormData();
-        body.append("related_id", relatedId.toString());
-        body.append("upload_type", type);
+      const body = new FormData();
+      body.append("related_id", relatedId.toString());
+      body.append("upload_type", type);
 
-        try {
-          body.append("image", await this.withoutGps(item));
-          // The auth interceptor adds the viewer's token; a failed refresh lands in the catch below.
-          await firstValueFrom(this.http.post(`${environment.backendUrl}upload/`, body));
-          this.pendingCount.update((n) => n - 1);
-          this.recomputePercent();
-          if (dbId !== undefined) {
-            // Awaited (not floating): callers awaiting triggerUpload() observe
-            // the cleanup outcome, so delete-failure reporting is deterministic.
-            await deletePendingUpload(dbId).catch((err) => this.reportError(err));
-          }
-        } catch (err) {
-          // No retry limit/backoff — matches current production behavior.
-          this.pendingUploads.push(item);
-          throw err;
+      try {
+        body.append("image", await this.withoutGps(item));
+        // The auth interceptor adds the viewer's token; a failed refresh lands in the catch below.
+        await firstValueFrom(this.http.post(`${environment.backendUrl}upload/`, body));
+        this.pendingCount.update((n) => n - 1);
+        this.recomputePercent();
+        if (dbId !== undefined) {
+          // Awaited (not floating): callers awaiting triggerUpload() observe
+          // the cleanup outcome, so delete-failure reporting is deterministic.
+          await deletePendingUpload(dbId).catch((err) => this.reportError(err));
         }
-      });
+      } catch (err) {
+        // No retry limit/backoff — matches current production behavior.
+        this.pendingUploads.push(item);
+        throw err;
+      }
+    });
 
     this.isUploading = false;
     this.refreshCounts();

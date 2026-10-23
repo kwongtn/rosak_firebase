@@ -1,7 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { HttpClient, HttpErrorResponse, HttpResponse } from "@angular/common/http";
 import { PLATFORM_ID } from "@angular/core";
-import { of, throwError } from "rxjs";
+import { Observable, of, throwError } from "rxjs";
 import { ImageUploadService, UPLOAD_ERROR_REPORTER } from "./image-upload.service";
 import { ImageFile } from "./image-file";
 import { savePendingUpload } from "./upload-queue-db";
@@ -275,6 +275,83 @@ describe("ImageUploadService", () => {
       expect(read).toHaveBeenCalledTimes(2);
       const [sent] = sentImages();
       expect(new Uint8Array(await sent.arrayBuffer()).includes(0xab)).toBe(false);
+    });
+  });
+
+  describe("concurrency", () => {
+    const limit = environment.upload.concurrency;
+    const ok = () => of(new HttpResponse({ status: 200 }));
+    const post = () => TestBed.inject(HttpClient).post as ReturnType<typeof vi.fn>;
+    const queue = (service: ImageUploadService, names: string[]): void => {
+      (service as unknown as { pendingUploads: unknown[] }).pendingUploads = names.map((name) => ({
+        type: "SPOTTING_EVENT",
+        relatedId: 1,
+        file: {
+          file: new File(["bytes"], name, { type: "image/jpeg" }),
+          toCompress: false,
+          isCompressed: true,
+        },
+      }));
+    };
+    const trigger = (service: ImageUploadService): Promise<void> =>
+      (service as unknown as { triggerUpload: () => Promise<void> }).triggerUpload();
+    const sentNames = (): string[] =>
+      post().mock.calls.map(([, body]) => ((body as FormData).get("image") as File).name);
+
+    it("sends at most environment.upload.concurrency photos at once, the next as a slot frees up", async () => {
+      const service = TestBed.inject(ImageUploadService);
+      const finish: (() => void)[] = [];
+      post().mockImplementation(
+        () =>
+          new Observable((subscriber) => {
+            finish.push(() => {
+              subscriber.next(new HttpResponse({ status: 200 }));
+              subscriber.complete();
+            });
+          }),
+      );
+      queue(
+        service,
+        Array.from({ length: limit + 2 }, (_, i) => `p${i}.jpg`),
+      );
+
+      const done = trigger(service);
+      await vi.waitFor(() => expect(post()).toHaveBeenCalledTimes(limit));
+      // Give a slot that should not exist the chance to start.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(post()).toHaveBeenCalledTimes(limit);
+
+      finish[0]();
+      await vi.waitFor(() => expect(post()).toHaveBeenCalledTimes(limit + 1));
+      finish[1]();
+      await vi.waitFor(() => expect(post()).toHaveBeenCalledTimes(limit + 2));
+      for (const release of finish.slice(2)) {
+        release();
+      }
+      await done;
+
+      expect(post()).toHaveBeenCalledTimes(limit + 2);
+      expect(service.pendingCount()).toBe(0);
+    });
+
+    it("keeps sending the other photos when one fails, and queues only the failed one again", async () => {
+      const service = TestBed.inject(ImageUploadService);
+      post().mockImplementation((_url: string, body: FormData) =>
+        (body.get("image") as File).name === "b.jpg"
+          ? throwError(() => new Error("offline"))
+          : ok(),
+      );
+      queue(service, ["a.jpg", "b.jpg", "c.jpg"]);
+
+      await trigger(service);
+
+      expect(sentNames().sort()).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+      expect(service.pendingCount()).toBe(1);
+      expect(
+        (service as unknown as { pendingUploads: { file: ImageFile }[] }).pendingUploads.map(
+          (entry) => entry.file.file.name,
+        ),
+      ).toEqual(["b.jpg"]);
     });
   });
 
