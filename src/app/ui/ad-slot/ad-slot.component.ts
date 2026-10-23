@@ -68,7 +68,8 @@ export function mapAdStatus(status: string | null | undefined): AdFillState {
  * ## Placeholder modes (QA)
  * 1. `placeholder` input — force the dashed preview box from a template.
  * 2. `?adpreview=1` query param — read once at init (browser-guarded `location.search` check) for
- *    ad-hoc QA without a code change. Either mode shows the slot id in a dashed box instead of
+ *    ad-hoc QA without a code change. It applies after the first render, so the hydrated DOM
+ *    matches the server's (which cannot see it). Either mode shows the slot id in a dashed box instead of
  *    the real `<ins>`, so placements can be verified in dev (where `ADS_CONFIG.enabled` is false).
  *
  * ## Ad push
@@ -194,7 +195,10 @@ export class AdSlotComponent implements OnDestroy {
   protected readonly fillState = signal<AdFillState>("pending");
   /** Set once AdSense reports the unit unfilled while it was below the viewport. */
   protected readonly collapsed = signal(false);
-  protected readonly isPlaceholder = computed(() => this.placeholder() || this.adPreviewParam);
+  // `?adpreview` counts only after the first render, so hydration sees what the server rendered.
+  protected readonly isPlaceholder = computed(
+    () => this.placeholder() || (this.render() && this.adPreviewParam),
+  );
   protected readonly placeholderText = computed(() => this.slotId() ?? "unconfigured");
   /** Border/background chrome only for the QA placeholder or once a creative has filled. */
   protected readonly chromeClasses = computed(() =>

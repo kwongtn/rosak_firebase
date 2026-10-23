@@ -162,6 +162,21 @@ describe("AdSlotComponent (client)", () => {
     expect(wrapper?.querySelector(".border-dashed")).not.toBeNull();
   });
 
+  it("shows the QA box for ?adpreview=1 once rendered, and pushes no ad", async () => {
+    const original = window.location.href;
+    window.history.replaceState(null, "", "?adpreview=1");
+    try {
+      const fixture = await renderSlot({ slotId: "3724291191" });
+
+      const wrapper = wrapperOf(fixture);
+      expect(wrapper?.classList.contains("invisible")).toBe(false);
+      expect(wrapper?.querySelector(".border-dashed")?.textContent?.trim()).toBe("3724291191");
+      expect(wrapper?.querySelector("ins")).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("keeps a real slot invisible and unlabeled while pending", async () => {
     const fixture = await renderSlot({ slotId: "3724291191", label: "Advertisement" });
 
