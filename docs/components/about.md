@@ -4,19 +4,22 @@
 
 - **Core Responsibility:** The public `/about` page: project intro, sub-projects grid, team roster,
   open-source tech stack, and external community projects. All content is one Firestore document
-  (`public/about`), read live. Admins edit it in-page through `AboutEditorComponent` (form-only
-  child); the page owns visibility and persistence (`setDoc` on save).
-- **Domain/Layer:** Angular Presentation (standalone, lazy-loaded routed page). Client-rendered only:
-  `app.routes.server.ts` maps `/about` to `RenderMode.Client` because content changes by hand, not
-  per request, so SSR buys nothing.
+  (`public/about`), read once per visit over the Firestore REST API. Admins edit it in-page through
+  `AboutEditorComponent` (form-only child); the page owns visibility and persistence (`setDoc` on
+  save).
+- **Domain/Layer:** Angular Presentation (standalone, lazy-loaded routed page). Server-rendered:
+  `app.routes.server.ts` maps `/about` to `RenderMode.Server`, so crawlers and link previews get the
+  text and the page's meta tags. The response is the same for every visitor (the server always
+  renders signed out).
 
 ## 🔌 Interface & Data Flow
 
 - **Inputs / Signals:** `AboutPage` is route-level (`loadComponent` in `app.routes.ts`, path
-  `about`, title `"MLPTF | About"`). No `@Input`s or route params; all data comes from Firestore.
+  `about`, title `"MLPTF | About"`). No `@Input`s or route params; all data comes from the
+  `public/about` document.
 - **Editor (`AboutEditorComponent`, `app-about-editor`, `features/about/editor/about-editor.component.ts`):**
   - Inputs: `initial` (`PublicAboutDocument | undefined`). The draft is built from it **once**, in
-    `ngOnInit`; later remote snapshots never overwrite an open draft. `undefined` (no doc yet) starts
+    `ngOnInit`; a later change to `initial` never overwrites an open draft. `undefined` (no doc yet) starts
     empty. `saving` (default `false`) disables both buttons, relabels Save "Saving…", and makes
     `submit()` return early.
   - Outputs: `submitted` (emits `sanitizeDraft(draft)`, ready for Firestore) and `dismissed` (Cancel).
@@ -26,23 +29,32 @@
 (dismissed)="cancelEdit()"`, inside `@if (isAdmin() && editMode())`.
 - **Outputs / Events / API:**
   - The page has no `@Output`s; it is a leaf page.
-  - An `onSnapshot` listener on `public/about` (opened in the constructor, browser only) re-renders
-    the page on every remote change. Its error callback sets `isError`.
+  - The document comes from `publicDocResource<PublicAboutDocument>("about")`
+    (`core/firestore/public-doc.ts`): one `httpResource` GET of the REST API, rendered on the server
+    and handed to the browser by the SSR transfer cache, so the browser makes no Firestore request
+    on a first load. There is no live listener: a remote edit shows on the next visit.
   - Page meta: the constructor sets `description`, `og:title`, `og:description` and `og:type` via
-    `Meta.updateTag`. Only JS-running crawlers see them. Link-preview scrapers (WhatsApp, Telegram)
-    read the static `index.html`: title `MLPTF`, a description, and the site-wide `og:site_name`, `og:type`, `og:image` (`share-card.png`), `og:image:alt` and `twitter:card`, but no `og:title` / `og:description`.
+    `Meta.updateTag`. They are in the server HTML, so link-preview scrapers (WhatsApp, Telegram)
+    see them beside the site-wide `og:site_name`, `og:image` (`share-card.png`), `og:image:alt` and
+    `twitter:card` from `index.html`.
   - Template signals: `isLoading`, `isError` (+ `retry()`), `data` (read-only projection of `_data`,
     passed to the editor as `initial`), `aboutProject`, `projects` (display-filtered, query-matched,
     sorted oldest-first by `startDate`), `personnel` (display-filtered, query-matched, sorted by
     `order`, `socials` normalized), `activePersonnel` / `retiredPersonnel` (split on `retired`),
     `techStacks`, `communityProjects`, `isEmptyDoc`, `noResults`, `sectionLinks` (jump targets, only
     for sections with content), `statusVariant(status)`, `projectStart(project)`,
-    `personPeriod(person)`, `isAdmin` (from `AuthService`).
+    `personPeriod(person)`, `isAdmin` (from `AuthService`), `failedIcons` + `iconFailed(url)`,
+    `initialsOf` (icon fallback).
 - **Dependencies:**
-  - `firebase/app`, `firebase/firestore`: direct SDK use (`initializeApp`/`getApps`, `getFirestore`,
-    `doc`, `onSnapshot`, `setDoc`), guarded by `injectIsBrowser()` so nothing runs during SSR or
-    prerender. Only the page calls `setDoc` (`saveDoc`).
-  - `src/environments/environment.ts`: `environment.firebase`, used to initialize or reuse the app.
+  - `core/firestore/public-doc.ts`: `publicDocResource()` (the read) and its typed-JSON decoder.
+    The REST read carries no token and no API key; the security rules allow anyone to read
+    `public/**`.
+  - `SAVE_ABOUT_DOC` (exported from `about.page.ts`): an `InjectionToken` whose root factory does
+    the write. It loads `firebase/firestore` with a dynamic `import()` on the first save, so only
+    an admin who saves downloads the Firestore SDK chunk; `firebase/app` (`getApps`/`initializeApp`)
+    is already in the initial bundle through `AnalyticsService`. Specs provide a spy for it.
+  - `src/environments/environment.ts`: `environment.firebase`, its `projectId` for the REST URL and
+    the config to initialize or reuse the app on save.
   - `src/app/core/auth/auth.service.ts`: `isAdmin` signal (Firebase `admin` custom claim) gates the
     Edit button and editor. `idToken()` is not needed: Firestore security rules, not GraphQL, enforce
     write access on `public/about`.
@@ -71,15 +83,17 @@
   - `src/app/shell/app-nav/app-nav.component.ts`, `src/app/shell/app-footer/app-footer.component.ts`:
     page chrome.
   - `src/app/ui/*`: the page uses `HlmBadge`, `HlmButton`, `HlmCardImports`, `HlmInput` (search),
-    `HlmSkeleton`, plus `AvatarComponent`, `ExternalLinkIconComponent`, `AdSlotComponent`, and
-    `ToastService` (save/error feedback).
+    `HlmSkeleton`, plus `AvatarComponent` (and its `initialsOf`), `ExternalLinkIconComponent`,
+    `AdSlotComponent`, and `ToastService` (save/error feedback).
 
 ## ⚙️ Internal State & Logic
 
 - Signals only (no RxJS, no `BehaviorSubject`).
-- **Page state:** `isLoading` (starts `true`), `isError`, `editMode`, `saving`, `searchTerm`, and
-  private `_data` (exposed read-only as `data`). Template reads are `computed()`s over `_data`,
-  built from the pure filters in `about-edit.util.ts`. The team grid splits `personnel` into
+- **Page state:** `isLoading`, `isError` and `data` come from `publicDocResource`: `isLoading` is
+  the first read (and a retry after an error), `isError` a failed read until a retry starts, and a
+  missing document (404) reads as `data() === undefined`, the empty state, not as an error. Page
+  signals are `editMode`, `saving`, `searchTerm` and `failedIcons`. Template reads are `computed()`s
+  over `data`, built from the pure filters in `about-edit.util.ts`. The team grid splits `personnel` into
   `activePersonnel` and `retiredPersonnel`, so retired people render inside a collapsed
   `<details data-testid="personnel-retired">`.
 - **Search:** `searchTerm` feeds the same `computed()`s, so the page filters as you type. "Clear"
@@ -96,10 +110,11 @@
   while editing. `beginEdit()` sets `editMode`; `cancelEdit()` clears it. The editor chunk loads on
   Edit: a `@loading` skeleton (sr-only "Loading the editor…") shows meanwhile; if the chunk fails, an
   `@error` box (`role="alert"`) offers a Close button that calls `cancelEdit()`.
-- **Persistence (`saveDoc`):** guarded by `saving` against double-submit. It calls `setDoc()` on
-  `public/about` with the sanitized doc. Success calls `cancelEdit()` and shows a "Saved" toast.
-  Failure shows a "Save failed" toast and leaves the editor open with the draft intact. The snapshot
-  listener then re-renders the page.
+- **Persistence (`saveDoc`):** guarded by `saving` against double-submit. It calls the
+  `SAVE_ABOUT_DOC` writer (`setDoc()` on `public/about`) with the sanitized doc. Success shows the
+  saved doc at once through the resource's local `set()` (no read-back request), calls
+  `cancelEdit()` and shows a "Saved" toast. Failure shows a "Save failed" toast and leaves the
+  editor open with the draft intact.
 - **Editor state:** `_draft` (`signal<PublicAboutDocument | undefined>`) is set from `initial` in
   `ngOnInit` and updated immutably by `patchDraft` and the per-section `updateX` / `addX` / `removeX`
   helpers. Socials nest under a person and take `(personIndex, socialIndex)`. Input values come from
@@ -114,14 +129,28 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
   to load). Project cards show "Started Jan 2024" from `projectStart()` when the project is live and
   has a valid start date. Every `target="_blank"` link (GitHub button, socials, tech stack and
   community cards) shows `app-external-link-icon` beside its sr-only cue.
+- **Loading layout:** the skeleton (`data-testid="about-loading"`) follows the page's own layout:
+  a search bar, four jump-link chips, the intro, a methodology link and a row of three project
+  cards in the projects grid. `<main>` is `min-h-screen` in every state, so on a client-side
+  navigation the footer and the footer ads stay below the fold from the first frame (Angular paints
+  the static title row one frame before the first update renders the skeleton) until the text
+  lands. A server load has no swap: the text is in the HTML.
+- **Images:** team avatars go through `app-avatar`. Tech-stack and community icons render at a
+  fixed 32 px (`width`/`height` attributes, `size-8 object-contain`, lazy); one that fails to load
+  (`(error)` → `iconFailed(url)`, also replayed when it fails before hydration) is swapped for the
+  name's initials in a 32 px tile (`data-testid="icon-fallback"`, `aria-hidden`), so a dead host
+  leaves no gap and the row keeps its height. Every image, avatars and the Open Collective button
+  included, is requested with `referrerpolicy="no-referrer"`. 64x64 WebP copies of the current
+  tech icons live in `public/about-icons/` (`angular`, `antv`, `django`, `firebase`, `kubernetes`,
+  `postgresql`, `sentry`, `spartanng`, `strawberry`; served with the one-year static cache, so a
+  changed icon needs a new file name); an `iconUrl` of `/about-icons/<name>.webp` uses them.
 - **Accessibility:** the search input has an `aria-label`; the error box is `role="alert"`; the
-  skeleton is `aria-busy` with sr-only status text. Avatars (`alt=""`, initials `aria-hidden`) and the
-  arrow are decorative; the person's name or link text is always rendered beside them. Images have
-  explicit `width`/`height` and `loading="lazy"`. New-tab links carry the sr-only cue. Focus-visible
-  rings on card links, text links and `<summary>`.
-- **Lifecycle:** `onSnapshot` is opened in the constructor (browser only) and torn down in
-  `ngOnDestroy`, the only lifecycle hook. No caching: state lives with the component instance, and a
-  fresh subscription is created on every navigation to `/about`.
+  skeleton is `aria-busy` with sr-only status text. Avatars (`alt=""`, initials `aria-hidden`), icon
+  fallbacks and the arrow are decorative; the person's name or link text is always rendered beside
+  them. Images have explicit `width`/`height` and `loading="lazy"`. New-tab links carry the sr-only
+  cue. Focus-visible rings on card links, text links and `<summary>`.
+- **Lifecycle:** no lifecycle hooks. Each navigation to `/about` creates the page and its resource,
+  so the document is read once per visit (from the transfer cache on a first load).
 
 ## 🧩 Extension Points & Hooks
 
@@ -157,8 +186,10 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
   links.
 - **Document shape is the seam:** a new top-level field is additive. Extend the interface, add an
   `empty*()` factory, a computed signal and a template block. No existing consumer breaks.
-- **Specs:** `about.page.spec.ts` mocks `firebase/app` and `firebase/firestore` with
-  `vi.mock`/`vi.hoisted`, the reusable pattern for any Firestore-reading page. Editor behaviour (draft
+- **Specs:** `about.page.spec.ts` answers the REST read with `HttpTestingController` through
+  `flushPublicDoc()` (`src/testing/firestore-rest.ts`, which encodes a plain doc into the REST
+  API's typed JSON, or answers 404 or an error status) and provides a spy for `SAVE_ABOUT_DOC`; no
+  module mocks. `afterEach` runs `httpMock.verify()`, so a second read fails the spec. Editor behaviour (draft
   from `initial`, emitted doc, Cancel, saving lock, per-person socials) is in
   `editor/about-editor.component.spec.ts`. Pure helpers, including `formatProjectStart`, are in
   `data/about-edit.util.spec.ts`. `ui/avatar/avatar.spec.ts` covers `initialsOf` and the fallback;
@@ -169,8 +200,16 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
 - **Ad density:** three `app-ad-slot`s on `/about` (`aboutBetweenSections`, `footerEnd`,
   `footerEndRight`) all resolve to the same unit id (`core/ads/ads.config.ts`). The density comment in
   `about.page.html` counts two ("footerEnd + this = 2"), so it is out of date with the markup.
-- **Live snapshots vs. the open draft:** the editor reads `initial` once, so a remote snapshot never
-  refreshes an in-progress draft. An admin can save a stale copy over a newer edit.
+- **Stale drafts:** the page reads the document once per visit and the editor reads `initial` once,
+  so an edit saved elsewhere in the meantime is not shown. An admin can save a stale copy over a
+  newer edit.
+- **Hot-linked images until the document changes:** the icons are mirrored in
+  `public/about-icons/`, but `public/about` still points every `iconUrl` at its third-party URL
+  (the Firebase GIF alone is 2.5 MB, the Sentry URL answers 418 and shows the fallback). Team
+  avatars are not mirrored (personal photos stay out of the repo, so removing one stays a one-field
+  edit) and are hot-linked at full size: 3.18 MB for four 48 px circles, 2.4 MB of it one imgur
+  photo. Each host serves a small variant: imgur's `b` suffix (160 px), GitHub's `&s=96`, Google's
+  `=s96`. Both are admin edits in the in-page editor.
 - **Editor inputs rely on placeholders:** most editor fields (project name, description, date, person
   name, order, title, avatar URL, social name and link, tech-stack and community-project fields) have
   a `placeholder` but no `<label>` or `aria-label`. Only the About textarea, the Status select, the
@@ -188,9 +227,6 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
 - **Admin undo / edit history:** `_draft` is ephemeral; cancelling discards unsaved work, and no undo
   stack or revision history is surfaced. Firestore keeps revision history in the Firebase console; an
   in-app view or a local undo stack would be additive on the editor's draft seam.
-- **Real SEO (deferred by owner):** the page is client-rendered, so link previews and non-JS crawlers
-  see only the static `index.html` tags. Prerendering `/about` or moving it to SSR would fix that. The
-  owner chose meta tags only for now.
 - **Bahasa Malaysia / i18n (deferred by owner):** English only for now.
 - **Sitemap and robots (not started):** no `sitemap.xml` exists in `public/` or `src/`, and
   `public/robots.txt` has no `Sitemap:` line.
@@ -201,8 +237,9 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
   copy, personnel bios, or project descriptions from short prompts) could fill draft fields through
   the same `patchDraft()` seam the manual form uses, before the admin reviews and saves.
 - **Auto-summarized "what's new":** an AI summary of recent `projects` / `techStacks` changes, diffed
-  against the prior snapshot, could appear as a "recently updated" callout. The page already reacts
-  live to doc changes via `onSnapshot`.
+  against an earlier version of the doc, could appear as a "recently updated" callout. The page reads
+  only the current version, so the earlier one has to be stored somewhere first (Firestore keeps no
+  history the page can read).
 - **Smart status/description QA:** the data is loose and hand-edited (optional `socials`, freeform
   `description`, manually chosen `ProjectStatus`). An LLM linter could flag inconsistent or stale
   entries, e.g. a `stable` project whose changelog implies otherwise, either before save or inside

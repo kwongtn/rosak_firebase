@@ -3,32 +3,29 @@
 ## 📌 Purpose & Scope
 
 - **Core Responsibility:** Renders the public `/gdpr` compliance page: a read-only checklist of GDPR requirements, authored by an admin. Each item is flagged adhered / not adhered, with rich-text detail and an optional note, grouped into sections. The component owns no business logic. It is a thin presentation shell over one Firestore document.
-- **Domain/Layer:** Angular Presentation. A standalone, route-level page, `GdprPage` (`selector: "app-gdpr"`), lazy-loaded via `loadComponent` in `app.routes.ts`. Client-rendered only (`RenderMode.Client` in `app.routes.server.ts`, because the content only changes by hand).
+- **Domain/Layer:** Angular Presentation. A standalone, route-level page, `GdprPage` (`selector: "app-gdpr"`), lazy-loaded via `loadComponent` in `app.routes.ts`. Server-rendered (`RenderMode.Server` in `app.routes.server.ts`), so crawlers and privacy reviewers who do not run JavaScript get the full text.
 
 ## 🔌 Interface & Data Flow
 
-- **Inputs:** none. Routed page; all content comes from Firestore at runtime.
+- **Inputs:** none. Routed page; all content comes from the `public/gdpr` document.
 - **Outputs:** none (leaf page). Template-facing signals:
-  - `isLoading: Signal<boolean>`: `true` until the first snapshot resolves or errors.
-  - `isError: Signal<boolean>`: set by the snapshot error callback. Shows an error banner with a Retry button.
+  - `isLoading: Signal<boolean>`: the first read, and a retry after an error.
+  - `isError: Signal<boolean>`: a failed read, until a retry starts. Shows an error banner with a Retry button. A missing document (404) is not an error: it shows the empty message.
   - `definition`, `intro: Signal<string>` (default `""`); `details: Signal<GdprDetail[]>` (default `[]`).
-- **Data source:** a real-time `onSnapshot` on Firestore doc `public/gdpr`, typed as `PublicGdprDocument` (`src/app/features/gdpr/data/gdpr.model.ts`; `GdprDetail` and `GdprDetailChild` describe the groups and items). This is admin-edited CMS content that the app never writes.
+- **Data source:** one read per visit of Firestore doc `public/gdpr` over the REST API, `publicDocResource<PublicGdprDocument>("gdpr")` (`core/firestore/public-doc.ts`), typed as `PublicGdprDocument` (`src/app/features/gdpr/data/gdpr.model.ts`; `GdprDetail` and `GdprDetailChild` describe the groups and items). The server renders it and the SSR transfer cache hands the answer to the browser, so a first load makes no Firestore request in the browser and loads no Firestore SDK. This is admin-edited CMS content that the app never writes.
 - **Dependencies:**
-  - `firebase/app` and `firebase/firestore` used directly (`getApps` / `initializeApp`, `getFirestore`, `doc`, `onSnapshot`). It reuses an already-initialized app rather than going through a shared Angular Firestore service.
-  - `environment.firebase` (`src/environments/environment.ts`) for `initializeApp`.
-  - `injectIsBrowser()` (`core/composables/is-browser.ts`): guards Firestore access so it only runs in the browser.
+  - `publicDocResource()` (`core/firestore/public-doc.ts`): the REST read and its typed-JSON decoder, shared with `/about`. No token and no API key: the security rules allow anyone to read `public/**`.
   - `HlmBadge` (`ui/badge/badge.ts`): the "Adhered" / "Not adhered" pill (`variant="success" | "destructive"`). `HlmSkeleton` (`ui/skeleton/skeleton.ts`): loading blocks. `HlmButton`: Retry.
   - `AppNavComponent` and `AppFooterComponent` (`shell/`): shared chrome, not gdpr-specific.
 
 ## ⚙️ Internal State & Logic
 
 - **Signals only.** No RxJS, no store.
-  - `_data: WritableSignal<PublicGdprDocument | undefined>`: private, set only from the `onSnapshot` callback.
-  - `isLoading` flips to `false` on the first snapshot, success or error. `isError` flips to `true` on error.
-  - `definition`, `intro`, `details` are `computed()` projections over `_data()` with `""` / `[]` fallbacks, so the template never null-checks the raw document.
-- **Subscription lifecycle:** `onSnapshot` starts in the constructor (browser only) and is torn down in `ngOnDestroy` through the stored `Unsubscribe` handle. This is a manual subscribe/unsubscribe, not an `async` pipe or `takeUntilDestroyed()`. `retry()` clears the error, unsubscribes, and resubscribes.
+  - `isLoading` and `isError` come from the resource; `definition`, `intro`, `details` are `computed()` projections over its `data()` with `""` / `[]` fallbacks, so the template never null-checks the raw document.
+- **Lifecycle:** no lifecycle hooks and no live listener. Each visit reads the document once; a remote edit shows on the next visit. `retry()` reloads the resource, and the skeleton shows while it runs.
+- **Loading layout:** two skeleton blocks (`data-testid="gdpr-loading"`). `<main>` is `min-h-screen` in every state, so on a client-side navigation the footer stays below the fold until the text lands.
 - **Expand/collapse is not component-managed.** Each item is a native `<details open>`, which owns its open/closed state in the DOM. This replaces the legacy ng-zorro `nz-collapse-panel` + `isCollapsed` bookkeeping (see the header comment in `gdpr.page.ts`).
-- **Trusted HTML:** `definition`, `intro`, `child.details` and `child.notes` are bound with `[innerHTML]`. They render as trusted rich text from the CMS document, not escaped text.
+- **Trusted HTML:** `definition`, `intro`, `child.details` and `child.notes` are bound with `[innerHTML]` (Angular's sanitizer strips scripts, on the server too). They render as rich text from the CMS document, not escaped text. Each sits in a `<div>`, never a `<p>`: the admin HTML holds `<p>`s, and a browser parsing a `<p>` inside a `<p>` out of the server HTML splits it, which fails hydration with NG0500.
 - **Empty state:** when `details` is empty, the page shows "No GDPR information has been published yet."
 
 ## 🧩 Extension Points & Hooks
@@ -37,7 +34,7 @@
 - **Schema growth:** `GdprDetail` / `GdprDetailChild` are the sole contract with the CMS document. Adding optional fields (severity, last-reviewed date, reference link) is additive as long as consumers default sensibly.
 - **Status states:** `HlmBadge` takes a `variant` input. New states (e.g. "partial", "in progress") can be added as a model field mapped to existing variants (`warning`, `info`), without changing the badge.
 - **Loading / error / empty branches:** the `isLoading`, `isError` and empty-details branches in the template. Richer states (e.g. partial data) would extend these branches.
-- **SSR:** the route is client-only by choice. A server-fetched initial payload would mean moving off `RenderMode.Client` and reading `public/gdpr` on the server. The `injectIsBrowser()` guard marks where that would start.
+- **SSR:** the route is server-rendered from the REST read. A new `[innerHTML]` binding needs a host that may hold block content (`div`, not `p` or `span`), or hydration fails on the first admin paragraph.
 
 ## 💡 Potential Feature Opportunities
 
@@ -50,4 +47,4 @@
 
 - **Compliance drafting/review assistant.** Each item has an adherence flag plus free-form rich-text `details` / `notes`. An AI assistant could draft that copy for admins editing the Firestore doc, or flag inconsistencies (e.g. "not adhered" items with no explanatory notes). See COMPONENTS.md, AI cross-cutting item 3, for the shared CMS-editor idea.
 - **Plain-language / multilingual summaries.** `definition`, `intro` and `details` are static rich text. An AI layer could generate on-demand plain-language or translated summaries per section, without changing the CMS schema.
-- **Change-aware notifications.** The page already streams live Firestore updates via `onSnapshot`. An AI-generated "what changed since your last visit" summary, triggered when an admin updates `public/gdpr`, is structurally simple.
+- **Change-aware notifications.** An AI-generated "what changed since your last visit" summary, triggered when an admin updates `public/gdpr`, needs the previous version stored somewhere: the page reads only the current document, once per visit.

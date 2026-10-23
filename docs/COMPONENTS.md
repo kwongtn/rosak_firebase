@@ -22,8 +22,8 @@ integrations — most features use one; several straddle two:
 │ Services       │   │ (direct)       │   │                            │
 │ (src/app/core) │   │                │   │                            │
 │                │   │                │   │                            │
-│ GraphQLClient /│   │ Firestore      │   │ GTFS-realtime protobuf     │
-│ graphqlResource│   │ onSnapshot     │   │ feeds (per-operator)       │
+│ GraphQLClient /│   │ Firestore REST │   │ GTFS-realtime protobuf     │
+│ graphqlResource│   │ read, no SDK   │   │ feeds (per-operator)       │
 │ AuthService    │   │ (public/gdpr,  │   │ GTFS-static stops.txt      │
 │ RecaptchaService│  │  public/about) │   │ (via /api/gtfs-proxy,      │
 │ ImageUploadSvc │   │ Firebase       │   │ CORS workaround)           │
@@ -335,9 +335,11 @@ other components still use raw palette utilities.
 - **GraphQL-backed, dynamic:** home, spotting, profile, console, insiden, station —
   user/admin-generated data, queried live from the Django backend.
 - **Firestore-backed, hand-edited CMS:** gdpr, about — single documents (`public/gdpr`,
-  `public/about`) edited by an admin outside the app, streamed via `onSnapshot`. Same pattern in
-  both (private `_data` signal + `computed()` projections + manual subscribe/`ngOnDestroy`
-  unsubscribe).
+  `public/about`) edited by an admin, read once per visit over the Firestore REST API with
+  `publicDocResource()` (`core/firestore/public-doc.ts`, an `httpResource` GET plus a typed-JSON
+  decoder) and server-rendered (`RenderMode.Server`). Same pattern in both (`computed()`
+  projections over the resource's `data()`). No visitor loads the Firestore SDK: only the About
+  editor's save imports `firebase/firestore`, on demand.
 - **Code-first static content:** methodology — `/methodology` reads a typed TypeScript registry
   (`src/app/core/methodology/`: `methodology.constants.ts` + `methodology.content.ts`), is
   `RenderMode.Server` for indexability, and is neither Firestore nor GraphQL-backed in v1. The same
@@ -479,14 +481,17 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
     pure `getImgurThumbnail()`/`mediaLabel()`.
 - **gdpr** (`features/gdpr/` — single page; [doc](components/gdpr.md)) — Read-only GDPR compliance
   checklist rendered from a hand-edited Firestore doc.
-  - Deps: `firebase/firestore` (`public/gdpr`, direct SDK), `HlmBadge`/`HlmSkeleton`.
+  - Deps: `publicDocResource()` (`public/gdpr` over Firestore REST, server-rendered),
+    `HlmBadge`/`HlmSkeleton`.
   - Extend: the `GdprDetail`/`GdprDetailChild` schema is additive; new checklist fields need no
     component changes.
 - **about** (`features/about/` — single page; [doc](components/about.md)) — About page (project
   blurb, sub-projects, personnel, tech stack, community projects) from a Firestore doc, with an
   in-page admin editor (`AboutEditorComponent`, form-only child loaded with `@defer`; the page owns
-  `setDoc` on save).
-  - Deps: `firebase/firestore` (`public/about`), Hlm Card/Badge/Button/Skeleton.
+  the save, `SAVE_ABOUT_DOC`).
+  - Deps: `publicDocResource()` (`public/about` over Firestore REST, server-rendered);
+    `firebase/firestore` only inside `SAVE_ABOUT_DOC`, a dynamic import on the first save; Hlm
+    Card/Badge/Button/Skeleton; `app-avatar`.
   - Extend: schema-driven `@for` over `display`-flagged arrays; `STATUS_VARIANT` lookup for new
     project statuses.
 - **methodology** (`features/methodology/` — page + section component over `core/methodology/`;
