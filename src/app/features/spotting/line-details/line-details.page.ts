@@ -264,25 +264,26 @@ const WINDOW_SIZE = 3;
                           label="In Service"
                           [content]="inServiceDoc()"
                           [link]="inServiceLink()"
+                          [extraTpl]="inServiceBreakdown"
                           triggerClasses="rounded-full border px-2 py-0.5 text-xs bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
                         >
                           {{ chip.count }}/{{ _totalCount() }} In Service
-                          <div popoverExtra>
-                            <ul
-                              class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5"
-                              data-testid="details-in-service-breakdown"
-                            >
-                              @for (bc of fleetChips(); track bc.key) {
-                                <li class="flex items-center justify-between gap-3">
-                                  <span>{{ bc.label }}</span>
-                                  <span class="text-muted-foreground tabular-nums">{{
-                                    bc.count
-                                  }}</span>
-                                </li>
-                              }
-                            </ul>
-                          </div>
                         </app-info-popover>
+                        <ng-template #inServiceBreakdown>
+                          <ul
+                            class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5"
+                            data-testid="details-in-service-breakdown"
+                          >
+                            @for (bc of fleetChips(); track bc.key) {
+                              <li class="flex items-center justify-between gap-3">
+                                <span>{{ bc.label }}</span>
+                                <span class="text-muted-foreground tabular-nums">{{
+                                  bc.count
+                                }}</span>
+                              </li>
+                            }
+                          </ul>
+                        </ng-template>
                       }
                     }
                   </div>

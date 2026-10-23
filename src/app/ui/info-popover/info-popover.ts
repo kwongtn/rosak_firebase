@@ -126,14 +126,12 @@ export class InfoPopoverRegistry {
   imports: [NgTemplateOutlet, RouterLink],
   host: {
     class: "relative inline-flex",
-    // The panel's `popoverExtra` projection slot is rendered inside `@if (_open())`, so on the
-    // server a consumer's projected extras have no DOM home; Angular's hydration serializer then
-    // throws NG0502 mid-stream and `@angular/ssr` masks it as a 22-byte `Internal server error.`
-    // after a 200. Skipping hydration is Angular's documented remedy for content that is not
-    // hydration-compatible — the consequence is that this component and its projected content
-    // re-render on hydration instead of hydrating (the server markup inside `app-info-popover` is
-    // discarded). Functionally identical: a11y and the public API are unchanged.
-    ngSkipHydration: "",
+    // Hydrates like any other component: no `ngSkipHydration`. That holds only while nothing is
+    // PROJECTED into the panel, which renders inside `@if (_open())` and so never exists on the
+    // server: projected nodes there have no DOM home, the hydration serializer throws NG0502
+    // mid-stream and `@angular/ssr` masks it as a 22-byte `Internal server error.` after a 200.
+    // Panel extras therefore come in through `extraTpl`, a template stamped only while open
+    // (`status-info-chip.server.spec.ts` renders the case on the real server path).
     "(mouseenter)": "onHostEnter()",
     "(mouseleave)": "onHostLeave()",
     "(document:click)": "onDocumentClick($event)",
@@ -187,7 +185,7 @@ export class InfoPopoverRegistry {
       >
         <p class="font-semibold">{{ label() }}</p>
         <p class="text-muted-foreground mt-1">{{ content() }}</p>
-        <ng-content select="[popoverExtra]" />
+        <ng-container [ngTemplateOutlet]="extraTpl()" />
         @if (hasLink() && link(); as l) {
           <a
             class="text-primary mt-2 inline-block underline-offset-4 hover:underline"
@@ -224,6 +222,12 @@ export class InfoPopover {
    * Escape and outside-click are all unchanged.
    */
   readonly triggerTpl = input<TemplateRef<unknown> | null>(null);
+  /**
+   * Extra panel blocks under the definition (e.g. the home status chip's window, breakdown and
+   * legend). A template, never projected content: the panel exists only while open, so projected
+   * extras would have no DOM home on the server and break hydration (see the host comment).
+   */
+  readonly extraTpl = input<TemplateRef<unknown> | null>(null);
   /** Whether an "i" glyph is rendered at all; false when the projected content is the trigger. */
   readonly showIcon = input(true);
   /** Whether the panel renders the "How this is counted" link; without it the panel is a tooltip. */

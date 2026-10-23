@@ -39,8 +39,9 @@
   - `line-pulse/` — `network-board`, `line-pulse-card`, `line-pulse-row`, `line-alert-bell`,
     `line-notices`, `line-status-chart`, `line-week-profile`, `line-status-reports`,
     `status-info-chip` (thin wrapper over the shared `app-info-popover`: `showIcon=false`, forwards
-    `showMethodologyLink`; `status-info-chip.server.spec.ts` renders it through the real server path to
-    guard SSR/hydration) — each `*.component.ts`.
+    `showMethodologyLink`, hands its extra panel blocks over as the `extraTpl` template;
+    `status-info-chip.server.spec.ts` renders it through the real server path to guard SSR/hydration)
+    — each `*.component.ts`.
   - `pro/` — `pro-dashboard`, `pro-lines-widget` (+ `pro-lines-table.component.ts` / `.util.ts`),
     `pro-feed-widget`, `network-heat-strip`, `pro-incidents-widget`, `pro-report-ranking`,
     `pro-official-widget.ts`.

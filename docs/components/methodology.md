@@ -61,16 +61,19 @@ home status chip (`status-info-chip.component.ts`) takes a `linkFragment` input 
 slot's disclosure is another consumer. DATA_PROVENANCE.md's planned `ProvenanceChipComponent` should
 compose the same component rather than re-implement hover and tap (not built yet).
 
-**SSR: the popover host skips hydration.** `InfoPopover`'s host carries `ngSkipHydration` because a
-consumer can project `<div popoverExtra>` into a slot that renders inside `@if (_open())`. On the
-server `_open()` is false, so the projected node has no DOM counterpart and hydration throws `NG0502`
-mid-stream. `@angular/ssr` swallows the throw and the route serves a 22-byte `Internal server error.`
-behind HTTP 200. Side effect: Angular discards the host's children and re-renders every
-`app-info-popover` on the client. The result is functionally identical; a11y and the public API are
-unchanged. A **new** conditionally rendered slot, or any other hydration-incompatible content, needs
-the same `ngSkipHydration` remedy plus a server-render spec (`renderApplication`), because a jsdom
-`TestBed` spec cannot catch this class of failure. See `MISTAKES.md` entries `[2026-09-24]` (SSR/hydration)
-and `[2026-10-07]` (projection inside an `ng-template` under `ngSkipHydration` renders empty).
+**SSR: popovers hydrate in place.** `InfoPopover` carries no `ngSkipHydration`, so the server's
+trigger markup (and any label projected into it) is reused on the client, never discarded and
+rebuilt. That holds only because nothing is projected into the panel: the panel renders inside
+`@if (_open())` and never exists on the server, so a projected node there has no DOM home, the
+hydration serializer throws `NG0502` mid-stream, and `@angular/ssr` swallows the throw and serves a
+22-byte `Internal server error.` behind HTTP 200. Panel extras therefore come in through the
+`extraTpl` template input, stamped only while the panel is open. `status-info-chip.server.spec.ts`
+renders a chip with extras through the real server path (`renderApplication`) and asserts the
+popover host carries an `ngh` annotation and no `ngskiphydration`. A jsdom `TestBed` spec cannot
+catch this class of failure, so a new conditionally rendered slot, or any other content that differs
+between the server and the first client render, needs a server-render spec too. See `MISTAKES.md`
+entries `[2026-09-24]` (SSR/hydration) and `[2026-10-07]` (projection inside an `ng-template`
+stamped by `ngTemplateOutlet` renders empty).
 
 ### In-progress rule
 
@@ -136,8 +139,9 @@ deliberately not built in v1: there is no `onSnapshot`, no editor, and the page 
     target)
   - `triggerTpl` (a consumer-owned trigger control: the component renders no button or glyph of its
     own, and `triggerClasses` does not apply)
-  - Projection: the default slot is the trigger label; `[popoverExtra]` adds panel blocks (the home
-    chip's window, breakdown and legend).
+  - `extraTpl` (a `TemplateRef` stamped under the definition while the panel is open: the home
+    chip's window, breakdown and legend, and line details' in-service breakdown)
+  - Projection: the default slot is the trigger label, rendered inside the trigger button.
 - **`DisclaimerNote`** (`src/app/ui/disclaimer-note/disclaimer-note.ts`, `app-disclaimer-note`): one
   canonical string, `variant: "inline" | "footer"`, no data dependencies or browser APIs (identical on
   the server). The schedule-derived rail sentence was removed on purpose, because the app shows live
@@ -191,10 +195,13 @@ deliberately not built in v1: there is no `onSnapshot`, no editor, and the page 
   The section then drops its in-progress state. Never hardcode a license string. Not wired yet; only
   a comment in `methodology.page.ts` mentions it.
 - **New `InfoPopover` consumer:** compose `app-info-popover`; don't re-implement hover, tap, Escape or
-  outside-click handling. Hover is tracked on the **host**, so when only a small pill should be the
-  hotspot, use a shrink-wrapped position (`self-center`, not a stretched flex child). The ad slot does
-  exactly this, so the panel does not open from anywhere across the caption row. Reach for
-  `iconPosition` / `triggerClasses` rather than a second glyph or a second pill's padding.
+  outside-click handling. Projected trigger content sits inside a `<button>`, so keep it to a short
+  label: a heading goes beside an icon-only popover (the home hero's `h1` does), and panel extras go
+  through `extraTpl`, never through projection. Hover is tracked on the **host**, so when only a small
+  pill should be the hotspot, use a shrink-wrapped position (`self-center`, not a stretched flex
+  child). The ad slot does exactly this, so the panel does not open from anywhere across the caption
+  row. Reach for `iconPosition` / `triggerClasses` rather than a second glyph or a second pill's
+  padding.
 - **Route and chrome:** the route is registered through `loadComponent`, so it can be moved, guarded or
   given resolvers without touching the page. The footer link is the only nav entry. It is deliberately
   **not** in `NAV_LINKS` (`src/app/shell/nav-config.ts`), which is the app's module switcher.

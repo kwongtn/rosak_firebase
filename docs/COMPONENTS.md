@@ -566,7 +566,7 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   - Deps: `core/methodology/` registry, `Meta`, `RouterLink`, `app-info-popover`,
     `app-disclaimer-note`.
   - Extend: `methodology.constants.ts` / `methodology.content.ts` (add a `MetricDoc` + token);
-    `renderMethodologyCopy()`; the `InfoPopover` `popoverExtra` slot.
+    `renderMethodologyCopy()`; the `InfoPopover` `extraTpl` input.
 - **spotting** (`features/spotting/` — flagship; 7 subcomponent groups + route-scoped store;
   [doc](components/spotting.md)) — Crowd-sourced train/rolling-stock spotting log: browse per-line
   fleet/history/incidents, submit spotting reports.

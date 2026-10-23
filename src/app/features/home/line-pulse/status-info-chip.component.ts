@@ -15,7 +15,7 @@ export interface StatusBreakdownRow {
  * part of the open/close behaviour that is easy to get subtly wrong (hover/focus vs tap, Escape,
  * outside-click, focus return, SSR-safe panel id). This wrapper owns only the feature's extra
  * blocks — the rolling window, the consolidated community message, the per-category breakdown and
- * the severity legend — projected into the shared panel's `popoverExtra` slot.
+ * the severity legend — handed to the shared panel as its `extraTpl` template.
  */
 @Component({
   selector: "app-status-info-chip",
@@ -28,68 +28,66 @@ export interface StatusBreakdownRow {
       [showIcon]="showIcon()"
       [showMethodologyLink]="showMethodologyLink()"
       testId="status-info-popover"
+      [extraTpl]="extras"
     >
       <ng-content />
-      <div popoverExtra>
-        @if (windowMinutes(); as minutes) {
-          <p class="text-muted-foreground mt-3" data-testid="status-window">
-            Last {{ minutes }} minutes
-          </p>
-        }
-        @if (message(); as consolidated) {
-          <p
-            class="bg-muted text-muted-foreground mt-2 rounded-md p-2"
-            data-testid="status-info-message"
-          >
-            {{ consolidated }}
-          </p>
-        }
-        @if (breakdown().length > 0) {
-          <ul class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5">
-            @for (row of breakdown(); track row.key) {
-              <li
-                class="flex items-center justify-between gap-3"
-                data-testid="status-breakdown-row"
-              >
-                <span>{{ row.label }}</span>
-                <span class="text-muted-foreground tabular-nums">{{ row.value }}</span>
-              </li>
-            }
-          </ul>
-        }
-        @if (scale().length > 0) {
-          <ul class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5">
-            @for (entry of scale(); track entry.key) {
-              <li
-                class="flex items-center justify-between gap-1.5"
-                data-testid="status-scale-entry"
-                [attr.data-active]="entry.active"
-                [class.opacity-50]="!entry.active"
-              >
-                <span class="flex items-center gap-1.5">
-                  <span
-                    class="size-2.5 p-0"
-                    hlmBadge
-                    [variant]="entry.variant"
-                    aria-hidden="true"
-                  ></span>
-                  <span [class.font-medium]="entry.active">{{ entry.label }}</span>
-                </span>
-                @if (entry.count) {
-                  <span
-                    class="text-muted-foreground tabular-nums"
-                    data-testid="status-scale-count"
-                    [class.font-medium]="entry.active"
-                  >
-                    ({{ entry.count }})
-                  </span>
-                }
-              </li>
-            }
-          </ul>
-        }
-      </div>
     </app-info-popover>
+    <ng-template #extras>
+      @if (windowMinutes(); as minutes) {
+        <p class="text-muted-foreground mt-3" data-testid="status-window">
+          Last {{ minutes }} minutes
+        </p>
+      }
+      @if (message(); as consolidated) {
+        <p
+          class="bg-muted text-muted-foreground mt-2 rounded-md p-2"
+          data-testid="status-info-message"
+        >
+          {{ consolidated }}
+        </p>
+      }
+      @if (breakdown().length > 0) {
+        <ul class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5">
+          @for (row of breakdown(); track row.key) {
+            <li class="flex items-center justify-between gap-3" data-testid="status-breakdown-row">
+              <span>{{ row.label }}</span>
+              <span class="text-muted-foreground tabular-nums">{{ row.value }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @if (scale().length > 0) {
+        <ul class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5">
+          @for (entry of scale(); track entry.key) {
+            <li
+              class="flex items-center justify-between gap-1.5"
+              data-testid="status-scale-entry"
+              [attr.data-active]="entry.active"
+              [class.opacity-50]="!entry.active"
+            >
+              <span class="flex items-center gap-1.5">
+                <span
+                  class="size-2.5 p-0"
+                  hlmBadge
+                  [variant]="entry.variant"
+                  aria-hidden="true"
+                ></span>
+                <span [class.font-medium]="entry.active">{{ entry.label }}</span>
+              </span>
+              @if (entry.count) {
+                <span
+                  class="text-muted-foreground tabular-nums"
+                  data-testid="status-scale-count"
+                  [class.font-medium]="entry.active"
+                >
+                  ({{ entry.count }})
+                </span>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </ng-template>
   `,
 })
 export class StatusInfoChipComponent {
