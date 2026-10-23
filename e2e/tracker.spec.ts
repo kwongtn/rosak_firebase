@@ -10,7 +10,7 @@ import { expect, test } from "./helpers/mock-graphql";
  * replaced by a bottom sheet with its own controls.
  */
 
-const KTMB_FEED = "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb";
+const KTMB_FEED = "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb/";
 const CORS = { "access-control-allow-origin": "*" };
 
 /** `first` overrides the first vehicle, so a test can rename or move it between refreshes. */
