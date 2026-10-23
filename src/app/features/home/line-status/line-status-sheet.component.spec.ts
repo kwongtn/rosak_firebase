@@ -144,6 +144,30 @@ describe("LineStatusSheetComponent", () => {
     localStorage.clear();
   });
 
+  /* ---- built on first open, not with the page ------------------------------------------- */
+
+  it("builds the form on the first open rather than with the page, and keeps it after a close", async () => {
+    // Projected content is created with its declaring view even while `hlm-sheet` renders no panel,
+    // so the DOM cannot tell "not built" from "built but detached". The status group's view query
+    // can: it resolves as soon as the node exists, attached or not.
+    const statusGroup = (): unknown =>
+      (fixture.componentInstance as unknown as { _statusGroup(): unknown })._statusGroup();
+    fixture.componentRef.setInput("line", makeLine());
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(statusGroup()).toBeUndefined();
+
+    await openSheetLoggedOut();
+    expect(statusGroup()).toBeDefined();
+
+    // Closing slides the panel out but keeps what was built, as HlmSheet keeps its own panel.
+    sheetMock.isOpen.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(statusGroup()).toBeDefined();
+    expect((fixture.nativeElement as HTMLElement).querySelector("form")).not.toBeNull();
+  });
+
   /* ---- draft-first: the form is NOT behind a login wall ---------------------------------- */
 
   it("renders the whole form AND the footer while logged out, with a banner not a wall", async () => {

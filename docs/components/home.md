@@ -493,7 +493,11 @@ picker (`chooser-line-picker`, `-filter`, `-list`, `chooser-line-<id>`, `-hint`,
 `chooser-empty-lines`) for the three line-based intents. It reads `HomeStore.lines()`, issues **no
 request**, and offers the last reported line as a button above the tiles (`chooser-report-last`; skips the picker). 🔴 It must
 be MOUNTED FIRST among the page's sheets (ordering note on its doc comment; pinned in
-`home.page.spec.ts`). Ordering/filtering = pure `orderChooserLines` + `filterChooserLines`.
+`home.page.spec.ts`). Ordering/filtering = pure `orderChooserLines` + `filterChooserLines`. Its header,
+tiles or picker and footer are built on the FIRST open and kept: `_everOpened` is a `linkedSignal`
+latch on `chooser.isOpen()` around everything inside `hlm-sheet`, because content projected into a
+sheet is created with its host even while the sheet has no panel. The `hlm-sheet` itself stays mounted
+from the start, so the sheets' creation (and scroll-lock effect) order is unchanged.
 
 - **delay** → `LineStatusSheetService.openFor(lineId)` with NO preset ("Delay / crowding" is two
   conditions; only the reader knows which they saw).
@@ -633,7 +637,10 @@ set on `ok: false`, a `GraphQLRequestError` (server message mirrored), an HTTP e
 Submit button keeps focus while the sheet slides out). `cancel-line-status-report` closes without
 submitting. `lineId` is computed from the input or the service. `stationsResource` is a lazy
 `graphqlResource`, inert until the sheet is open on a known line (`STATION_LINES_QUERY`, reused from
-spotting).
+spotting). The header, form and footer are built on the FIRST open and kept (`_everOpened`, a
+`linkedSignal` latch on `sheet.isOpen()`): content projected into `hlm-sheet` is otherwise created
+with the page on every visit, server and client, for a sheet most readers never open. The spec pins
+it through the `_statusGroup` view query, which resolves as soon as the node exists, attached or not.
 
 - 🔴 **Draft-first.** The form and footer render signed in or not; logged out only ADDS a banner ("You'll
   need to log in before submitting, but feel free to fill in the details first." + `login-button`;

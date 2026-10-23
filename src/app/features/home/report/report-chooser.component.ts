@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import { Component, computed, inject, linkedSignal, signal } from "@angular/core";
 import { Router } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
@@ -133,147 +133,151 @@ const TILES: readonly ChooserTile[] = [
       (openChange)="chooser.setOpen($event)"
       [side]="isDesktop() ? 'right' : 'bottom'"
     >
-      <div hlmSheetHeader>
-        <h2 class="text-base font-semibold" data-testid="chooser-heading">
-          {{ chooser.intent() ? "Which line?" : "Report something" }}
-        </h2>
-        <p class="text-muted-foreground mt-1 text-sm">
-          @if (chooser.intent(); as intent) {
-            {{ _stepHint(intent) }}
-          } @else {
-            Pick what you saw — we'll take you to the right form.
-          }
-        </p>
-      </div>
-
-      <div hlmSheetBody>
-        @if (chooser.intent(); as intent) {
-          <div class="flex flex-col gap-3" data-testid="chooser-line-picker">
-            <label class="flex flex-col gap-1.5 text-sm">
-              <span class="sr-only">Filter lines</span>
-              <input
-                hlmInput
-                type="search"
-                class="h-11 text-base"
-                placeholder="Search by code or name"
-                data-testid="chooser-line-filter"
-                [value]="query()"
-                (input)="onQueryInput($event)"
-              />
-            </label>
-
-            @if (_visibleLines().length > 0) {
-              <div class="flex flex-col gap-1.5" data-testid="chooser-line-list">
-                @for (line of _visibleLines(); track line.id) {
-                  <button
-                    type="button"
-                    class="hover:bg-muted focus-visible:ring-ring/50 flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3"
-                    [attr.data-testid]="'chooser-line-' + line.id"
-                    [attr.aria-label]="'Report about ' + line.code + ' ' + line.displayName"
-                    (click)="onLineChosen(line)"
-                  >
-                    <span
-                      class="size-2.5 shrink-0 rounded-full"
-                      [style.background-color]="line.displayColor"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="min-w-0 flex-1 truncate text-sm">
-                      <span class="text-muted-foreground">{{ line.code }}</span> ·
-                      {{ line.displayName }}
-                    </span>
-                    <span
-                      class="text-muted-foreground shrink-0 text-xs"
-                      data-testid="chooser-line-hint"
-                    >
-                      {{ _lineHint(line) }}
-                    </span>
-                  </button>
-                }
-              </div>
-            } @else if (_hasLines()) {
-              <p class="text-muted-foreground text-sm" data-testid="chooser-no-match">
-                No line matches "{{ query() }}".
-              </p>
+      <!-- Built on the first open and kept: projected content is created with this component even
+           while the sheet has no panel, and most readers never open the chooser. -->
+      @if (_everOpened()) {
+        <div hlmSheetHeader>
+          <h2 class="text-base font-semibold" data-testid="chooser-heading">
+            {{ chooser.intent() ? "Which line?" : "Report something" }}
+          </h2>
+          <p class="text-muted-foreground mt-1 text-sm">
+            @if (chooser.intent(); as intent) {
+              {{ _stepHint(intent) }}
             } @else {
-              <!-- Not an error state and not a retry: the lines read has not landed (or has none).
+              Pick what you saw — we'll take you to the right form.
+            }
+          </p>
+        </div>
+
+        <div hlmSheetBody>
+          @if (chooser.intent(); as intent) {
+            <div class="flex flex-col gap-3" data-testid="chooser-line-picker">
+              <label class="flex flex-col gap-1.5 text-sm">
+                <span class="sr-only">Filter lines</span>
+                <input
+                  hlmInput
+                  type="search"
+                  class="h-11 text-base"
+                  placeholder="Search by code or name"
+                  data-testid="chooser-line-filter"
+                  [value]="query()"
+                  (input)="onQueryInput($event)"
+                />
+              </label>
+
+              @if (_visibleLines().length > 0) {
+                <div class="flex flex-col gap-1.5" data-testid="chooser-line-list">
+                  @for (line of _visibleLines(); track line.id) {
+                    <button
+                      type="button"
+                      class="hover:bg-muted focus-visible:ring-ring/50 flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3"
+                      [attr.data-testid]="'chooser-line-' + line.id"
+                      [attr.aria-label]="'Report about ' + line.code + ' ' + line.displayName"
+                      (click)="onLineChosen(line)"
+                    >
+                      <span
+                        class="size-2.5 shrink-0 rounded-full"
+                        [style.background-color]="line.displayColor"
+                        aria-hidden="true"
+                      ></span>
+                      <span class="min-w-0 flex-1 truncate text-sm">
+                        <span class="text-muted-foreground">{{ line.code }}</span> ·
+                        {{ line.displayName }}
+                      </span>
+                      <span
+                        class="text-muted-foreground shrink-0 text-xs"
+                        data-testid="chooser-line-hint"
+                      >
+                        {{ _lineHint(line) }}
+                      </span>
+                    </button>
+                  }
+                </div>
+              } @else if (_hasLines()) {
+                <p class="text-muted-foreground text-sm" data-testid="chooser-no-match">
+                  No line matches "{{ query() }}".
+                </p>
+              } @else {
+                <!-- Not an error state and not a retry: the lines read has not landed (or has none).
                    Saying so is the honest answer, and the tiles stay available for the two intents
                    that do not need a line. -->
-              <p class="text-muted-foreground text-sm" data-testid="chooser-empty-lines">
-                No lines are loaded right now, so a line report can't be filed yet. Try again in a
-                moment, or share a link in the meantime.
-              </p>
-            }
-          </div>
-        } @else {
-          @if (_lastLine(); as last) {
-            <!-- The repeat-report shortcut: the line the reader last reported on, as one tap. It sits
+                <p class="text-muted-foreground text-sm" data-testid="chooser-empty-lines">
+                  No lines are loaded right now, so a line report can't be filed yet. Try again in a
+                  moment, or share a link in the meantime.
+                </p>
+              }
+            </div>
+          } @else {
+            @if (_lastLine(); as last) {
+              <!-- The repeat-report shortcut: the line the reader last reported on, as one tap. It sits
                  above the tiles because a repeat report is the common case on a phone, where the hero's
                  own shortcut is out of sight. It goes straight to the line sheet, skipping the picker. -->
-            <div class="mb-3">
-              <button
-                hlmBtn
-                variant="outline"
-                class="h-11 max-w-full justify-start"
-                data-testid="chooser-report-last"
-                (click)="onReportLast(last)"
-              >
-                <span class="truncate">Report on {{ last.displayName }}</span>
-              </button>
-            </div>
-          }
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="chooser-tiles">
-            @for (tile of TILES; track tile.intent) {
-              <button
-                type="button"
-                class="hover:bg-muted focus-visible:ring-ring/50 flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left outline-none focus-visible:ring-3"
-                [attr.data-testid]="'chooser-tile-' + tile.testId"
-                [disabled]="_isDisabled(tile)"
-                (click)="onTile(tile.intent)"
-              >
-                <ng-icon
-                  [name]="tile.icon"
-                  class="text-brand mt-0.5 size-5 shrink-0"
-                  aria-hidden="true"
-                />
-                <span class="flex min-w-0 flex-col gap-0.5">
-                  <span class="text-sm font-semibold">{{ tile.label }}</span>
-                  <span class="text-muted-foreground text-xs">{{ tile.hint }}</span>
-                </span>
-              </button>
+              <div class="mb-3">
+                <button
+                  hlmBtn
+                  variant="outline"
+                  class="h-11 max-w-full justify-start"
+                  data-testid="chooser-report-last"
+                  (click)="onReportLast(last)"
+                >
+                  <span class="truncate">Report on {{ last.displayName }}</span>
+                </button>
+              </div>
             }
-          </div>
-          @if (!_hasLines()) {
-            <p class="text-muted-foreground mt-3 text-xs" data-testid="chooser-no-lines">
-              Line reports need the live line list, which hasn't loaded yet — the other two tiles
-              still work.
-            </p>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="chooser-tiles">
+              @for (tile of TILES; track tile.intent) {
+                <button
+                  type="button"
+                  class="hover:bg-muted focus-visible:ring-ring/50 flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left outline-none focus-visible:ring-3"
+                  [attr.data-testid]="'chooser-tile-' + tile.testId"
+                  [disabled]="_isDisabled(tile)"
+                  (click)="onTile(tile.intent)"
+                >
+                  <ng-icon
+                    [name]="tile.icon"
+                    class="text-brand mt-0.5 size-5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span class="flex min-w-0 flex-col gap-0.5">
+                    <span class="text-sm font-semibold">{{ tile.label }}</span>
+                    <span class="text-muted-foreground text-xs">{{ tile.hint }}</span>
+                  </span>
+                </button>
+              }
+            </div>
+            @if (!_hasLines()) {
+              <p class="text-muted-foreground mt-3 text-xs" data-testid="chooser-no-lines">
+                Line reports need the live line list, which hasn't loaded yet — the other two tiles
+                still work.
+              </p>
+            }
           }
-        }
-      </div>
+        </div>
 
-      <div hlmSheetFooter>
-        @if (chooser.intent()) {
-          <button
-            hlmBtn
-            variant="outline"
-            class="h-11"
-            data-testid="chooser-back"
-            (click)="chooser.backToTiles()"
-          >
-            Back
-          </button>
-        } @else {
-          <button
-            hlmBtn
-            variant="outline"
-            class="h-11"
-            data-testid="chooser-close"
-            (click)="chooser.setOpen(false)"
-          >
-            Cancel
-          </button>
-        }
-      </div>
+        <div hlmSheetFooter>
+          @if (chooser.intent()) {
+            <button
+              hlmBtn
+              variant="outline"
+              class="h-11"
+              data-testid="chooser-back"
+              (click)="chooser.backToTiles()"
+            >
+              Back
+            </button>
+          } @else {
+            <button
+              hlmBtn
+              variant="outline"
+              class="h-11"
+              data-testid="chooser-close"
+              (click)="chooser.setOpen(false)"
+            >
+              Cancel
+            </button>
+          }
+        </div>
+      }
     </hlm-sheet>
   `,
 })
@@ -296,6 +300,12 @@ export class ReportChooserComponent {
    * is briefly wrong during SSR (where `HlmSheet` mounts no panel at all until opened).
    */
   protected readonly isDesktop = signal(true);
+
+  /** False until the chooser first opens, then true for good: the template's build-once latch. */
+  protected readonly _everOpened = linkedSignal<boolean, boolean>({
+    source: () => this.chooser.isOpen(),
+    computation: (isOpen, previous) => isOpen || (previous?.value ?? false),
+  });
 
   /** The picker's filter box. Local UI state — it never leaves the sheet. */
   protected readonly query = signal("");

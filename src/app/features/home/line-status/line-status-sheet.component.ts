@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -117,196 +118,209 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
       (openChange)="sheet.setOpen($event)"
       [side]="isDesktop() ? 'right' : 'bottom'"
     >
-      <div hlmSheetHeader>
-        <h2 class="text-base font-semibold">
-          @if (line(); as pulseLine) {
-            <span class="text-muted-foreground">{{ pulseLine.code }}</span>
-            · {{ pulseLine.displayName }}
-          } @else {
-            Submit line status
-          }
-        </h2>
-        <p class="text-muted-foreground mt-1 text-sm">
-          Report what you're seeing right now — no link needed.
-        </p>
-      </div>
+      <!-- Built on the first open and kept: content projected into hlm-sheet is created with this
+           component even while the sheet has no panel, so without the latch every home visit built
+           the whole form for a sheet most readers never open. -->
+      @if (_everOpened()) {
+        <div hlmSheetHeader>
+          <h2 class="text-base font-semibold">
+            @if (line(); as pulseLine) {
+              <span class="text-muted-foreground">{{ pulseLine.code }}</span>
+              · {{ pulseLine.displayName }}
+            } @else {
+              Submit line status
+            }
+          </h2>
+          <p class="text-muted-foreground mt-1 text-sm">
+            Report what you're seeing right now — no link needed.
+          </p>
+        </div>
 
-      <div hlmSheetBody [scrollable]="false">
-        <!-- DRAFT-FIRST, and this banner is the whole of the difference from a login wall. The form
+        <div hlmSheetBody [scrollable]="false">
+          <!-- DRAFT-FIRST, and this banner is the whole of the difference from a login wall. The form
              below ALWAYS renders: the reader is standing on a platform deciding what to type, and a
              wall that appears before they have said anything wastes that decision — it makes them
              sign in first and (very often) then not bother at all. So the only thing being logged
              out removes is the ability to SUBMIT, which is asked for at the moment it is needed.
              Same wording as the spotting report form, deliberately: one sentence the rider reads
              twice on the same page must not read two different ways. -->
-        @if (!auth.isLoggedIn()) {
-          <div class="bg-muted flex flex-col gap-2 rounded-lg p-3 text-sm">
-            You'll need to log in before submitting, but feel free to fill in the details first.
-            <button
-              hlmBtn
-              size="sm"
-              variant="outline"
-              class="self-start"
-              data-testid="login-button"
-              (click)="auth.login()"
-            >
-              Log in
-            </button>
-          </div>
-        }
-
-        <form
-          class="flex min-h-0 flex-1 flex-col gap-4"
-          (submit)="$event.preventDefault(); submit()"
-        >
-          <div class="flex flex-col gap-2">
-            <span class="text-sm">Line status</span>
-            <div
-              #statusGroup
-              class="flex flex-wrap gap-2"
-              role="radiogroup"
-              aria-label="Line passenger status"
-            >
-              @for (option of STATUS_OPTIONS; track option.value) {
-                <button
-                  type="button"
-                  role="radio"
-                  [attr.aria-checked]="status() === option.value"
-                  [attr.data-testid]="'status-option-' + option.value"
-                  [disabled]="isSubmitting()"
-                  class="min-h-11 rounded-lg border px-3 py-2 text-sm font-medium transition-colors"
-                  [class]="
-                    status() === option.value
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-background hover:bg-muted'
-                  "
-                  (click)="status.set(option.value)"
-                >
-                  {{ option.label }}
-                </button>
-              }
-            </div>
-            @if (statusHelp(); as help) {
-              <p class="text-muted-foreground text-xs" data-testid="status-help" aria-live="polite">
-                {{ help }}
-              </p>
-            }
-          </div>
-
-          <!-- Below the status chips, not above them: the sheet's focus trap takes the first control
-               on open, and that must never be Discard. -->
-          @if (draftRestored()) {
-            <p
-              class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs"
-              data-testid="line-status-draft-restored"
-            >
-              <span>Draft restored.</span>
+          @if (!auth.isLoggedIn()) {
+            <div class="bg-muted flex flex-col gap-2 rounded-lg p-3 text-sm">
+              You'll need to log in before submitting, but feel free to fill in the details first.
               <button
                 hlmBtn
-                type="button"
-                variant="link"
                 size="sm"
-                class="px-0"
-                data-testid="line-status-draft-discard"
-                (click)="discardDraft()"
+                variant="outline"
+                class="self-start"
+                data-testid="login-button"
+                (click)="auth.login()"
               >
-                Discard
+                Log in
               </button>
-            </p>
+            </div>
           }
 
-          <label class="flex flex-col gap-1.5 text-sm">
-            Delay (minutes, optional)
-            <input
-              hlmInput
-              type="number"
-              inputmode="numeric"
-              min="0"
-              class="h-11 text-base"
-              [value]="delayMinutes()"
-              (input)="_onDelayInput($event)"
-            />
-          </label>
+          <form
+            class="flex min-h-0 flex-1 flex-col gap-4"
+            (submit)="$event.preventDefault(); submit()"
+          >
+            <div class="flex flex-col gap-2">
+              <span class="text-sm">Line status</span>
+              <div
+                #statusGroup
+                class="flex flex-wrap gap-2"
+                role="radiogroup"
+                aria-label="Line passenger status"
+              >
+                @for (option of STATUS_OPTIONS; track option.value) {
+                  <button
+                    type="button"
+                    role="radio"
+                    [attr.aria-checked]="status() === option.value"
+                    [attr.data-testid]="'status-option-' + option.value"
+                    [disabled]="isSubmitting()"
+                    class="min-h-11 rounded-lg border px-3 py-2 text-sm font-medium transition-colors"
+                    [class]="
+                      status() === option.value
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-background hover:bg-muted'
+                    "
+                    (click)="status.set(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                }
+              </div>
+              @if (statusHelp(); as help) {
+                <p
+                  class="text-muted-foreground text-xs"
+                  data-testid="status-help"
+                  aria-live="polite"
+                >
+                  {{ help }}
+                </p>
+              }
+            </div>
 
-          <label class="flex flex-col gap-1.5 text-sm">
-            Notes (optional)
-            <textarea
-              hlmInput
-              rows="3"
-              class="text-base"
-              placeholder="Line holdup, delays, crowding…"
-              [value]="notes()"
-              (input)="_onNotesInput($event)"
-            ></textarea>
-          </label>
+            <!-- Below the status chips, not above them: the sheet's focus trap takes the first control
+               on open, and that must never be Discard. -->
+            @if (draftRestored()) {
+              <p
+                class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs"
+                data-testid="line-status-draft-restored"
+              >
+                <span>Draft restored.</span>
+                <button
+                  hlmBtn
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  class="px-0"
+                  data-testid="line-status-draft-discard"
+                  (click)="discardDraft()"
+                >
+                  Discard
+                </button>
+              </p>
+            }
 
-          @if (stationsResource.hasError()) {
-            <app-retry-banner
-              [resource]="stationsResource"
-              message="Couldn't load the stations for this line."
-            />
-          } @else {
-            <app-asset-multi-select
-              class="flex-1 min-h-0"
-              heading="Stations affected"
-              [optional]="true"
-              [fillHeight]="true"
-              [options]="stationOptions()"
-              [(selectedIds)]="selectedStationIds"
-              [pinnedSelected]="true"
-              [isLoading]="stationsResource.isLoading()"
-              emptyMessage="No stations listed for this line."
-              searchPlaceholder="Search stations"
-            />
-          }
-
-          @if (outboxNote(); as note) {
-            <p
-              class="text-muted-foreground flex items-start gap-1.5 text-xs"
-              data-testid="line-status-outbox-note"
-            >
-              <span>{{ note }}</span>
-              <app-info-popover
-                label="Saved reports"
-                align="end"
-                testId="line-status-outbox-popover"
-                [content]="outboxExpiry"
-                [link]="methodologyLink"
+            <label class="flex flex-col gap-1.5 text-sm">
+              Delay (minutes, optional)
+              <input
+                hlmInput
+                type="number"
+                inputmode="numeric"
+                min="0"
+                class="h-11 text-base"
+                [value]="delayMinutes()"
+                (input)="_onDelayInput($event)"
               />
-            </p>
-          }
+            </label>
 
-          @if (submitError(); as error) {
-            <p class="text-destructive text-xs" data-testid="line-status-submit-error" role="alert">
-              {{ error }}
-            </p>
-          }
-        </form>
-      </div>
+            <label class="flex flex-col gap-1.5 text-sm">
+              Notes (optional)
+              <textarea
+                hlmInput
+                rows="3"
+                class="text-base"
+                placeholder="Line holdup, delays, crowding…"
+                [value]="notes()"
+                (input)="_onNotesInput($event)"
+              ></textarea>
+            </label>
 
-      <!-- The footer is unconditional for the same reason the form is: a reader who has filled the
+            @if (stationsResource.hasError()) {
+              <app-retry-banner
+                [resource]="stationsResource"
+                message="Couldn't load the stations for this line."
+              />
+            } @else {
+              <app-asset-multi-select
+                class="flex-1 min-h-0"
+                heading="Stations affected"
+                [optional]="true"
+                [fillHeight]="true"
+                [options]="stationOptions()"
+                [(selectedIds)]="selectedStationIds"
+                [pinnedSelected]="true"
+                [isLoading]="stationsResource.isLoading()"
+                emptyMessage="No stations listed for this line."
+                searchPlaceholder="Search stations"
+              />
+            }
+
+            @if (outboxNote(); as note) {
+              <p
+                class="text-muted-foreground flex items-start gap-1.5 text-xs"
+                data-testid="line-status-outbox-note"
+              >
+                <span>{{ note }}</span>
+                <app-info-popover
+                  label="Saved reports"
+                  align="end"
+                  testId="line-status-outbox-popover"
+                  [content]="outboxExpiry"
+                  [link]="methodologyLink"
+                />
+              </p>
+            }
+
+            @if (submitError(); as error) {
+              <p
+                class="text-destructive text-xs"
+                data-testid="line-status-submit-error"
+                role="alert"
+              >
+                {{ error }}
+              </p>
+            }
+          </form>
+        </div>
+
+        <!-- The footer is unconditional for the same reason the form is: a reader who has filled the
            whole thing in must be able to press Submit and be told what is missing (an account),
            not discover the button is not there. Disabled only by an in-flight submit. -->
-      <div hlmSheetFooter style="padding-bottom: calc(env(safe-area-inset-bottom) + 1.25rem)">
-        <button
-          hlmBtn
-          variant="outline"
-          class="h-11"
-          data-testid="cancel-line-status-report"
-          (click)="sheet.setOpen(false)"
-        >
-          Cancel
-        </button>
-        <button
-          hlmBtn
-          class="h-11 flex-1 text-base"
-          data-testid="submit-line-status-report"
-          [disabled]="isSubmitting()"
-          (click)="submit()"
-        >
-          {{ isSubmitting() ? "Submitting…" : "Submit line status" }}
-        </button>
-      </div>
+        <div hlmSheetFooter style="padding-bottom: calc(env(safe-area-inset-bottom) + 1.25rem)">
+          <button
+            hlmBtn
+            variant="outline"
+            class="h-11"
+            data-testid="cancel-line-status-report"
+            (click)="sheet.setOpen(false)"
+          >
+            Cancel
+          </button>
+          <button
+            hlmBtn
+            class="h-11 flex-1 text-base"
+            data-testid="submit-line-status-report"
+            [disabled]="isSubmitting()"
+            (click)="submit()"
+          >
+            {{ isSubmitting() ? "Submitting…" : "Submit line status" }}
+          </button>
+        </div>
+      }
     </hlm-sheet>
   `,
 })
@@ -381,6 +395,12 @@ export class LineStatusSheetComponent {
   private readonly _statusGroup = viewChild<ElementRef<HTMLElement>>("statusGroup");
 
   protected readonly lineId = computed(() => this.line()?.id ?? this.sheet.lineId());
+
+  /** False until the sheet first opens, then true for good: the template's build-once latch. */
+  protected readonly _everOpened = linkedSignal<boolean, boolean>({
+    source: () => this.sheet.isOpen(),
+    computation: (isOpen, previous) => isOpen || (previous?.value ?? false),
+  });
 
   /** Stations of the targeted line; stays inert until the sheet is open on a known line. */
   protected readonly stationsResource = graphqlResource<
