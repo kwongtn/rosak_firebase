@@ -4,7 +4,8 @@
     <h1 class="text-2xl font-bold">GDPR</h1>
 
     @if (isLoading()) {
-      <div class="flex flex-col gap-3">
+      <!-- At least a screen tall, so the footer stays below the fold until the text lands. -->
+      <div class="flex min-h-screen flex-col gap-3" data-testid="gdpr-loading">
         <div hlmSkeleton class="h-16 w-full"></div>
         <div hlmSkeleton class="h-48 w-full"></div>
       </div>

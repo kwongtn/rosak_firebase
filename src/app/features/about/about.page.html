@@ -23,10 +23,28 @@
     </div>
 
     @if (isLoading()) {
-      <div class="flex flex-col gap-3" aria-busy="true">
+      <!-- The page's own layout (search, jump links, intro, project cards), at least a screen tall:
+           the footer and its ads stay below the fold until the text lands, so the swap after a
+           client-side navigation moves nothing on screen. -->
+      <div class="flex min-h-screen flex-col gap-10" aria-busy="true" data-testid="about-loading">
         <span class="sr-only" role="status">Loading the about page…</span>
-        <div hlmSkeleton class="h-24 w-full"></div>
-        <div hlmSkeleton class="h-24 w-full"></div>
+        <div hlmSkeleton class="h-9 w-full"></div>
+        <div class="flex flex-wrap gap-2">
+          <div hlmSkeleton class="h-8 w-20"></div>
+          <div hlmSkeleton class="h-8 w-16"></div>
+          <div hlmSkeleton class="h-8 w-24"></div>
+          <div hlmSkeleton class="h-8 w-24"></div>
+        </div>
+        <div class="flex flex-col gap-4">
+          <div hlmSkeleton class="h-24 w-full max-w-prose"></div>
+          <div hlmSkeleton class="h-5 w-32"></div>
+          <div hlmSkeleton class="h-7 w-24"></div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div hlmSkeleton class="h-32"></div>
+            <div hlmSkeleton class="h-32"></div>
+            <div hlmSkeleton class="h-32"></div>
+          </div>
+        </div>
       </div>
     } @else if (isError()) {
       <div

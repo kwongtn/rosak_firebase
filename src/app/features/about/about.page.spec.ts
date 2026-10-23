@@ -171,6 +171,22 @@ describe("AboutPage", () => {
     fixture?.destroy();
   });
 
+  it("holds at least a screen of the page's own layout while the document loads", async () => {
+    createPage();
+
+    // jsdom has no layout: pin the classes that keep the footer below the fold until the swap.
+    const loading = root.querySelector('[data-testid="about-loading"]');
+    expect(loading?.classList.contains("min-h-screen")).toBe(true);
+    expect(loading?.getAttribute("aria-busy")).toBe("true");
+    const cardGrid = loading?.querySelector(".grid");
+    expect(cardGrid?.className).toContain("sm:grid-cols-2 lg:grid-cols-3");
+    expect(cardGrid?.querySelectorAll("[hlmSkeleton]")).toHaveLength(3);
+
+    await answer(FULL_DOC);
+
+    expect(root.querySelector('[data-testid="about-loading"]')).toBeNull();
+  });
+
   it("renders one h1 and a heading, id and jump link for each visible section", async () => {
     createPage();
     await answer(FULL_DOC);
