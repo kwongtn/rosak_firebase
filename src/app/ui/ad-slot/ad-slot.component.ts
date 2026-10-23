@@ -57,10 +57,11 @@ export function mapAdStatus(status: string | null | undefined): AdFillState {
  * `"3724291191"` ("mlptf"); adding a distinct unit is a one-line config change, not a component
  * change.
  *
- * ## Render-nothing rules
- * - Server-side: `render` stays `false` (there is no `afterNextRender` on the server), so the SSR
- *   HTML contains zero ad DOM and hydration never mismatches. On the client, `afterNextRender`
- *   flips `render` and the unit mounts after hydration completes.
+ * ## Render rules
+ * - Server-side: a configured slot renders its wrapper, the fixed-height invisible block, so the
+ *   space is reserved in the SSR HTML and nothing below it moves when the unit mounts. Everything
+ *   inside the wrapper waits for `render`, which only `afterNextRender` in the browser flips, so
+ *   the SSR HTML holds no ad markup and both sides hydrate the same empty block.
  * - Unconfigured: when `slotId` is absent and placeholder mode is off, nothing is rendered — not
  *   even an empty box — so an unconfigured slot never reserves layout or emits ad markup.
  *
@@ -86,13 +87,13 @@ export function mapAdStatus(status: string | null | undefined): AdFillState {
  *   `<ins>` there is never a status, so the dashed box always shows.
  * - `"filled"`: the optional label caption and the bordered/background chrome are revealed around
  *   the creative.
- * - `"unfilled"`: the whole unit collapses (`display:none`) so an unfilled slot leaves no empty
- *   box.
+ * - `"unfilled"`: the whole unit collapses (`display:none`) only when it is below the viewport at
+ *   that moment. On screen or above it, collapsing would shift what the reader is looking at, so
+ *   the block keeps its space and stays invisible.
  * A browser-only `MutationObserver` on the host element (`attributeFilter: ["data-ad-status"]`,
  * created in `afterNextRender` alongside the IntersectionObserver) mirrors every status change
- * into the `fillState` signal; BOTH observers are disconnected in `ngOnDestroy`. Server output
- * remains zero ad DOM (the `render` signal mechanism is untouched) — the fill-state logic only
- * affects the already-client-mounted box.
+ * into the `fillState` signal; BOTH observers are disconnected in `ngOnDestroy`. The server
+ * renders only the empty pending block — the fill-state logic only affects the client.
  *
  * ## Caps
  * Per the plan, no more than **2 ad units per page** — enforce that at the page level; this
@@ -118,45 +119,47 @@ export function mapAdStatus(status: string | null | undefined): AdFillState {
   host: { class: "block" },
   imports: [InfoPopover],
   template: `
-    @if (shouldRender()) {
+    @if (isPlaceholder() || slotId()) {
       <div
         class="flex flex-col justify-center gap-1 overflow-hidden rounded-lg p-3"
         [class]="chromeClasses()"
         [style.height.px]="minHeightPx()"
-        [class.invisible]="fillState() === 'pending' && !isPlaceholder()"
-        [class.hidden]="fillState() === 'unfilled' && !isPlaceholder()"
+        [class.invisible]="fillState() !== 'filled' && !isPlaceholder()"
+        [class.hidden]="collapsed()"
       >
-        @if (label() && (isPlaceholder() || fillState() === "filled")) {
-          <app-info-popover
-            class="self-center"
-            [label]="disclosure.label"
-            [content]="disclosure.body"
-            align="center"
-            iconPosition="end"
-            [triggerClasses]="captionTriggerClasses"
-            [showMethodologyLink]="false"
-            testId="ad-disclosure-popover"
-          >
-            <span class="text-muted-foreground text-[10px] tracking-wider uppercase">
-              {{ label() }}
-            </span>
-          </app-info-popover>
-        }
-        @if (isPlaceholder()) {
-          <div
-            class="border-border text-muted-foreground flex flex-1 items-center justify-center rounded-md border-2 border-dashed p-4 text-center text-xs"
-          >
-            {{ placeholderText() }}
-          </div>
-        } @else {
-          <ins
-            class="adsbygoogle"
-            [attr.data-ad-client]="adClient"
-            [attr.data-ad-slot]="slotId()"
-            [attr.data-ad-format]="format()"
-            data-full-width-responsive="true"
-            style="display: block"
-          ></ins>
+        @if (render()) {
+          @if (label() && (isPlaceholder() || fillState() === "filled")) {
+            <app-info-popover
+              class="self-center"
+              [label]="disclosure.label"
+              [content]="disclosure.body"
+              align="center"
+              iconPosition="end"
+              [triggerClasses]="captionTriggerClasses"
+              [showMethodologyLink]="false"
+              testId="ad-disclosure-popover"
+            >
+              <span class="text-muted-foreground text-[10px] tracking-wider uppercase">
+                {{ label() }}
+              </span>
+            </app-info-popover>
+          }
+          @if (isPlaceholder()) {
+            <div
+              class="border-border text-muted-foreground flex flex-1 items-center justify-center rounded-md border-2 border-dashed p-4 text-center text-xs"
+            >
+              {{ placeholderText() }}
+            </div>
+          } @else {
+            <ins
+              class="adsbygoogle"
+              [attr.data-ad-client]="adClient"
+              [attr.data-ad-slot]="slotId()"
+              [attr.data-ad-format]="format()"
+              data-full-width-responsive="true"
+              style="display: block"
+            ></ins>
+          }
         }
       </div>
     }
@@ -189,11 +192,10 @@ export class AdSlotComponent implements OnDestroy {
   protected readonly disclosure = AD_DISCLOSURE;
   protected readonly render = signal(false);
   protected readonly fillState = signal<AdFillState>("pending");
+  /** Set once AdSense reports the unit unfilled while it was below the viewport. */
+  protected readonly collapsed = signal(false);
   protected readonly isPlaceholder = computed(() => this.placeholder() || this.adPreviewParam);
   protected readonly placeholderText = computed(() => this.slotId() ?? "unconfigured");
-  protected readonly shouldRender = computed(
-    () => this.render() && (this.isPlaceholder() || !!this.slotId()),
-  );
   /** Border/background chrome only for the QA placeholder or once a creative has filled. */
   protected readonly chromeClasses = computed(() =>
     this.isPlaceholder() || this.fillState() === "filled"
@@ -254,7 +256,7 @@ export class AdSlotComponent implements OnDestroy {
             .querySelector("ins[data-ad-status]")
             ?.getAttribute("data-ad-status");
         if (status !== null && status !== undefined) {
-          this.fillState.set(mapAdStatus(status));
+          this.applyStatus(mapAdStatus(status));
         }
       }
     });
@@ -263,6 +265,14 @@ export class AdSlotComponent implements OnDestroy {
       attributeFilter: ["data-ad-status"],
       subtree: true,
     });
+  }
+
+  private applyStatus(state: AdFillState): void {
+    this.fillState.set(state);
+    const top = this.elementRef.nativeElement.getBoundingClientRect().top;
+    if (state === "unfilled" && top >= window.innerHeight) {
+      this.collapsed.set(true);
+    }
   }
 
   private pushAd(): void {

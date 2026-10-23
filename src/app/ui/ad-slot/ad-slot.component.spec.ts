@@ -73,6 +73,28 @@ function stubMatchMedia(matches: boolean): void {
   );
 }
 
+/** A `MutationObserver` stand-in that keeps its callback, so a spec can replay AdSense's status
+ * write the way the browser would report it. */
+class CapturingMutationObserver extends FakeObserver {
+  static callback: MutationCallback | undefined;
+  constructor(callback: MutationCallback) {
+    super();
+    CapturingMutationObserver.callback = callback;
+  }
+}
+
+/** Writes `data-ad-status` on the unit's `<ins>` as AdSense does, and replays the mutation. */
+function reportStatus(fixture: ComponentFixture<AdSlotComponent>, status: string): void {
+  const ins = (fixture.nativeElement as HTMLElement).querySelector("ins");
+  if (!ins || !CapturingMutationObserver.callback) throw new Error("unit not mounted");
+  ins.setAttribute("data-ad-status", status);
+  CapturingMutationObserver.callback(
+    [{ target: ins } as unknown as MutationRecord],
+    {} as MutationObserver,
+  );
+  fixture.detectChanges();
+}
+
 interface SlotInputs {
   slotId?: string;
   label?: string;
@@ -166,15 +188,30 @@ describe("AdSlotComponent (client)", () => {
     expect(wrapper?.textContent).toContain("Advertisement");
   });
 
-  it("collapses the whole unit with hidden once AdSense reports it unfilled", async () => {
+  it("keeps an unfilled unit's space while it is on screen, so nothing the reader sees moves", async () => {
+    vi.stubGlobal("MutationObserver", CapturingMutationObserver);
     const fixture = await renderSlot({ slotId: "3724291191" });
 
-    setFillState(fixture, "unfilled");
+    reportStatus(fixture, "unfilled");
 
     const wrapper = wrapperOf(fixture);
-    expect(wrapper).not.toBeNull();
-    expect(wrapper?.classList.contains("hidden")).toBe(true);
-    expect(wrapper?.classList.contains("invisible")).toBe(false);
+    expect(wrapper?.classList.contains("hidden")).toBe(false);
+    expect(wrapper?.classList.contains("invisible")).toBe(true);
+    expect(wrapper?.style.height).toBe("250px");
+  });
+
+  it("collapses an unfilled unit that is below the viewport", async () => {
+    vi.stubGlobal("MutationObserver", CapturingMutationObserver);
+    const fixture = await renderSlot({ slotId: "3724291191" });
+    const host = fixture.nativeElement as HTMLElement;
+    const rect = vi
+      .spyOn(host, "getBoundingClientRect")
+      .mockReturnValue({ top: window.innerHeight + 1 } as DOMRect);
+
+    reportStatus(fixture, "unfilled");
+    rect.mockRestore();
+
+    expect(wrapperOf(fixture)?.classList.contains("hidden")).toBe(true);
   });
 
   it("caps the reserved block at minHeightPx with overflow-hidden regardless of fill state", async () => {
@@ -302,16 +339,34 @@ describe("AdSlotComponent (server)", () => {
     }).compileComponents();
   });
 
-  it("emits zero element nodes so SSR output never contains ad DOM", async () => {
+  async function renderOnServer(slotId: string | undefined): Promise<HTMLElement> {
     const fixture = TestBed.createComponent(AdSlotComponent);
-    fixture.componentRef.setInput("slotId", "3724291191");
+    fixture.componentRef.setInput("slotId", slotId);
+    fixture.componentRef.setInput("label", "Advertisement");
     fixture.componentRef.setInput("minHeightPx", 250);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
 
-    const host = fixture.nativeElement as HTMLElement;
+  it("reserves the unit's exact height in the server HTML, invisible and with no ad markup", async () => {
+    const host = await renderOnServer("3724291191");
+
+    // The same empty block the client hydrates, so nothing below it moves when the unit mounts.
+    const wrapper = host.querySelector("div");
+    expect(wrapper?.style.height).toBe("250px");
+    expect(wrapper?.classList.contains("overflow-hidden")).toBe(true);
+    expect(wrapper?.classList.contains("invisible")).toBe(true);
+    expect(wrapper?.classList.contains("hidden")).toBe(false);
+    expect(wrapper?.children.length).toBe(0);
+    expect(host.querySelector("ins")).toBeNull();
+    expect(host.textContent).not.toContain("Advertisement");
+  });
+
+  it("renders nothing on the server for an unconfigured slot", async () => {
+    const host = await renderOnServer(undefined);
+
     expect(host.querySelectorAll("*").length).toBe(0);
-    expect(host.querySelector("div")).toBeNull();
   });
 });
