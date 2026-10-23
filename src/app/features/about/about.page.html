@@ -1,6 +1,9 @@
 <app-nav />
 <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 sm:p-6 lg:w-[90%]">
-  <main class="flex flex-1 flex-col gap-10">
+  <!-- At least a screen tall in every state: the footer and its ads stay below the fold from the
+       first client frame (before any block renders) until the text lands, so nothing on screen
+       moves. -->
+  <main class="flex min-h-screen flex-1 flex-col gap-10">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold">About the project</h1>
       <div class="flex items-center gap-2">
@@ -23,10 +26,8 @@
     </div>
 
     @if (isLoading()) {
-      <!-- The page's own layout (search, jump links, intro, project cards), at least a screen tall:
-           the footer and its ads stay below the fold until the text lands, so the swap after a
-           client-side navigation moves nothing on screen. -->
-      <div class="flex min-h-screen flex-col gap-10" aria-busy="true" data-testid="about-loading">
+      <!-- The page's own layout: search, jump links, intro, project cards. -->
+      <div class="flex flex-col gap-10" aria-busy="true" data-testid="about-loading">
         <span class="sr-only" role="status">Loading the about page…</span>
         <div hlmSkeleton class="h-9 w-full"></div>
         <div class="flex flex-wrap gap-2">

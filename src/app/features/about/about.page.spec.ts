@@ -174,9 +174,9 @@ describe("AboutPage", () => {
   it("holds at least a screen of the page's own layout while the document loads", async () => {
     createPage();
 
-    // jsdom has no layout: pin the classes that keep the footer below the fold until the swap.
+    // jsdom has no layout: pin the class that keeps the footer below the fold until the swap.
+    expect(root.querySelector("main")?.classList).toContain("min-h-screen");
     const loading = root.querySelector('[data-testid="about-loading"]');
-    expect(loading?.classList.contains("min-h-screen")).toBe(true);
     expect(loading?.getAttribute("aria-busy")).toBe("true");
     const cardGrid = loading?.querySelector(".grid");
     expect(cardGrid?.className).toContain("sm:grid-cols-2 lg:grid-cols-3");

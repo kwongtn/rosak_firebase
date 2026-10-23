@@ -82,7 +82,8 @@ describe("GdprPage", () => {
 
     expect(root.querySelectorAll("[hlmSkeleton]")).toHaveLength(2);
     // At least a screen tall, so the footer does not jump when the text lands.
-    expect(root.querySelector('[data-testid="gdpr-loading"]')?.classList).toContain("min-h-screen");
+    expect(root.querySelector("main")?.classList).toContain("min-h-screen");
+    expect(root.querySelector('[data-testid="gdpr-loading"]')).not.toBeNull();
     expect(root.querySelector("details")).toBeNull();
 
     await answer(DOC);
