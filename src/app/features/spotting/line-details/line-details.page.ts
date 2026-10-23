@@ -480,14 +480,16 @@ export class LineDetailsPage {
     variables: { lineId: this.lineId(), start: BOUNDS_FLOOR, end: dateOf(this._today) },
   }));
 
-  /** The earliest month with any real data — `null` while that's still loading/unknown, in
-   * which case the "back" buttons stay enabled rather than guessing wrong in either direction. */
+  /** January of the earliest year with any real data (the bounds query is yearly) — `null` while
+   * that's still loading/unknown, in which case the "back" buttons stay enabled rather than
+   * guessing wrong in either direction. */
   private readonly _earliestMonthKey = computed<string | null>(() => {
     const rows = this.boundsResource.data()?.lines[0]?.vehicleSpottingTrends ?? [];
     if (rows.length === 0) {
       return null;
     }
-    return rows.map((r) => r.dateKey.slice(0, 7)).sort()[0];
+    const earliest = rows.reduce((min, r) => (r.dateKey < min ? r.dateKey : min), rows[0].dateKey);
+    return `${earliest.slice(0, 4)}-01`;
   });
 
   /** e.g. "Jun – Aug 2026" when the window sits in one year, "Nov 2025 – Jan 2026" when it

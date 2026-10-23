@@ -133,7 +133,7 @@ const TOOLTIP_DATE_LABEL = new Intl.DateTimeFormat("en-US", {
   selector: "app-vehicle-status-trend",
   imports: [HlmSkeleton, HlmButton, DecimalPipe],
   template: `
-    <details class="rounded-lg border">
+    <details #panel class="rounded-lg border" (toggle)="opened.set(opened() || panel.open)">
       <summary
         class="text-muted-foreground hover:text-foreground cursor-pointer px-3 py-2 text-sm font-medium select-none"
       >
@@ -162,7 +162,7 @@ const TOOLTIP_DATE_LABEL = new Intl.DateTimeFormat("en-US", {
           <p class="text-muted-foreground mb-3 text-xs italic">{{ activeDisclaimer() }}</p>
         }
 
-        @if (resource.isLoading() && !resource.hasValue()) {
+        @if (!opened() || (resource.isLoading() && !resource.hasValue())) {
           <div hlmSkeleton class="h-24 w-full"></div>
         } @else if (resource.error() && !resource.hasValue()) {
           <p class="text-muted-foreground text-sm">
@@ -285,6 +285,11 @@ export class VehicleStatusTrendComponent {
 
   protected readonly hoveredCol = signal<DayColumn | null>(null);
 
+  /** Whether the `<details>` has ever been opened. It is closed by default and most visitors never
+   * open it, so the history is read only from the first open: no request and no TransferState entry
+   * otherwise (the server never opens it). Never reset, so a reopen keeps the loaded chart. */
+  protected readonly opened = signal(false);
+
   private readonly _range = computed(() => {
     // Kuala Lumpur dates, the frame the backend dates its snapshots in; with no DST a day is 24 h.
     const now = Date.now();
@@ -295,6 +300,9 @@ export class VehicleStatusTrendComponent {
    * below keeps its bars (and hover/legend state) instead of rebuilding on every reload. */
   protected readonly resource = httpResource<StatusTrendRow[]>(
     () => {
+      if (!this.opened()) {
+        return undefined;
+      }
       const { start, end } = this._range();
       return {
         url: `${environment.backendUrl}operation/line_vehicles_status_trend_count/${this.lineId()}/${this.selectedSource()}/${start}/${end}/`,

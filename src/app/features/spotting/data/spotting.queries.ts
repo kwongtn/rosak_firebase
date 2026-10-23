@@ -386,11 +386,11 @@ export interface LineSpottingGridQueryData {
   }>;
 }
 
-/** Same field, monthly-bucketed and *not* zero-filled, over a wide (multi-year) span — cheap
- * (confirmed ~180 rows / well under a second for a real line's full history) and gives the
- * earliest/latest month that actually has data, which is what the grid's month-navigation
- * buttons use to grey themselves out rather than letting the grid page endlessly into empty
- * months in either direction. */
+/** Same field, yearly-bucketed and *not* zero-filled, over a wide (multi-year) span, for the
+ * earliest year that has data: the grid's month navigation stops its back buttons at January of
+ * that year rather than paging endlessly into empty months. YEAR is the coarsest grouping, and the
+ * field always groups by vehicle too, so it is one row per vehicle per year: 477 rows / 10.8 KB
+ * for line 4's full history, against 3,512 rows / 85 KB monthly. */
 export const LINE_SPOTTING_BOUNDS_QUERY = /* GraphQL */ `
   query LineSpottingBounds($lineId: ID!, $start: Date!, $end: Date!) {
     lines(filters: { id: $lineId }) {
@@ -398,7 +398,7 @@ export const LINE_SPOTTING_BOUNDS_QUERY = /* GraphQL */ `
       vehicleSpottingTrends(
         start: $start
         end: $end
-        dateGroup: MONTH
+        dateGroup: YEAR
         typeGroup: false
         freeRange: false
         addZero: false

@@ -71,6 +71,9 @@ describe("LineDetailsPage (mobile activity bar)", () => {
   let fixture: ComponentFixture<LineDetailsPage>;
   let component: LineDetailsPage;
   let httpMock: HttpTestingController;
+  /** What the yearly `LineSpottingBounds` read answers, and the query text it was asked with. */
+  let boundsRows: Array<{ dateKey: string }> = [];
+  let boundsQueries: string[] = [];
 
   async function drain(): Promise<void> {
     for (let i = 0; i < 10; i++) {
@@ -88,7 +91,8 @@ describe("LineDetailsPage (mobile activity bar)", () => {
           return;
         }
         if (q.includes("LineSpottingBounds")) {
-          r.flush({ data: { lines: [{ id: "1", vehicleSpottingTrends: [] }] } });
+          boundsQueries.push(q);
+          r.flush({ data: { lines: [{ id: "1", vehicleSpottingTrends: boundsRows }] } });
           return;
         }
         if (q.includes("LineSpottingGrid")) {
@@ -136,7 +140,46 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     httpMock.verify();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
     FakeIntersectionObserver.instances = [];
+    boundsRows = [];
+    boundsQueries = [];
+  });
+
+  describe("month navigation bounds", () => {
+    /** «« 3mo, « 1mo, 1mo », 3mo »» in display order. */
+    function monthButtons(): HTMLButtonElement[] {
+      const host = fixture.nativeElement as HTMLElement;
+      return Array.from(
+        host.querySelectorAll<HTMLButtonElement>('[data-testid="details-month-nav"] button'),
+      );
+    }
+
+    beforeEach(() => {
+      // Only Date: the window ends at "today", March 2026, so it shows January to March.
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 2, 15)) });
+    });
+
+    it("asks for the line's history by year, not one row per vehicle per month", async () => {
+      await render(false);
+
+      expect(boundsQueries).toHaveLength(1);
+      expect(boundsQueries[0]).toContain("dateGroup: YEAR");
+    });
+
+    it("stops going back at January of the earliest year with data", async () => {
+      boundsRows = [{ dateKey: "2026" }];
+      await render(false);
+
+      expect(monthButtons().map((b) => b.disabled)).toEqual([true, true, true, true]);
+    });
+
+    it("reads the minimum year whatever the row order", async () => {
+      boundsRows = [{ dateKey: "2026" }, { dateKey: "2025" }, { dateKey: "2026" }];
+      await render(false);
+
+      expect(monthButtons().map((b) => b.disabled)).toEqual([false, false, true, true]);
+    });
   });
 
   it("hides enriched content when not pinned, shows when pinned", async () => {
