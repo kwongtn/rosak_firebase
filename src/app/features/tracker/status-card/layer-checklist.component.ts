@@ -178,7 +178,7 @@ function sortedByLabel(checkboxes: LayerCheckbox[]): LayerCheckbox[] {
                     } @else if (source.hasError()) {
                       <!-- No live seconds in this label (unlike the visual
                                                  ring's own hover tooltip) — deliberately: a value
-                                                 that changes every 100ms has nothing meaningful to
+                                                 that changes every second has nothing meaningful to
                                                  add for assistive tech (it's not re-announced on
                                                  every tick anyway, only when focus/hover changes),
                                                  and reading it *here* would re-introduce exactly

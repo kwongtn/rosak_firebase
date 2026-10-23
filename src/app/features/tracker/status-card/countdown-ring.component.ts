@@ -13,14 +13,14 @@ const SVG_SIZE = 22;
  * A depleting ring — full right after a realtime feed refreshes, empty right as the next poll
  * fires — replacing the old plain "Xs" text countdown per "should be a circle... substracting as
  * it goes". No numeral inside any more (moved to a hover tooltip): the ring itself is the primary
- * signal, and a lone still-changing number ticking every 100ms next to a dozen other rows read as
+ * signal, and a lone still-changing number ticking every second next to a dozen other rows read as
  * busier than the countdown actually needed to convey.
  *
  * The tooltip is a custom hover-shown element, not the native `title` attribute: a browser's own
  * title tooltip renders a one-time snapshot of the attribute's value when the hover starts and
  * never re-reads it while still showing, so it silently went stale (still showing the second at
  * which the pointer arrived) for as long as the pointer stayed put — exactly wrong for a number
- * that's ticking every 100ms. A plain template-bound `{{ }}` inside a signal-gated `@if`
+ * that's ticking every second. A plain template-bound `{{ }}` inside a signal-gated `@if`
  * re-renders on every tick like everything else in this app.
  *
  * `error` swaps the ring to a destructive color — used for a source that's currently failing and
@@ -95,7 +95,7 @@ const SVG_SIZE = 22;
 })
 export class CountdownRingComponent {
   /** Takes the whole source, not its `percentRemaining()`/`secondsRemaining()` values directly
-   * — those tick every 100ms (see RtSource's own TICK_MS), and a *host* template that reads them
+   * — those tick every second (see RtSource's own TICK_MS), and a *host* template that reads them
    * itself (the old API here: `[percentRemaining]="source.percentRemaining()"`) gets marked
    * dirty and fully re-evaluated on every one of those ticks, for every active source at once.
    * Confirmed directly as the reason the layer panel's realtime section — dropdown included —
