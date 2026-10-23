@@ -1,18 +1,11 @@
-import { Component, OnDestroy, computed, inject, signal } from "@angular/core";
+import { Component, InjectionToken, computed, inject, signal } from "@angular/core";
 import { DOCUMENT, NgTemplateOutlet } from "@angular/common";
 import { Meta } from "@angular/platform-browser";
 import { RouterLink } from "@angular/router";
 import { getApps, initializeApp } from "firebase/app";
-import {
-  Unsubscribe,
-  doc as firestoreDoc,
-  getFirestore,
-  onSnapshot,
-  setDoc,
-} from "firebase/firestore";
-import { injectIsBrowser } from "../../core/composables/is-browser";
 import { environment } from "../../../environments/environment";
 import { AuthService } from "../../core/auth/auth.service";
+import { publicDocResource } from "../../core/firestore/public-doc";
 import { resolveAdSlot } from "../../core/ads/ads.config";
 import { AvatarComponent } from "../../ui/avatar/avatar";
 import { HlmBadge } from "../../ui/badge/badge";
@@ -36,9 +29,18 @@ import {
 } from "./data/about-edit.util";
 import { AboutEditorComponent } from "./editor/about-editor.component";
 
-function firebaseApp() {
-  return getApps().length ? getApps()[0] : initializeApp(environment.firebase);
-}
+/** Writes `public/about`. The Firestore SDK loads on the first save, so only admins download it. */
+export const SAVE_ABOUT_DOC = new InjectionToken<(doc: PublicAboutDocument) => Promise<void>>(
+  "SaveAboutDoc",
+  {
+    providedIn: "root",
+    factory: () => async (doc) => {
+      const { doc: docRef, getFirestore, setDoc } = await import("firebase/firestore");
+      const app = getApps().length ? getApps()[0] : initializeApp(environment.firebase);
+      await setDoc(docRef(getFirestore(app), "public", "about"), doc);
+    },
+  },
+);
 
 const META_DESCRIPTION =
   "About the MLPTF community platform: the team, the projects, the open-source tech behind them, and how to support the work.";
@@ -51,11 +53,9 @@ const STATUS_VARIANT: Record<string, "warning" | "info" | "success" | "neutral">
 };
 
 /**
- * /about — content is entirely Firestore-driven (`public/about`). Previously hand-edited with no
- * app UI; admins now get an in-page editor (draft-in-signals, saved with `setDoc` — the doc the
- * snapshot listener already reads, so saves re-render the page live via the same subscription).
- * Client-rendered like /profile — this page also only ever runs Firebase SDK code in the
- * browser, and there's no SSR benefit to a doc that changes by hand rather than by request.
+ * /about — content is entirely Firestore-driven (`public/about`), read once over the Firestore REST
+ * API (`publicDocResource`), so the server renders it and visitors never load the Firestore SDK.
+ * Admins get an in-page editor (draft-in-signals); only its save loads the SDK, for `setDoc`.
  */
 @Component({
   selector: "app-about",
@@ -76,41 +76,40 @@ const STATUS_VARIANT: Record<string, "warning" | "info" | "success" | "neutral">
   ],
   templateUrl: "./about.page.html",
 })
-export class AboutPage implements OnDestroy {
-  private readonly isBrowser = injectIsBrowser();
+export class AboutPage {
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
+  private readonly saveAboutDoc = inject(SAVE_ABOUT_DOC);
   private readonly document = inject(DOCUMENT);
 
   protected readonly footerEndSlotId = resolveAdSlot("footerEnd");
   protected readonly footerEndRightSlotId = resolveAdSlot("footerEndRight");
   protected readonly aboutBetweenSectionsSlotId = resolveAdSlot("aboutBetweenSections");
 
-  protected readonly isLoading = signal(true);
-  protected readonly isError = signal(false);
-  private readonly _data = signal<PublicAboutDocument | undefined>(undefined);
-  protected readonly data = this._data.asReadonly();
-  private unsubscribe: Unsubscribe | undefined;
+  private readonly doc = publicDocResource<PublicAboutDocument>("about");
+  protected readonly isLoading = this.doc.isLoading;
+  protected readonly isError = this.doc.isError;
+  protected readonly data = this.doc.data;
 
   protected readonly isAdmin = this.auth.isAdmin;
   protected readonly searchTerm = signal("");
   protected readonly editMode = signal(false);
   protected readonly saving = signal(false);
 
-  protected readonly aboutProject = computed(() => this._data()?.aboutProject ?? "");
+  protected readonly aboutProject = computed(() => this.data()?.aboutProject ?? "");
   protected readonly projects = computed(() =>
-    filterAndSortProjects(this._data()?.projects ?? [], this.searchTerm()),
+    filterAndSortProjects(this.data()?.projects ?? [], this.searchTerm()),
   );
   protected readonly personnel = computed(() =>
-    filterPersonnel(this._data()?.personnel ?? [], this.searchTerm()),
+    filterPersonnel(this.data()?.personnel ?? [], this.searchTerm()),
   );
   protected readonly activePersonnel = computed(() => this.personnel().filter((p) => !p.retired));
   protected readonly retiredPersonnel = computed(() => this.personnel().filter((p) => p.retired));
   protected readonly techStacks = computed(() =>
-    filterTechStacks(this._data()?.techStacks ?? [], this.searchTerm()),
+    filterTechStacks(this.data()?.techStacks ?? [], this.searchTerm()),
   );
   protected readonly communityProjects = computed(() =>
-    filterCommunityProjects(this._data()?.communityProjects ?? [], this.searchTerm()),
+    filterCommunityProjects(this.data()?.communityProjects ?? [], this.searchTerm()),
   );
   private readonly visibleCount = computed(
     () =>
@@ -148,32 +147,12 @@ export class AboutPage implements OnDestroy {
   }
 
   constructor() {
-    // Client-rendered, so this helps crawlers that run JS (Google); link-preview scrapers
-    // (WhatsApp/Telegram) still see only the static index.html tags.
+    // Server-rendered, so link-preview scrapers (WhatsApp/Telegram) see these too.
     const meta = inject(Meta);
     meta.updateTag({ name: "description", content: META_DESCRIPTION });
     meta.updateTag({ property: "og:title", content: "MLPTF | About" });
     meta.updateTag({ property: "og:description", content: META_DESCRIPTION });
     meta.updateTag({ property: "og:type", content: "website" });
-    if (!this.isBrowser) {
-      return;
-    }
-    this.subscribe();
-  }
-
-  private subscribe(): void {
-    const firestore = getFirestore(firebaseApp());
-    this.unsubscribe = onSnapshot(
-      firestoreDoc(firestore, "public", "about"),
-      (snap) => {
-        this._data.set(snap.data() as PublicAboutDocument | undefined);
-        this.isLoading.set(false);
-      },
-      () => {
-        this.isError.set(true);
-        this.isLoading.set(false);
-      },
-    );
   }
 
   /** A plain `#id` href would resolve against `<base href="/">` and leave the page. */
@@ -198,10 +177,7 @@ export class AboutPage implements OnDestroy {
   }
 
   protected retry(): void {
-    this.isError.set(false);
-    this.isLoading.set(true);
-    this.unsubscribe?.();
-    this.subscribe();
+    this.doc.retry();
   }
 
   // --- Admin editor ---------------------------------------------------------
@@ -215,14 +191,15 @@ export class AboutPage implements OnDestroy {
     this.editMode.set(false);
   }
 
-  /** Writes the editor's sanitized doc; the live snapshot then re-renders the page. */
+  /** Writes the editor's sanitized doc, then shows it without reading it back. */
   protected async saveDoc(doc: PublicAboutDocument): Promise<void> {
     if (this.saving()) {
       return;
     }
     this.saving.set(true);
     try {
-      await setDoc(firestoreDoc(getFirestore(firebaseApp()), "public", "about"), doc);
+      await this.saveAboutDoc(doc);
+      this.doc.set(doc);
       this.cancelEdit();
       this.toast.success("Saved", "The about page has been updated.");
     } catch (err) {
@@ -230,9 +207,5 @@ export class AboutPage implements OnDestroy {
     } finally {
       this.saving.set(false);
     }
-  }
-
-  ngOnDestroy(): void {
-    this.unsubscribe?.();
   }
 }

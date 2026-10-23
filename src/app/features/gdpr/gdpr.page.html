@@ -14,11 +14,13 @@
         <button hlmBtn variant="outline" size="sm" (click)="retry()">Retry</button>
       </div>
     } @else {
+      <!-- A <div>, not a <p>: the admin HTML holds <p>s, and a browser parsing <p><p> out of the
+           server HTML splits it, which fails hydration (NG0500). -->
       @if (definition()) {
-        <p class="text-sm" [innerHTML]="definition()"></p>
+        <div class="text-sm" [innerHTML]="definition()"></div>
       }
       @if (intro()) {
-        <p class="text-muted-foreground text-sm" [innerHTML]="intro()"></p>
+        <div class="text-muted-foreground text-sm" [innerHTML]="intro()"></div>
       }
 
       @for (group of details(); track group.title) {

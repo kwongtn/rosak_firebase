@@ -26,17 +26,15 @@ export const serverRoutes: ServerRoute[] = [
     path: "tracker/**",
     renderMode: RenderMode.Client,
   },
-  // /about reads a live Firestore doc that only ever changes by hand (an admin editing it) —
-  // no request-driven content to justify SSR, so render client-only like /profile.
+  // /about and /gdpr are public, hand-edited Firestore docs read over the REST API (no SDK), so the
+  // server renders their text for crawlers, link previews and privacy reviewers.
   {
     path: "about",
-    renderMode: RenderMode.Client,
+    renderMode: RenderMode.Server,
   },
-  // /gdpr is Firestore-driven compliance text that only ever changes by hand — same reasoning
-  // as /about; render client-only.
   {
     path: "gdpr",
-    renderMode: RenderMode.Client,
+    renderMode: RenderMode.Server,
   },
   // Server (not Prerender): spec recommends Server; the sources section will gain a dataSources
   // fetch; never Client — this page must be indexable.
