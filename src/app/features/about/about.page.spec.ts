@@ -386,6 +386,49 @@ describe("AboutPage", () => {
     expect(root.querySelector("app-avatar img")).toBeNull();
   });
 
+  it("swaps a tech or community icon that fails to load for the name's initials", async () => {
+    createPage();
+    await answer({
+      ...FULL_DOC,
+      techStacks: [{ ...FULL_DOC.techStacks[0], iconUrl: "https://dead.example/angular.png" }],
+      communityProjects: [{ ...FULL_DOC.communityProjects[0], iconUrl: "/about-icons/map.webp" }],
+    });
+
+    const icons = [...root.querySelectorAll<HTMLImageElement>("img.size-8")];
+    expect(icons.map((img) => img.getAttribute("src"))).toEqual([
+      "https://dead.example/angular.png",
+      "/about-icons/map.webp",
+    ]);
+    for (const img of icons) {
+      expect(img.getAttribute("width")).toBe("32");
+      expect(img.getAttribute("height")).toBe("32");
+    }
+
+    icons[0].dispatchEvent(new Event("error"));
+    detect();
+
+    expect(root.querySelector('img[src="https://dead.example/angular.png"]')).toBeNull();
+    const fallback = root.querySelector('[data-testid="icon-fallback"]');
+    expect(fallback?.textContent?.trim()).toBe("A");
+    expect(fallback?.getAttribute("aria-hidden")).toBe("true");
+    expect(root.querySelector('img[src="/about-icons/map.webp"]')).not.toBeNull();
+  });
+
+  it("sends no referrer to any third-party image host", async () => {
+    createPage();
+    await answer({
+      ...FULL_DOC,
+      personnel: [{ ...FULL_DOC.personnel[0], avatar: "https://i.example/ann.jpg" }],
+      techStacks: [{ ...FULL_DOC.techStacks[0], iconUrl: "https://cdn.example/angular.png" }],
+    });
+
+    const images = [...root.querySelectorAll("img")];
+    expect(images.length).toBe(3); // donate button, avatar, tech icon
+    for (const img of images) {
+      expect(img.getAttribute("referrerpolicy"), img.getAttribute("src") ?? "").toBe("no-referrer");
+    }
+  });
+
   it("marks every new-tab link with the visual arrow as well as the sr-only cue", async () => {
     createPage();
     await answer({

@@ -7,7 +7,7 @@ import { environment } from "../../../environments/environment";
 import { AuthService } from "../../core/auth/auth.service";
 import { publicDocResource } from "../../core/firestore/public-doc";
 import { resolveAdSlot } from "../../core/ads/ads.config";
-import { AvatarComponent } from "../../ui/avatar/avatar";
+import { AvatarComponent, initialsOf } from "../../ui/avatar/avatar";
 import { HlmBadge } from "../../ui/badge/badge";
 import { HlmButton } from "../../ui/button/button";
 import { HlmCardImports } from "../../ui/card/card";
@@ -135,6 +135,15 @@ export class AboutPage {
     ].filter((link) => link.show),
   );
   protected statusVariant = (status: string) => STATUS_VARIANT[status] ?? "neutral";
+  protected readonly initialsOf = initialsOf;
+
+  /** Icon URLs that failed to load: their cards show the name's initials instead, as `app-avatar`
+   * does, so a dead host leaves no empty gap. */
+  protected readonly failedIcons = signal<ReadonlySet<string>>(new Set());
+
+  protected iconFailed(url: string): void {
+    this.failedIcons.update((failed) => new Set(failed).add(url));
+  }
 
   /** "Started Jan 2024", or "" for a planned project or one with no valid start date. */
   protected projectStart(project: Project): string {
