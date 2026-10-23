@@ -235,8 +235,8 @@ other components still use raw palette utilities.
     `registrationStrategy: "registerWhenStable:30000"`, never on the server. Only `angular.json`'s
     production configuration sets `"serviceWorker": "ngsw-config.json"`, so `ng serve` and the e2e
     dev build have no worker.
-  - `ngsw-config.json`: group `app` prefetches `/*.css`, `/*.js` (all hashed; about 1.7 MB gzip
-    today, more than half of it the tracker chunk) and `/index.csr.html`, the CSR shell, but not
+  - `ngsw-config.json`: group `app` prefetches `/*.css`, `/*.js` (all hashed; about 1.5 MB gzip
+    today, 0.67 MB of it the two tracker chunks) and `/index.csr.html`, the CSR shell, but not
     `/firebase-messaging-sw.js`, which the browser fetches itself as a worker script. Group
     `media` caches images lazily. `navigationRequestStrategy` is `freshness` with the default
     `navigationUrls`, so every navigation goes to the network first and SSR answers it. Only when
@@ -599,7 +599,8 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   services; [doc](components/tracker.md)) — Full-bleed live WebGL map of GTFS-realtime vehicles +
   GTFS-static stops + railway overlay, with opt-in layers via a draft/Apply flow.
   - Deps: `GtfsRealtimeService`/`GtfsStaticService`/`LayerSelectionService`/`GeojsonStorageService`
-    (root), `@antv/l7`, Firebase Storage, `/api/gtfs-proxy`.
+    (root), the `@antv/l7-*` packages (never the `@antv/l7` barrel, which bundles MapLibre GL too),
+    Firebase Storage, `/api/gtfs-proxy`. Server-rendered, with the map in an `@defer` block.
   - Extend: `layer-config.ts` checkbox catalogs (data-only new-feed addition); the `InfoPanelKind`
     union; the draft/applied/undo signal-triplet contract in `LayerSelectionService`.
 
