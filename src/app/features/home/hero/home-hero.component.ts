@@ -66,8 +66,8 @@ interface OfficialUpdate {
  * made the reader connect them. Two of the four TILE LABELS get the same popover treatment for the
  * same reason — `network.needs-attention` and `network.reports-now` are rules a reader cannot guess,
  * where "lines normal" is already the headline's sentence and "links today" is the row count of the
- * list below. SSR-safe — no browser APIs, and the popover host's `ngSkipHydration` (see
- * `ui/info-popover`) covers each projected trigger.
+ * list below. SSR-safe — no browser APIs, and every popover hydrates in place (see
+ * `ui/info-popover`), so the server's headline and labels are reused, never rebuilt.
  */
 @Component({
   selector: "app-home-hero",
@@ -135,14 +135,11 @@ interface OfficialUpdate {
              a top-left / bottom-right pair before, which on a phone read as two unrelated blocks and
              left the mid widths with the refresh control hidden entirely. -->
         <div class="flex items-start justify-between gap-3">
-          <app-info-popover
-            label="Lines running normally"
-            [content]="_headlineMetric()"
-            [link]="_methodologyLink"
-            testId="hero-headline-popover"
-            iconPosition="end"
-            triggerClasses="cursor-help min-w-0"
-          >
+          <!-- 🔴 The h1 is a SIBLING of the popover, not its trigger content: inside the trigger
+               button a heading is invalid content, its text loses to the button's aria-label, and
+               the popover would own the page's most visible line. Only the "i" lives in the
+               popover. -->
+          <div class="flex min-w-0 items-center gap-1">
             <!-- 🔴 The page's ONLY h1, and it belongs to the one sentence that describes the whole
                  network. The board's group headings, the card titles and the feed's day labels are
                  all h2/h3 UNDER it, so a screen reader's heading list is "what is the network doing"
@@ -161,7 +158,14 @@ interface OfficialUpdate {
             >
               {{ _summary().headline }}
             </h1>
-          </app-info-popover>
+            <app-info-popover
+              label="Lines running normally"
+              [content]="_headlineMetric()"
+              [link]="_methodologyLink"
+              testId="hero-headline-popover"
+              triggerClasses="cursor-help"
+            />
+          </div>
           <!-- 🔴 Only the WRAPPER moved. The countdown, the "Updating" label, the transient "Updated"
                confirmation and the click arm all still live inside HomeRefreshControlComponent — a
                second copy of that state machine in the hero would double every confirmation and

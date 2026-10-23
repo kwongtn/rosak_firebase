@@ -267,8 +267,9 @@ describe("HomeHeroComponent", () => {
     const root = render(networkLines());
 
     // The hero must not carry its own copy of the rule: the popover's panel text comes from the
-    // registry, so /methodology and this tile cannot drift.
-    (root.querySelector('[data-testid="hero-headline"]')?.closest("button") as HTMLElement).click();
+    // registry, so /methodology and this tile cannot drift. The trigger is the "i" beside the h1.
+    const headline = root.querySelector('[data-testid="hero-headline"]') as HTMLElement;
+    (headline.parentElement?.querySelector("app-info-popover button") as HTMLElement).click();
     fixture.detectChanges();
 
     const panel = root.querySelector('[data-testid="hero-headline-popover"]');
@@ -399,6 +400,19 @@ describe("HomeHeroComponent", () => {
 
     expect(root.querySelectorAll("h1")).toHaveLength(1);
     expect(root.querySelector("h1")?.getAttribute("data-testid")).toBe("hero-headline");
+  });
+
+  it("keeps the h1 out of the popover: a sibling of an icon-only trigger, not its content", () => {
+    const root = render(networkLines());
+    const h1 = root.querySelector("h1") as HTMLElement;
+
+    // Inside the trigger the heading was invalid button content, named by the button's aria-label
+    // instead of its own text, and rebuilt with the popover on hydration (F096).
+    expect(h1.closest("button")).toBeNull();
+    expect(h1.closest("app-info-popover")).toBeNull();
+    const trigger = h1.parentElement?.querySelector("app-info-popover button") as HTMLElement;
+    expect(trigger.getAttribute("aria-label")).toBe("What is Lines running normally?");
+    expect(trigger.textContent?.trim()).toBe("i");
   });
 
   it("announces the headline politely and as a whole sentence, and never the countdown", () => {

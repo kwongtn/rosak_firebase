@@ -692,9 +692,12 @@ spotting).
 
 The full-width headline strip above `home-panels`.
 
-- 🔴 **Its headline is the page's only `h1`**, inside an `app-info-popover` whose `content` is
+- 🔴 **Its headline is the page's only `h1`**, a SIBLING of an icon-only `app-info-popover`
+  (`hero-headline-popover`, the "i" after the sentence) whose `content` is
   `metricTooltip("network.lines-normal")` (the tooltip carries the short in-service summary; the
-  green/orange/red rule stays in the full definition on /methodology). Below it: the disruption callout
+  green/orange/red rule stays in the full definition on /methodology). Never the popover's trigger
+  content: inside the trigger `<button>` the heading was invalid content, named by the button's
+  `aria-label` instead of its own sentence, and a popover owned the page's most visible line. Below it: the disruption callout
   naming the worst line, four stat tiles (lines normal · needs attention · reports now · links today)
   and the CTA row.
 - **Tiles.** Each FIGURE is an `hlmTickUp` host (a changed number replays a one-shot reveal; first paint
@@ -1837,7 +1840,8 @@ call site.
 `hlmBtn`, `hlmInput`, `hlmSelect`, the checkbox, the chooser tiles and the Pro widgets' links carry an
 accessible name and `focus-visible` ring from their primitives.
 
-- **One `h1`: the hero headline** (inside its `app-info-popover`). Everything steps down: board group
+- **One `h1`: the hero headline** (beside its icon-only `app-info-popover`, never inside the trigger
+  button). Everything steps down: board group
   headings `h2`; the feed column opens with a visually-hidden `<h2>Community feed</h2>`; Last Week day
   labels `h3` (a day is a subsection of the column, not a peer).
 - **Skip link** — `<a href="#line-board" data-testid="home-skip-link">`, the **first child of `<main>`**
