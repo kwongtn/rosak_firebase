@@ -7,8 +7,9 @@ import {
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router, provideRouter } from "@angular/router";
 import { toastState } from "@spartan-ng/brain/sonner";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
 import { ToastService } from "../../../ui/toast/toast.service";
@@ -344,5 +345,55 @@ describe("VehicleDetailPage", () => {
     next.flush({ data: { vehicles: [HEADER_104] } });
     await settle();
     expect(root().querySelector("h1")?.textContent).toContain("02");
+  });
+
+  // "Today" is the Kuala Lumpur day the API's spottingDate is in, whatever zone the page runs in.
+  describe.each(SPEC_ZONES)("the spottings-today count in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    /** The heading over the activity heatmap once the header and the spotting history landed. */
+    async function activityHeading(spottingDates: string[]): Promise<string | undefined> {
+      await render();
+      take("VehicleHeader")[0].flush({ data: { vehicles: [HEADER_103] } });
+      take("VehicleSpottingHistory")[0].flush({
+        data: {
+          vehicles: [
+            {
+              spottings: spottingDates.map((spottingDate) => ({
+                spottingDate,
+                type: "JUST_SPOTTING",
+              })),
+            },
+          ],
+        },
+      });
+      await settle();
+      const heading = Array.from(root().querySelectorAll("h2")).find((h2) =>
+        h2.textContent?.includes("Spotting Activity"),
+      );
+      return heading?.textContent?.replace(/\s+/g, " ").trim();
+    }
+
+    it("counts the spottings of the Kuala Lumpur day at 02:30, when UTC is still the day before", async () => {
+      vi.setSystemTime(mytInstant("2026-10-24", "02:30:00"));
+
+      expect(await activityHeading(["2026-10-24", "2026-10-24", "2026-10-23"])).toBe(
+        "Spotting Activity — 2 spottings today",
+      );
+    });
+
+    it("does not count yesterday's spottings as today's before 08:00", async () => {
+      vi.setSystemTime(mytInstant("2026-10-24", "02:30:00"));
+
+      expect(await activityHeading(["2026-10-23"])).toBe("Spotting Activity — 0 spottings today");
+    });
   });
 });

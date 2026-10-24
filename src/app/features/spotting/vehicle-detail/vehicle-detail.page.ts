@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, untracked } from "@angular/
 
 import { Router, RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { klDateKey } from "../../../core/time/kl-date";
 import { resolveAdSlot } from "../../../core/ads/ads.config";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../core/routing/revalidate-on-return";
@@ -14,7 +15,6 @@ import { ToastService } from "../../../ui/toast/toast.service";
 import { VehicleStatusBadge } from "../../../domain-ui/vehicle-status-badge/vehicle-status-badge";
 import { WheelStatusBadge } from "../../../domain-ui/wheel-status-badge/wheel-status-badge";
 import {
-  dateKeyOf,
   SpottingActivityHeatmap,
   SpottingActivityPoint,
   toSpottingActivityPoints,
@@ -271,9 +271,9 @@ export class VehicleDetailPage {
 
   /** Appended to the "Spotting Activity" heading — the heatmap below already covers the whole
    * year, but "today" specifically isn't otherwise visible at a glance without hovering the
-   * one cell for it. */
+   * one cell for it. Today is the Kuala Lumpur day, the frame `spottingDate` is in. */
   protected readonly _todaySpottingsCount = computed(() => {
-    const today = dateKeyOf(new Date());
+    const today = klDateKey();
     return this._rawSpottings().filter((s) => s.spottingDate === today).length;
   });
 
