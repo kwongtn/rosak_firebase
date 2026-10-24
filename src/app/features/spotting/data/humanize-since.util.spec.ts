@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { humanizeSince } from "./humanize-since.util";
 
-const NOW = new Date(2026, 7, 18, 12, 0, 0); // Aug 18, 2026, local noon
+// Noon in Kuala Lumpur, not the host's: the text under test counts Kuala Lumpur days, and a
+// host-local noon can be a different one there (New York noon is 00:00 on the 19th in Kuala Lumpur).
+const NOW = mytInstant("2026-08-18", "12:00:00");
 
 /** An ISO timestamp `ms` before NOW — built from the same clock, so it is timezone-independent. */
 function ago(ms: number): string {
@@ -35,7 +37,7 @@ describe("humanizeSince", () => {
     expect(humanizeSince(ago(5 * 60 * 60_000))).toBe("5 hours ago");
     expect(humanizeSince(ago(23 * 60 * 60_000 + 59 * 60_000))).toBe("23 hours ago");
     // Same calendar day, but hours old: never "today" on a live feed.
-    expect(humanizeSince(new Date(2026, 7, 18).toISOString())).toBe("12 hours ago");
+    expect(humanizeSince(naiveMyt("2026-08-18"))).toBe("12 hours ago");
   });
 
   it("should switch to calendar Days once a full day has elapsed", () => {
