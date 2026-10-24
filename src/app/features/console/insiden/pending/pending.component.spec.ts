@@ -23,7 +23,6 @@ import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../../shell/app-footer/app-footer.component";
 import { type IncidentFormModel } from "../../../insiden/incident-form/incident-form.schema";
 import { type ChronologyDraft } from "../../../insiden/incident-form/chronology-list.util";
-import { isoToDateTimeLocal } from "../../../insiden/incident-form/extract-data.util";
 import {
   IncidentAiService,
   type ExtractedIncidentData,
@@ -45,10 +44,10 @@ function makeRow(overrides: Partial<PendingIncident> = {}): PendingIncident {
     brief: "Service suspended",
     details: "",
     severity: "MAJOR",
-    startDatetime: "2026-08-01T08:00:00Z",
+    startDatetime: naiveMyt("2026-08-01", "08:00:00"),
     endDatetime: null,
-    created: "2026-08-01T09:00:00Z",
-    lastUpdated: "2026-08-01T09:00:00Z",
+    created: naiveMyt("2026-08-01", "09:00:00"),
+    lastUpdated: naiveMyt("2026-08-01", "09:00:00"),
     hasDetails: false,
     impactFactor: 0,
     longTerm: false,
@@ -367,7 +366,7 @@ describe("PendingIncidentsComponent", () => {
       brief: "Original brief",
       details: "Original details",
       severity: "MINOR",
-      endDatetime: "2026-08-01T10:00:00Z",
+      endDatetime: naiveMyt("2026-08-01", "10:00:00"),
       longTerm: true,
       inaccurate: true,
       impactFactor: 2,
@@ -379,7 +378,7 @@ describe("PendingIncidentsComponent", () => {
         {
           order: 0,
           indicator: "RED",
-          datetime: "2026-08-01T08:30:00Z",
+          datetime: naiveMyt("2026-08-01", "08:30:00"),
           content: "Halt at KL Sentral",
           sourceUrl: "https://x.com/halt",
         },
@@ -393,8 +392,8 @@ describe("PendingIncidentsComponent", () => {
       title: "Original title",
       brief: "Original brief",
       details: "Original details",
-      startDatetime: isoToDateTimeLocal("2026-08-01T08:00:00Z"),
-      endDatetime: isoToDateTimeLocal("2026-08-01T10:00:00Z"),
+      startDatetime: "2026-08-01T08:00",
+      endDatetime: "2026-08-01T10:00",
       severity: "MINOR",
       longTerm: true,
       inaccurate: true,
@@ -402,7 +401,7 @@ describe("PendingIncidentsComponent", () => {
     expect(component.editImpactFactor()).toBe(2);
     expect(component.chronologies()).toHaveLength(1);
     expect(component.chronologies()[0].indicator).toBe("RED");
-    expect(component.chronologies()[0].datetime).toBe(isoToDateTimeLocal("2026-08-01T08:30:00Z"));
+    expect(component.chronologies()[0].datetime).toBe("2026-08-01T08:30");
     expect(component.chronologies()[0].content).toBe("Halt at KL Sentral");
     expect(component.chronologies()[0].sourceUrl).toBe("https://x.com/halt");
     expect(component.chronologies()[0].collapsed).toBe(false);

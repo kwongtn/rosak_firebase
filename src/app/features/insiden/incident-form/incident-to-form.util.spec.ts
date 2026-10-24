@@ -1,17 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import type { CalendarIncident } from "../data/insiden.queries";
 import { emptyChronology } from "./chronology-list.util";
-import { isoToDateTimeLocal } from "./extract-data.util";
 import { incidentToForm } from "./incident-to-form.util";
 
 /** Complete incident fixture — `categories` and `version` are optional on the interface, so
- * overrides can exercise the null-ish cases. */
+ * overrides can exercise the null-ish cases. Its times are the API's own shape: naive Kuala Lumpur
+ * wall time with no `Z`, which is what the form's datetime-local inputs hold. */
 function incident(overrides: Partial<CalendarIncident> = {}): CalendarIncident {
   return {
     id: "7",
-    startDatetime: "2026-08-22T09:30:00Z",
-    endDatetime: "2026-08-22T11:00:00Z",
+    startDatetime: naiveMyt("2026-08-22", "09:30:00"),
+    endDatetime: naiveMyt("2026-08-22", "11:00:00"),
     severity: "MAJOR",
     title: "KL Sentral flood",
     brief: "Platform 3 underwater",
@@ -20,7 +21,7 @@ function incident(overrides: Partial<CalendarIncident> = {}): CalendarIncident {
     impactFactor: 1,
     longTerm: false,
     inaccurate: true,
-    lastUpdated: "2026-08-22T10:00:00Z",
+    lastUpdated: naiveMyt("2026-08-22", "10:00:00"),
     lines: [{ id: "L1", code: "KJL", displayName: "Kelana Jaya Line" }],
     vehicles: [{ id: "V1", identificationNo: "C243" }],
     stations: [{ id: "S1", displayName: "KL Sentral" }],
@@ -28,14 +29,14 @@ function incident(overrides: Partial<CalendarIncident> = {}): CalendarIncident {
       {
         order: 2,
         indicator: "RED",
-        datetime: "2026-08-22T10:30:00Z",
+        datetime: naiveMyt("2026-08-22", "10:30:00"),
         content: "Clearing",
         sourceUrl: null,
       },
       {
         order: 1,
         indicator: "GREEN",
-        datetime: "2026-08-22T09:30:00Z",
+        datetime: naiveMyt("2026-08-22", "09:30:00"),
         content: "Started",
         sourceUrl: "https://x.com/a/1",
       },
@@ -60,8 +61,8 @@ describe("incidentToForm", () => {
       title: "KL Sentral flood",
       brief: "Platform 3 underwater",
       details: "Water over the platforms.",
-      startDatetime: isoToDateTimeLocal("2026-08-22T09:30:00Z"),
-      endDatetime: isoToDateTimeLocal("2026-08-22T11:00:00Z"),
+      startDatetime: "2026-08-22T09:30",
+      endDatetime: "2026-08-22T11:00",
       severity: "MAJOR",
       longTerm: false,
       inaccurate: true,
@@ -85,7 +86,7 @@ describe("incidentToForm", () => {
 
   it("converts chronology datetimes for datetime-local inputs and nulls source URLs to empty strings", () => {
     const result = incidentToForm(incident());
-    expect(result.chronologies[0]!.datetime).toBe(isoToDateTimeLocal("2026-08-22T09:30:00Z"));
+    expect(result.chronologies[0]!.datetime).toBe("2026-08-22T09:30");
     expect(result.chronologies[0]!.sourceUrl).toBe("https://x.com/a/1");
     expect(result.chronologies[1]!.sourceUrl).toBe("");
   });
@@ -146,5 +147,28 @@ describe("incidentToForm draft shape", () => {
     expect("datetime" in (draft ?? emptyChronology(0))).toBe(true);
     expect(typeof draft?.content).toBe("string");
     expect(draft?.collapsed).toBe(false);
+  });
+});
+
+describe.each(SPEC_ZONES)("incidentToForm's times in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+  });
+
+  it("holds the API's naive Kuala Lumpur times as the wall time the inputs show", () => {
+    // 09:30 MYT is 01:30 in UTC, so a hydrate that shifted by the zone's offset would show it.
+    const { model, chronologies } = incidentToForm(incident());
+
+    expect(model.startDatetime).toBe("2026-08-22T09:30");
+    expect(model.endDatetime).toBe("2026-08-22T11:00");
+    expect(chronologies.map((c) => c.datetime)).toEqual(["2026-08-22T09:30", "2026-08-22T10:30"]);
   });
 });
