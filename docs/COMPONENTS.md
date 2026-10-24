@@ -109,7 +109,16 @@ other components still use raw palette utilities.
   "Report a bug" widget loads on first use through `FeedbackService.openForm()` (browser only; one
   shared in-flight open; the current theme is applied on every open). Both load `?lazy` private
   copies of the Sentry packages, and `scripts/check-sentry-lazy.mjs` (end of `npm run generate`)
-  fails the build if first-load code names replay or feedback.
+  fails the build if first-load code names replay or feedback. `main.ts` spreads
+  `sentryBrowserFilters` (`src/sentry-options.ts`, spec beside it) into `Sentry.init`: `ignoreErrors`
+  for the ResizeObserver loop messages and `AbortError`, `denyUrls` for browser extensions, the
+  AdSense scripts and gtag.js. `denyUrls` looks at the innermost stack frame, so it drops what a
+  script outside the app threw and never what our own chunks threw. "Failed to fetch" is not in
+  `ignoreErrors` on purpose: the version poll and the tracker capture their own network failures, and
+  an extension's one is dropped through its frame. Session replay samples 10% of sessions and every
+  session with an error; to tune the 10% against the quota, compare the replays accepted this month
+  (Sentry: Stats > Replays) with the plan (Settings > Subscription), then lower
+  `replaysSessionSampleRate` in `main.ts` to 0.01 to 0.02.
 - `core/upload/`: `ImageUploadService.triggerUpload` is the only place an image leaves the device.
   Right before the `FormData` is built, `withoutGps()` runs `stripGps` (lossless Exif GPS removal for
   JPEG, TIFF and PNG) once per queued file. `PhotoPickerComponent` accepts every image (`image/*` or an

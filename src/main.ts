@@ -3,7 +3,7 @@ import * as Sentry from "@sentry/angular";
 import { appConfig } from "./app/app.config";
 import { App } from "./app/app";
 import { environment } from "./environments/environment";
-import { sentrySharedOptions } from "./sentry-options";
+import { sentryBrowserFilters, sentrySharedOptions } from "./sentry-options";
 
 // Initialized here, before bootstrap, rather than inside app.config.ts's providers: this file is
 // the *client-only* entry point (main.server.ts is the separate SSR one — see app.config.server.ts),
@@ -11,6 +11,7 @@ import { sentrySharedOptions } from "./sentry-options";
 // should run as early as possible, ahead of anything it needs to instrument.
 Sentry.init({
   ...sentrySharedOptions,
+  ...sentryBrowserFilters,
   tunnel: environment.sentry.tunnel,
   integrations: [
     // Pairs with TraceService (see app.config.ts) — that service is what actually feeds this
@@ -34,6 +35,11 @@ Sentry.init({
   // Same split as the old app: sample 10% of ordinary sessions, but always keep a replay for
   // any session that actually hits an error, since that's precisely the case a replay is
   // useful for and the extra volume is bounded by how often errors actually happen.
+  //
+  // To tune the 10% against the Sentry plan: compare the replays accepted this month (Stats >
+  // Replays) with the plan's replay quota (Settings > Subscription). When they near it, lower
+  // `replaysSessionSampleRate` to 0.01 to 0.02: the volume falls in step with it. Leave
+  // `replaysOnErrorSampleRate` at 1.0, because those are the replays that explain an error.
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
 });

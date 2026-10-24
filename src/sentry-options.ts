@@ -23,3 +23,32 @@ export const sentrySharedOptions = {
    * project provisioned before this could ship. */
   initialScope: { tags: { app: "web-next" } },
 };
+
+/**
+ * Noise filters for the browser SDK only (`main.ts`), applied by Sentry's inbound filters before an
+ * event leaves the page. The server SDK has no extensions or third-party scripts to filter.
+ *
+ * `ignoreErrors` matches an error's message, or `Type: message`, as text (a plain string matches as
+ * a substring). `denyUrls` matches the file of the innermost stack frame, so it drops what a script
+ * outside this app threw, and never an error thrown by our own chunks.
+ *
+ * "Failed to fetch" is deliberately not in `ignoreErrors`: a message filter cannot tell an
+ * extension's failed request from ours, and `new-version.service.ts` and the tracker capture their
+ * own network failures on purpose. An extension's one is dropped by `denyUrls` through its frame.
+ */
+export const sentryBrowserFilters: { ignoreErrors: (string | RegExp)[]; denyUrls: RegExp[] } = {
+  ignoreErrors: [
+    // Both browser spellings. The observer reports a layout that settled a frame late: harmless.
+    "ResizeObserver loop",
+    // A fetch or other task cancelled on purpose, by a navigation or a newer request.
+    /^AbortError\b/,
+  ],
+  denyUrls: [
+    // Scripts a browser extension injects into the page.
+    /^(?:chrome|moz|safari(?:-web)?)-extension:\/\//i,
+    // The AdSense loader of index.html and the ad frames it adds.
+    /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google/i,
+    // gtag.js, which Firebase Analytics loads.
+    /googletagmanager\.com|google-analytics\.com/i,
+  ],
+};
