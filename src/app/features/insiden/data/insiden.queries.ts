@@ -316,7 +316,7 @@ type CalendarIncidentHistoryChangeType = "created" | "updated" | "deleted";
  * record, ["deleted"] for a deletion, otherwise the field names (e.g. ["title"]).
  * See incident-history-line.util.ts for the field-name → label map. */
 export interface CalendarIncidentHistoryEntry {
-  /** history_date of the record (UTC). */
+  /** history_date of the record: naive Kuala Lumpur wall time, like every backend datetime. */
   timestamp: string;
   /** Display identity of the changing user; null for system/anonymous changes. */
   actor: string | null;
