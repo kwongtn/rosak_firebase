@@ -74,6 +74,8 @@ protected readonly selectedDate = computed(() => this.dateParam() ?? dateKeyOf(n
 
 **medium** · effort S · ux · gap-2
 
+**Status, time-zone pass 2026-10-24:** Partly fixed (`b2ff1e10`, `a365c4e8`). The default is `klDateKey()`, the Kuala Lumpur day, and the open-edge effect re-stamps it when the sheet opens; a restored draft keeps its saved date. **Left:** the date input still has no `max`, and the schema still accepts a future date.
+
 **Where:** `src/app/features/spotting/report-form/report-form.schema.ts:29`, `src/app/features/spotting/report-form/report-form.component.html:84`
 
 **Problem.** toISOString() is UTC, and Kuala Lumpur is UTC+8, so between 00:00 and 08:00 MYT the pre-filled date is the previous day. Rail service starts around 06:00, so early-morning spotters (a core user) get a wrong default that they must notice and fix; many will not, and the spotting lands on the wrong day in stats and the heatmap. The date input also has no max, so a future date can be submitted. The rest of the app already uses Asia/Kuala_Lumpur formatters.
@@ -102,6 +104,8 @@ spottingDate: new Date().toISOString().slice(0, 10),
 
 **Note, quality pass 2026-10-22:** pinned by three `it.fails` cases in `src/app/features/spotting/data/humanize-since.util.spec.ts`; still open.
 
+**Status, time-zone pass 2026-10-24:** Fixed (`53552f30`, `7687b1bc`). `humanizeSince` reads the backend value with `klInstant`, so a naive value is Kuala Lumpur wall time and the elapsed time is the same in every zone, and a date-only value counts calendar days (Today, 1 Day ago). The three `it.fails` cases are now ordinary specs under `SPEC_ZONES`. The optional `<time datetime>` markup and tick from the recommendation were not part of this change.
+
 **Where:** `src/app/features/spotting/data/humanize-since.util.ts:10-16`, `src/app/features/insiden/link-card/link-card.component.ts:405`, `src/app/features/home/pro/pro-official-widget.ts:135`, `src/app/features/spotting/vehicle-detail/vehicle-status-board/vehicle-status-board.component.ts:27`
 
 **Problem.** occurredAt and created are naive MYT strings, parsed in the host's zone. On the production SSR server (container TZ is not set in apphosting.yaml, so presumably UTC) a link up to 8 hours old yields a negative elapsed time and renders 'less than a minute ago'. Home is SSR-rendered with a 20 s s-maxage cache and the feed is in the transfer state, so the first paint and the cached HTML show wrong text until hydration rewrites it. Viewers outside UTC+8 keep an 8-hour error. For date-only fields (lastSpottingDate, inServiceSince) the helper parses UTC midnight and invents a precise '4 hours ago' that means nothing for a date. I did not see a live SSR render with a fresh link (local data is from 1 Oct), so the SSR symptom is from simulation plus the code path. The label is also a one-shot computed that never ticks.
@@ -126,6 +130,8 @@ _Original suggestion (corrected by the verifier):_ Introduce `parseBackendDateTi
 
 **medium** · effort S · reliability · insiden-data
 
+**Status, time-zone pass 2026-10-24:** Fixed (`f853bb67`, `a58e18af`). The incident form sends Start, End and chronology times as the naive Kuala Lumpur string the field holds (`occurredAtInputToIso`), and the console pending save does the same. The duplicate `isoToDateTimeLocal` was kept beside `isoToOccurredAtInput`; both now use `klInstant` and `klDateTimeLocal`, so they cannot drift.
+
 **Where:** `src/app/features/insiden/incident-form/incident-form.component.ts:591`, `src/app/features/insiden/incident-form/incident-form.component.ts:639`, `src/app/features/insiden/incident-form/extract-data.util.ts:9`, `src/app/features/insiden/data/link-occurred-at.util.ts:69`
 
 **Problem.** The read path treats the backend's naive Kuala Lumpur strings as wall time (local getters, passthrough), but the write path interprets the datetime-local value in the browser's zone and converts it to a UTC instant; the backend then converts that to Kuala Lumpur. The round trip is only correct when the browser is on UTC+8. For anyone with a different device zone (travelling, VPN-less tourists, a wrongly configured phone) opening an incident for edit shows the right time but saving shifts start, end and every chronology time by the zone difference, silently. The link form avoids this with occurredAtInputToIso, and MISTAKES.md documents the principle, so the two forms are inconsistent. isoToDateTimeLocal in extract-data.util.ts is also a byte-for-byte duplicate of isoToOccurredAtInput.
@@ -149,6 +155,8 @@ endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
 #### F133 · Day labels in SSR and in a long-lived tab use the server clock and a frozen now
 
 **medium** · effort S · reliability · seo-pwa-i18n · partially confirmed
+
+**Status, time-zone pass 2026-10-24:** Partly fixed (`d7c0c2f1`). The feed's day keys and its Today and Yesterday labels come from the Kuala Lumpur day, so the server render and a browser in any zone agree. **Left:** `lastWeekDayGroups` still reads the clock only when its computed re-runs, so a tab left open past midnight keeps its labels until the next response changes the list. The clock signal from the recommendation is not in place.
 
 **Where:** `src/app/features/home/data/home.store.ts:812-813`, `src/app/features/home/data/feed-day-groups.util.ts:56`
 
@@ -198,6 +206,8 @@ Backend: `if current_service_day_only: queryset.filter(_event_window(service_day
 
 **low** · effort S · data-fetching · gap-4 · partially confirmed
 
+**Status, time-zone pass 2026-10-24:** Fixed (`f853bb67`, `a58e18af`, `76537a91`, `916732a3`). The incident form and its chronology rows, the console pending save and the links-queue range send naive Kuala Lumpur wall time, not a browser-zone instant. The console date-range filter now means a Malaysian day, which is the policy call the finding left open. The `spotted` filter in `console.page.ts` is a plain date range with no conversion, and it was not changed.
+
 **Where:** `src/app/features/insiden/incident-form/incident-form.component.ts:591-592`, `src/app/features/insiden/incident-form/incident-form.component.ts:605`, `src/app/features/insiden/incident-form/incident-form.component.ts:639-640`, `src/app/features/console/insiden/pending/pending-incident.util.ts:117-118`, `src/app/features/console/insiden/data/date-range.util.ts:30-34`, `src/app/features/console/insiden/data/date-range.util.ts:42-46`, `src/app/features/insiden/incident-form/extract-data.util.ts:11-18`
 
 **Problem.** The incident form, the console pending editor and the console date-range filter convert a typed wall time to UTC using the browser's zone. The backend (USE_TZ=False, Asia/Kuala_Lumpur) interprets an aware value by shifting it into MYT, so the result is correct only when the browser zone is UTC+8. An editor or admin using a laptop set to another zone (travel, VPN, a UTC dev machine) silently stores times shifted by the offset, and the date-range filter uses the viewer's midnight instead of the Malaysian day. The same product therefore has two opposite conventions (link form: naive pass-through; incident form: instant). The read side already passes naive strings through unchanged, so a round trip of an edit is only stable in a UTC+8 browser.
@@ -221,6 +231,8 @@ _Original suggestion (corrected by the verifier):_ Pick the link form's rule for
 #### F358 · Compare backend wall time to the MYT clock when computing elapsed times and day offsets
 
 **low** · effort S · code-quality · gap-4 · partially confirmed
+
+**Status, time-zone pass 2026-10-24:** Partly fixed (`53552f30`, `de102100`, `2e98feed`, `4bef7890`, `215f4302`). Each elapsed time and day offset named here reads the backend value with `klInstant` or the Kuala Lumpur day, so a UTC viewer gets the Kuala Lumpur answer. **Left:** `Math.abs` in `elapsed-time.util.ts` still hides a negative result, which the recommendation asked to clamp to 0.
 
 **Where:** `src/app/features/insiden/incident-card/incident-card.component.ts:332-336`, `src/app/features/insiden/data/elapsed-time.util.ts:5-6`, `src/app/features/profile/my-spottings/my-spottings.component.ts:322`, `src/app/features/home/data/feed-day-groups.util.ts:21-35`, `src/app/features/home/data/feed-day-groups.util.ts:56-60`
 
@@ -292,6 +304,8 @@ _Original suggestion (corrected by the verifier):_ Short term, add `- variable: 
 
 **low** · effort S · code-quality · home-ui · partially confirmed
 
+**Status, time-zone pass 2026-10-24:** Fixed (`d7c0c2f1`). Last Week and the feed's Today and Yesterday labels key on the Kuala Lumpur day: `groupFeedLinksByDay(links, todayKey = klDateKey())` buckets by `linkDateKey` of the displayed instant, and the `now` argument is gone. The half about a long-lived tab is F133.
+
 **Where:** `src/app/features/home/data/feed-day-groups.util.ts:15`, `src/app/features/home/data/feed-day-groups.util.ts:21`, `src/app/features/home/data/feed-day-groups.util.ts:56`, `src/app/features/home/data/feed-day-groups.util.ts:60`
 
 **Problem.** The backend sends wall-clock Asia/Kuala_Lumpur strings with no offset. new Date() parses them as the viewer's local time, and `now` is the viewer's clock, so the day buckets are only right when the browser's zone is Malaysia. A reader abroad, on a laptop set to UTC, or a server render in UTC sees 'Today' and 'Yesterday' shifted by up to a day for several hours (UTC 16:00 to 24:00 is already tomorrow in KL). The Last Week section is client-only today so SSR is not affected, but the rule is only a comment away from breaking when it is rendered on the server.
@@ -317,6 +331,8 @@ feed-day-groups.util.ts:56  groupFeedLinksByDay(links: FeedLink[], now: Date = n
 #### F436 · 'Today' in grid, heatmap and vehicle page also uses UTC, and the grid freezes it at module load
 
 **low** · effort S · ssr-hydration · spotting · partially confirmed · severity adjusted from medium
+
+**Status, time-zone pass 2026-10-24:** Fixed (`86793441`, `603745c7`, `805acfb3`, `2a9212c4`, `c4f3d169`). The line grid's today and month window, the heatmap's today ring and year, the vehicle page's count and the fleet trend's range all use `klDateKey()`. The grid's module-level `TODAY_KEY` is removed, and `buildMonthGroups` takes the day per call. A page left open across a Kuala Lumpur midnight keeps the day it read when it mounted.
 
 **Note, quality pass 2026-10-22:** pinned by `it.fails` cases in `src/app/domain-ui/spotting-activity-heatmap/spotting-activity-heatmap.spec.ts` (two timestamps in each of the two zone runs); still open.
 
@@ -349,6 +365,8 @@ private readonly _today = firstOfMonth(new Date());
 
 **low** · effort S · code-quality · spotting
 
+**Status, time-zone pass 2026-10-24:** Fixed (`53552f30`, `7687b1bc`). A date-only value is a Kuala Lumpur calendar day, so the last-spotted age reads Today, 1 Day ago or N Days ago and never a time of day, on the vehicle status board as well.
+
 **Note, quality pass 2026-10-22:** pinned by an `it.fails` case in `src/app/features/spotting/data/humanize-since.util.spec.ts`; still open.
 
 **Where:** `src/app/features/spotting/data/humanize-since.util.ts:9`, `src/app/features/spotting/vehicle-detail/vehicle-status-board/vehicle-status-board.component.ts:27`
@@ -377,6 +395,8 @@ Node check: new Date('2026-10-22') = 2026-10-22T00:00:00Z = 08:00 in Kuala Lumpu
 
 **low** · effort M · architecture · gap-4 · partially confirmed · severity adjusted from medium
 
+**Status, time-zone pass 2026-10-24:** Partly fixed (`e8a89df`, `53552f30`). One module now holds the Kuala Lumpur rules, `core/time/kl-date.ts` (`klDateKey`, `klInstant`, `klDateTimeLocal`), and the call sites named above read through it. It lives in `core/time`, not `core/util`. **Left:** each site still names its own zone or format, such as the footer's `+0800` and the tracker's `en-GB` with `Asia/Kuala_Lumpur`, and no shared format set exists.
+
 **Where:** `src/app/core/util`, `src/app/features/home/data/feed-day-groups.util.ts:15-35`, `src/app/features/insiden/data/link-day-group.util.ts:34`, `src/app/features/insiden/data/calendar-date.util.ts:13`, `src/app/domain-ui/spotting-activity-heatmap/spotting-activity-heatmap.ts:41`, `src/app/features/home/data/status-history-display.util.ts:38-43`, `src/app/features/insiden/data/link-occurred-at.util.ts:62-78`
 
 **Problem.** The backend mixes two shapes: naive MYT wall-clock strings (occurredAt, created, incident datetimes) and aware instants (+00:00 history buckets, build timestamp). Each feature picked its own rule and justified it locally with an 'SSR vs browser' comment. The three UTC-based variants are the ones that are wrong for Malaysia (findings above), the local-getter variants are right only when host zone equals MYT, and only the Intl-with-timeZone variants are actually zone-proof. With nothing shared, the same bug reappeared in insiden, spotting, gallery and the footer.
@@ -400,6 +420,8 @@ core/util contains only deep-equal.util.ts and lines-label.util.ts. Day keys are
 #### F535 · Set a deliberate locale and one set of date formats; the app mixes five date styles and 12/24-hour clocks
 
 **low** · effort M · ux · gap-4 · partially confirmed
+
+**Status, time-zone pass 2026-10-24:** Partly fixed (`f21ff320`, `f3fdb0af`, `fdefb0f0`). The tracker's bare `toLocaleString()` is now `toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur' })`, the footer's build and commit times print in Kuala Lumpur time, and the report forms' date-time inputs say Malaysia time. **Left:** no named date formats were chosen, and the mix of 12- and 24-hour clocks remains.
 
 **Where:** `src/app/app.config.ts:161`, `src/index.html:2`, `src/app/features/home/data/feed-day-groups.util.ts:35`, `src/app/shell/app-footer/app-footer.component.ts:62`, `src/app/features/tracker/info-panel/tracker-info-panel.component.ts:550`, `src/app/features/insiden/data/incident-link-line.util.ts:62-76`, `src/app/features/spotting/vehicle-detail/spotting-history/spotting-history.component.ts:54`
 
@@ -426,6 +448,8 @@ Formats found: `"MMM d, y HH:mm"` (cards), `"MMM d HH:mm"`, `"MMMM d, y"`, `"EEE
 #### F538 · Parse the backend's naive Kuala Lumpur datetimes explicitly so labels do not depend on the browser time zone
 
 **low** · effort M · code-quality · home-data · partially confirmed · severity adjusted from medium
+
+**Status, time-zone pass 2026-10-24:** Fixed (`4bef7890`, `d7c0c2f1`, `53552f30`). The service-hour buckets, the current-hour index, the feed's day keys and the core helpers read the naive Kuala Lumpur strings explicitly, so the labels no longer depend on the browser zone.
 
 **Where:** `src/app/features/home/data/status-history-display.util.ts:38`, `src/app/features/home/data/status-history-display.util.ts:152`, `src/app/features/home/line-pulse/line-status-chart.component.ts:250`, `src/app/features/home/data/feed-day-groups.util.ts:22`, `src/app/features/home/data/feed-day-groups.util.ts:60`, `src/app/features/home/data/home.store.ts:812`
 
