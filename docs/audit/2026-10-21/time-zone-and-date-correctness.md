@@ -104,7 +104,7 @@ spottingDate: new Date().toISOString().slice(0, 10),
 
 **Note, quality pass 2026-10-22:** pinned by three `it.fails` cases in `src/app/features/spotting/data/humanize-since.util.spec.ts`; still open.
 
-**Status, time-zone pass 2026-10-24:** Fixed (`53552f30`, `7687b1bc`). `humanizeSince` reads the backend value with `klInstant`, so a naive value is Kuala Lumpur wall time and the elapsed time is the same in every zone, and a date-only value counts calendar days (Today, 1 Day ago). The three `it.fails` cases are now ordinary specs under `SPEC_ZONES`. The optional `<time datetime>` markup and tick from the recommendation were not part of this change.
+**Status, time-zone pass 2026-10-24:** Fixed (`53552f30`, `7687b1bc`). `humanizeSince` reads the backend value with `klInstant`, so a naive value is Kuala Lumpur wall time and the elapsed time is the same in every zone, and a date-only value counts calendar days (Today, 1 Day ago). The spec has no `it.fails` cases left and runs under `SPEC_ZONES`. The optional `<time datetime>` markup and tick from the recommendation were not part of this change.
 
 **Where:** `src/app/features/spotting/data/humanize-since.util.ts:10-16`, `src/app/features/insiden/link-card/link-card.component.ts:405`, `src/app/features/home/pro/pro-official-widget.ts:135`, `src/app/features/spotting/vehicle-detail/vehicle-status-board/vehicle-status-board.component.ts:27`
 
