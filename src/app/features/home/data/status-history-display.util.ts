@@ -1,3 +1,4 @@
+import { klInstant } from "../../../core/time/kl-date";
 import type { LineStatusHourBucket } from "./home-history.queries";
 import type { PassengerStatus } from "./home.queries";
 import { PASSENGER_LABEL, passengerBarClass } from "./passenger-status.util";
@@ -42,7 +43,8 @@ export const MIN_HISTORY_BAR_PERCENT = 6;
 /**
  * Bucket hours are Malaysia service hours, so they are formatted in MYT rather than the viewer's own
  * zone: a rider reading the grid from another timezone must still line the bars up with the labels
- * the backend printed.
+ * the backend printed. The API sends a bucket's hour as a naive Kuala Lumpur wall time, which only
+ * `klInstant` turns into the instant this formatter expects.
  */
 const HOUR_LABEL = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
@@ -52,7 +54,7 @@ const HOUR_LABEL = new Intl.DateTimeFormat("en-GB", {
 
 /** The hour an instant falls in, as the two digits a tick label uses ("03", "23", "00"). */
 export function serviceHourLabel(instant: string): string {
-  return HOUR_LABEL.format(new Date(instant));
+  return HOUR_LABEL.format(klInstant(instant));
 }
 
 /** An hour bucket as the inclusive-looking range a reader reads it as, "03:00–04:00". */
@@ -148,7 +150,9 @@ export function historyActiveHours(buckets: LineStatusHourBucket[]): number {
 
 /**
  * Index of the bucket whose half-open window `[hourStart, hourEnd)` contains `now`, or `-1` when no
- * bucket does — an empty series, another service day, or instants neither side can parse.
+ * bucket does — an empty series, another service day, or instants neither side can parse. `now` is a
+ * real instant; the bucket edges are the API's naive Kuala Lumpur wall times, read with `klInstant`
+ * so the answer is the same in a browser in any zone and on the UTC SSR server.
  *
  * 🔴 HALF-OPEN on purpose, not by accident. Adjacent buckets share an instant: hour 3's `hourEnd`
  * IS hour 4's `hourStart`, so a closed test would match the first bucket that ends exactly now and
@@ -162,8 +166,8 @@ export function historyActiveHours(buckets: LineStatusHourBucket[]): number {
 export function currentServiceBucketIndex(buckets: LineStatusHourBucket[], now: Date): number {
   const at = now.getTime();
   for (let index = 0; index < buckets.length; index++) {
-    const start = new Date(buckets[index].hourStart).getTime();
-    const end = new Date(buckets[index].hourEnd).getTime();
+    const start = klInstant(buckets[index].hourStart);
+    const end = klInstant(buckets[index].hourEnd);
     if (Number.isNaN(start) || Number.isNaN(end)) {
       continue;
     }

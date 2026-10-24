@@ -14,14 +14,8 @@ import {
   PASSENGER_LABEL,
   PASSENGER_NO_DATA_BAR_CLASS,
 } from "../data/passenger-status.util";
+import { serviceHourLabel } from "../data/status-history-display.util";
 import { PASSENGER_SCALE } from "../data/status-info.util";
-
-/** Bucket hours are Malaysia service hours — formatted in MYT so every viewer reads the same day. */
-const HOUR_LABEL = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  hourCycle: "h23",
-  timeZone: "Asia/Kuala_Lumpur",
-});
 
 /** The shortest visible stub for an hour that has reports, so a count of 1 is still a bar. */
 const MIN_BAR_PERCENT = 6;
@@ -244,8 +238,8 @@ export class LineStatusChartComponent {
 }
 
 function toBar(bucket: LineStatusHourBucket, max: number): ChartBar {
-  const hourLabel = HOUR_LABEL.format(new Date(bucket.hourStart));
-  const endLabel = HOUR_LABEL.format(new Date(bucket.hourEnd));
+  const hourLabel = serviceHourLabel(bucket.hourStart);
+  const endLabel = serviceHourLabel(bucket.hourEnd);
   const rangeLabel = `${hourLabel}:00–${endLabel}:00`;
   const reports = `${bucket.count} report${bucket.count === 1 ? "" : "s"}`;
   const barHeightPct =

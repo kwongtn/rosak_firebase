@@ -2,8 +2,9 @@ import { provideZonelessChangeDetection } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { LineStatusHourBucket } from "../data/home-history.queries";
 import {
@@ -11,7 +12,8 @@ import {
   LineStatusChartComponent,
 } from "./line-status-chart.component";
 
-/** 03:00–05:00 in Malaysia time — the service-day buckets the backend emits. */
+/** 03:00–05:00 in Malaysia time, written with an offset so each is one instant in every zone. The
+ * API sends naive wall times instead: the zone matrix at the end of this file covers that shape. */
 function makeBuckets(): LineStatusHourBucket[] {
   return [
     {
@@ -384,5 +386,67 @@ describe("LineStatusChartComponent", () => {
     fixture.detectChanges();
 
     expect(fixture.debugElement.query(By.directive(RetryBannerComponent))).not.toBeNull();
+  });
+
+  describe.each(SPEC_ZONES)("with the API's naive hour buckets in TZ=%s", (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** The API's wall time for a service-day hour, 3 to 26 (24 and up are the next morning). */
+    function naiveHour(hour: number): string {
+      const time = `${String(hour % 24).padStart(2, "0")}:00:00`;
+      return naiveMyt(hour < 24 ? "2026-09-22" : "2026-09-23", time);
+    }
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("labels each bar with the wall-clock hour the API wrote (F538)", async () => {
+      const fixture = render(true);
+      await flushBuckets(
+        fixture,
+        makeBuckets().map((bucket, index) => ({
+          ...bucket,
+          hourStart: naiveHour(3 + index),
+          hourEnd: naiveHour(4 + index),
+        })),
+      );
+
+      const bars = [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+          '[data-testid="line-status-bar"]',
+        ),
+      ];
+
+      expect(bars.map((bar) => bar.dataset["hour"])).toEqual(["03", "04", "05"]);
+      expect(bars[0]?.getAttribute("title")).toBe("03:00–04:00 · 4 reports · Busy 1, Crowded 3");
+      expect(bars[2]?.getAttribute("title")).toBe("05:00–06:00 · 2 reports · Delayed 2");
+    });
+
+    it("labels every tick of a naive service day, through Kuala Lumpur midnight (F538)", async () => {
+      const fixture = render(true);
+      await flushBuckets(
+        fixture,
+        makeServiceDayBuckets().map((bucket, index) => ({
+          ...bucket,
+          hourStart: naiveHour(3 + index),
+          hourEnd: naiveHour(4 + index),
+        })),
+      );
+
+      const ticks = [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+          '[data-testid="line-status-tick"]',
+        ),
+      ];
+
+      expect(ticks.map((tick) => (tick.textContent ?? "").trim())).toEqual(SERVICE_DAY_HOURS);
+    });
   });
 });

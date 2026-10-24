@@ -1,8 +1,11 @@
+import { afterEach, beforeEach, vi } from "vitest";
+
 import { METHODOLOGY_CONSTANTS } from "../../../core/methodology/methodology.constants";
 import {
   metricDoc,
   renderMethodologyCopy,
 } from "../../../core/methodology/methodology-render.util";
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import type { LineStatusHourBucket } from "./home-history.queries";
 import {
   HEAT_INTENSITY_CLASSES,
@@ -31,9 +34,9 @@ import {
 import { PASSENGER_SCALE } from "./status-info.util";
 
 /**
- * 03:00 MYT, the service day's first bucket. Written as UTC +8 rather than a local string so the
- * fixture is the same instant whatever timezone the suite runs in — the formatter under test pins
- * Asia/Kuala_Lumpur explicitly, and a local-time fixture would quietly test the wrong hour.
+ * 03:00 MYT, the service day's first bucket, written with its offset so the fixture is the same
+ * instant whatever timezone the suite runs in. The API itself sends no offset: its naive shape is
+ * covered by the zone matrix at the end of this file.
  */
 const HOUR_03 = "2026-09-21T19:00:00+00:00";
 const HOUR_04 = "2026-09-21T20:00:00+00:00";
@@ -360,3 +363,68 @@ describe("status-history-display.util: the published constants", () => {
     expect(rendered).toContain(`${HEAT_INTENSITY_STEPS} steps`);
   });
 });
+
+/** The service day's 24 buckets as the API writes them (03:00 to 02:00 next morning): naive wall
+ * times with no offset, which the `+00:00` fixtures above cannot tell from a real instant. */
+function naiveServiceDay(day: string, nextDay: string): LineStatusHourBucket[] {
+  const wall = (hour: number) => {
+    const time = `${String(hour % 24).padStart(2, "0")}:00:00`;
+    return naiveMyt(hour < 24 ? day : nextDay, time);
+  };
+  return Array.from({ length: HISTORY_BUCKETS_PER_DAY }, (_, index) => {
+    const hour = SERVICE_DAY_START_HOUR + index;
+    return bucket(index === 0 ? 4 : 0, { hourStart: wall(hour), hourEnd: wall(hour + 1) });
+  });
+}
+
+describe.each(SPEC_ZONES)(
+  "status-history-display.util: the API's naive hour buckets in TZ=%s",
+  (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const day = naiveServiceDay("2026-09-24", "2026-09-25");
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("labels an hour with the wall-clock hour the API wrote (F538)", () => {
+      expect(serviceHourLabel(naiveMyt("2026-09-24", "03:00:00"))).toBe("03");
+      expect(serviceHourLabel(naiveMyt("2026-09-24", "23:00:00", 500000))).toBe("23");
+      expect(serviceHourLabel(naiveMyt("2026-09-25", "00:00:00"))).toBe("00");
+    });
+
+    it("reads a bucket as the range the API wrote, across Kuala Lumpur midnight (F538)", () => {
+      expect(serviceHourRangeLabel(day[0].hourStart, day[0].hourEnd)).toBe("03:00–04:00");
+      expect(serviceHourRangeLabel(day[21].hourStart, day[21].hourEnd)).toBe("00:00–01:00");
+      expect(serviceHourRangeLabel(day[23].hourStart, day[23].hourEnd)).toBe("02:00–03:00");
+    });
+
+    it("titles a bucket and names the service day with the hours the API wrote (F538)", () => {
+      expect(historyBarTitle(day[0])).toBe("03:00–04:00 · 4 reports · Normal 4");
+
+      const summary = historySummaryLabel(day, "Network");
+      expect(summary).toContain("service day 03:00 to 02:00");
+      expect(summary).toContain("Busiest hour 03:00–04:00");
+    });
+
+    it("finds the current hour from the real instant, not a zone-shifted one (F538)", () => {
+      expect(currentServiceBucketIndex(day, mytInstant("2026-09-24", "03:00:00"))).toBe(0);
+      expect(currentServiceBucketIndex(day, mytInstant("2026-09-24", "11:30:00"))).toBe(8);
+      // The seam instant belongs to the later hour.
+      expect(currentServiceBucketIndex(day, mytInstant("2026-09-24", "04:00:00"))).toBe(1);
+      expect(currentServiceBucketIndex(day, mytInstant("2026-09-25", "02:59:59"))).toBe(23);
+    });
+
+    it("answers -1 outside the service day (F538)", () => {
+      expect(currentServiceBucketIndex(day, mytInstant("2026-09-24", "02:59:59"))).toBe(-1);
+      expect(currentServiceBucketIndex(day, mytInstant("2026-09-25", "03:00:00"))).toBe(-1);
+    });
+  },
+);
