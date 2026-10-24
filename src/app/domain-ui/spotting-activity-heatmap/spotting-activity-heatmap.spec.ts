@@ -6,6 +6,7 @@ import { mytInstant, SPEC_ZONES } from "../../../testing/naive-myt";
 import {
   dateKeyOf,
   SpottingActivityHeatmap,
+  type SpottingActivityPoint,
   spottingIntensityClass,
   toSpottingActivityPoints,
 } from "./spotting-activity-heatmap";
@@ -34,11 +35,7 @@ describe("SpottingActivityHeatmap smoke", () => {
   });
 });
 
-/**
- * The same inputs in the SSR server's zone (UTC) and a Malaysian browser's. A case that is wrong
- * today runs as `it.fails`, naming its open finding: fixing the finding makes it fail, so flip it to
- * `it` then.
- */
+/** The same inputs in the SSR server's zone (UTC) and a Malaysian browser's. */
 describe.each(SPEC_ZONES)("heatmap date helpers in TZ=%s", (zone) => {
   beforeAll(() => {
     vi.stubEnv("TZ", zone);
@@ -49,10 +46,6 @@ describe.each(SPEC_ZONES)("heatmap date helpers in TZ=%s", (zone) => {
   });
 
   describe("dateKeyOf", () => {
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
     it("keys a date-only value to its own day", () => {
       expect(dateKeyOf(new Date("2026-10-01"))).toBe("2026-10-01");
       expect(dateKeyOf(new Date("2024-02-29"))).toBe("2024-02-29");
@@ -62,24 +55,6 @@ describe.each(SPEC_ZONES)("heatmap date helpers in TZ=%s", (zone) => {
       expect(dateKeyOf(new Date(Date.UTC(2026, 9, 1)))).toBe("2026-10-01");
       // Day 0 of October is the last day of September.
       expect(dateKeyOf(new Date(Date.UTC(2026, 9, 0)))).toBe("2026-09-30");
-    });
-
-    it("gives the Kuala Lumpur day as today's key late in the evening", () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(mytInstant("2026-09-30", "23:59:59"));
-
-      expect(dateKeyOf(new Date())).toBe("2026-09-30");
-    });
-
-    // F436: the heatmap's and the grid's today key is a UTC day, a day behind until 08:00 MYT.
-    it.fails.each([
-      ["2026-10-01", "00:00:00"],
-      ["2026-10-01", "05:23:15.833490"],
-    ])("gives the Kuala Lumpur day as today's key at %s %s (F436)", (day, time) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(mytInstant(day, time));
-
-      expect(dateKeyOf(new Date())).toBe("2026-10-01");
     });
   });
 
@@ -108,6 +83,92 @@ describe.each(SPEC_ZONES)("heatmap date helpers in TZ=%s", (zone) => {
     it("returns no points for no spottings", () => {
       expect(toSpottingActivityPoints([])).toEqual([]);
     });
+  });
+});
+
+// The today ring and the preselected year are Kuala Lumpur's, the frame of the API's day keys, so
+// the server-rendered grid and the hydrated one agree in every zone.
+describe.each(SPEC_ZONES)("SpottingActivityHeatmap's today and year in TZ=%s", (zone) => {
+  let fixture: ComponentFixture<SpottingActivityHeatmap>;
+
+  beforeEach(async () => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubGlobal("requestAnimationFrame", (_cb: FrameRequestCallback) => 0);
+    await TestBed.configureTestingModule({
+      imports: [SpottingActivityHeatmap],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function render(data: SpottingActivityPoint[] = []): HTMLElement {
+    fixture = TestBed.createComponent(SpottingActivityHeatmap);
+    fixture.componentRef.setInput("data", data);
+    fixture.componentRef.setInput("totalAllTime", 0);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  /** The days wearing the today ring, found by hovering each ringed cell for its tooltip. */
+  function ringedDays(root: HTMLElement): string[] {
+    return Array.from(root.querySelectorAll("span.animate-pulse")).map((ring) => {
+      ring.parentElement?.dispatchEvent(new MouseEvent("mouseenter"));
+      fixture.detectChanges();
+      return (
+        root.querySelector("app-spotting-count-tooltip")?.textContent?.trim().split(" ")[0] ?? ""
+      );
+    });
+  }
+
+  function yearPills(root: HTMLElement): { years: string[]; selected: string[] } {
+    const pills = Array.from(root.querySelectorAll("button"));
+    return {
+      years: pills.map((pill) => pill.textContent?.trim() ?? ""),
+      selected: pills
+        .filter((pill) => pill.classList.contains("bg-primary"))
+        .map((pill) => pill.textContent?.trim() ?? ""),
+    };
+  }
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+  });
+
+  it("rings the Kuala Lumpur day at 02:30, when UTC is still the day before", () => {
+    vi.setSystemTime(mytInstant("2026-10-24", "02:30:00"));
+
+    expect(ringedDays(render())).toEqual(["2026-10-24"]);
+  });
+
+  it("moves the ring at 00:00 Kuala Lumpur, not at 08:00", () => {
+    vi.setSystemTime(mytInstant("2026-10-24", "23:59:59"));
+    expect(ringedDays(render())).toEqual(["2026-10-24"]);
+    fixture.destroy();
+
+    vi.setSystemTime(mytInstant("2026-10-25", "00:00:00"));
+    expect(ringedDays(render())).toEqual(["2026-10-25"]);
+  });
+
+  it("preselects the Kuala Lumpur year on New Year's morning and rings its first day", () => {
+    vi.setSystemTime(mytInstant("2027-01-01", "03:00:00"));
+    const root = render();
+
+    expect(yearPills(root)).toEqual({ years: ["2027"], selected: ["2027"] });
+    expect(ringedDays(root)).toEqual(["2027-01-01"]);
+  });
+
+  it("offers the Kuala Lumpur year beside the years that have data", () => {
+    vi.setSystemTime(mytInstant("2027-01-01", "03:00:00"));
+    const root = render([{ dateKey: "2025-06-01", count: 1, eventType: "DEPOT" }]);
+
+    expect(yearPills(root)).toEqual({ years: ["2027", "2025"], selected: ["2027"] });
   });
 });
 
