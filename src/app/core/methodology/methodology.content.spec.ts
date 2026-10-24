@@ -1,7 +1,9 @@
 import { UrlSegment, UrlSegmentGroup } from "@angular/router";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routes } from "../../app.routes";
+import { mytInstant, SPEC_ZONES } from "../../../testing/naive-myt";
+import { klDateKey } from "../time/kl-date";
 import { METHODOLOGY_SECTIONS, METRIC_DOCS } from "./methodology.content";
 import { renderMethodologyCopy } from "./methodology-render.util";
 
@@ -21,12 +23,10 @@ const DEPENDENCY_SPECS = new Set([
 
 const ALL_ENTRIES = [...METHODOLOGY_SECTIONS, ...METRIC_DOCS];
 
-/** ISO yyyy-mm-dd for the local day, so a date equal to today is not "in the future". */
-function todayIso(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
+/** A stamp after today's Kuala Lumpur date, the frame the registry is stamped in, so a date equal to
+ * today is not "in the future" in any runner's zone. */
+function isFutureDated(lastReviewed: string): boolean {
+  return lastReviewed > klDateKey();
 }
 
 function segmentsFor(ownerRoute: string): UrlSegment[] {
@@ -91,11 +91,12 @@ describe("methodology registry drift", () => {
   });
 
   it("has a parseable, non-future lastReviewed on every entry", () => {
-    const today = todayIso();
     for (const entry of ALL_ENTRIES) {
       expect(entry.lastReviewed, entry.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(Number.isNaN(new Date(entry.lastReviewed).getTime()), entry.id).toBe(false);
-      expect(entry.lastReviewed <= today, `${entry.id} lastReviewed is in the future`).toBe(true);
+      expect(isFutureDated(entry.lastReviewed), `${entry.id} lastReviewed is in the future`).toBe(
+        false,
+      );
     }
   });
 
@@ -162,3 +163,32 @@ describe("methodology registry drift", () => {
     expect(serialized).not.toMatch(/CC[- ]?BY|ODbL|OpenStreetMap|data\.gov\.my/i);
   });
 });
+
+describe.each(SPEC_ZONES)(
+  "methodology registry drift: a lastReviewed stamped with the Kuala Lumpur date, in TZ=%s",
+  (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // 00:30 MYT on 22 October, which is still the 21st (16:30) in UTC.
+      vi.setSystemTime(mytInstant("2026-10-22", "00:30:00"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("accepts the Kuala Lumpur date before 08:00 MYT and refuses the day after", () => {
+      expect(new Date().toISOString().slice(0, 10)).toBe("2026-10-21");
+
+      expect(isFutureDated("2026-10-22")).toBe(false);
+      expect(isFutureDated("2026-10-21")).toBe(false);
+      expect(isFutureDated("2026-10-23")).toBe(true);
+    });
+  },
+);
