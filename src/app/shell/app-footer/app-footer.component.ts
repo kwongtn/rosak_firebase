@@ -32,6 +32,11 @@ interface BackendVersion {
  * Words "Frontend"/"Backend" link to their respective GitHub repos. A subtle amber dot appears
  * to the right of the frontend line when NewVersionService detects a newer /version.json
  * deployment (backend in-progress dot is KIV).
+ *
+ * Both times are instants: the build's ISO `Z` stamp, and the backend's `git log --date=rfc` commit
+ * time, which carries its offset. The date pipe shows them in Kuala Lumpur time (`+0800`, fixed:
+ * Malaysia has no DST) whatever zone the server or the browser runs in, so the server-rendered
+ * text is the one hydration finds.
  */
 @Component({
   selector: "app-footer",
@@ -60,7 +65,7 @@ interface BackendVersion {
           } @else {
             <span class="font-mono">{{ buildInfo.hash }}</span>
           }
-          &#64; {{ buildInfo.timestamp | date: "medium" }}
+          &#64; {{ buildInfo.timestamp | date: "medium" : "+0800" }}
           @if (hasNewVersion()) {
             <span
               class="bg-amber-500 inline-block size-1.5 rounded-full animate-pulse motion-reduce:animate-none"
@@ -91,7 +96,7 @@ interface BackendVersion {
             } @else {
               <span class="font-mono">{{ backend.hash }}</span>
             }
-            &#64; {{ backend.datetime | date: "medium" }}
+            &#64; {{ backend.datetime | date: "medium" : "+0800" }}
           </span>
         }
       </p>
