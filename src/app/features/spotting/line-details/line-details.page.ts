@@ -12,6 +12,7 @@ import {
 
 import { Router, RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { klDateKey } from "../../../core/time/kl-date";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../core/routing/revalidate-on-return";
 import { isSpottingDetailsRoute } from "../data/spotting-route-patterns";
@@ -458,7 +459,8 @@ export class LineDetailsPage {
   protected readonly _scrolled = signal(false);
   private summaryObserver: IntersectionObserver | undefined;
 
-  private readonly _today = firstOfMonth(new Date());
+  // UTC midnight of the Kuala Lumpur day, which is what firstOfMonth's UTC getters read.
+  private readonly _today = firstOfMonth(new Date(klDateKey()));
   /** The most recent month in the visible window — the other WINDOW_SIZE-1 months are derived
    * from this one, so shifting the window is just moving this single value. Defaults to the
    * current month, giving a 3-month window ending "now" (the requested default) rather than

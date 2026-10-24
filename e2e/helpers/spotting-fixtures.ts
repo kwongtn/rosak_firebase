@@ -2,8 +2,9 @@
 
 export const LINE = { id: "1", code: "L1", displayName: "Line 1", status: "ACTIVE" };
 
-/** The grid's visible window is the current UTC month plus the two before it, so a day in the
- * current UTC month always lands inside it, whenever the suite runs. */
+/** The grid's visible window is the current Kuala Lumpur month plus the two before it. Kuala Lumpur
+ * is never behind UTC, so a day in the current UTC month always lands inside it, whenever the suite
+ * runs. */
 const NOW = new Date();
 const YEAR = NOW.getUTCFullYear();
 const MONTH = String(NOW.getUTCMonth() + 1).padStart(2, "0");

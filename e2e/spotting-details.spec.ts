@@ -17,8 +17,8 @@ import { dayKey, LINE, vehicleRange, vehicleType } from "./helpers/spotting-fixt
  *
  * Responses come from the local mock GraphQL server (e2e/mock-graphql.server.mjs) via
  * `routeGraphQLToMock`; `loginAs` (helpers/auth.ts) seeds a persisted Firebase session. The grid's
- * visible window is the current UTC month plus the two before it, so the stubbed spotting dates are
- * computed from `new Date()` to always land inside it.
+ * visible window is the current Kuala Lumpur month plus the two before it, and the stubbed spotting
+ * dates are computed from `new Date()` in the current UTC month, which is always inside it.
  */
 
 const STUBS: Record<string, unknown> = {

@@ -5,6 +5,7 @@ import { provideZonelessChangeDetection } from "@angular/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
+import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 
 const LINE = { id: "1", code: "L1", displayName: "Line 1", status: "ACTIVE" as const };
 const VEHICLE_TYPE = {
@@ -200,5 +201,54 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     expect(plain?.textContent).toContain("Spotting Activity");
     const backChevron = host.querySelector('[data-testid="details-back-chevron"]') as HTMLElement;
     expect(backChevron?.classList.contains("opacity-0")).toBe(true);
+  });
+
+  // The default window ends at the current month, which is a Kuala Lumpur month: the SSR server
+  // (UTC) and a Malaysian browser must open the same window.
+  describe.each(SPEC_ZONES)("the window's last month in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    function windowLabel(): string | undefined {
+      const nav = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="details-month-nav"]',
+      );
+      return nav?.querySelector("span")?.textContent?.trim();
+    }
+
+    it("ends in the Kuala Lumpur month at 03:00 on the 1st, when UTC is still the month before", async () => {
+      vi.setSystemTime(mytInstant("2026-11-01", "03:00:00"));
+      await render(false);
+
+      expect(windowLabel()).toBe("September – November 2026");
+    });
+
+    it("turns the month over at 00:00 Kuala Lumpur, not at 08:00", async () => {
+      vi.setSystemTime(mytInstant("2026-11-01", "00:00:00"));
+      await render(false);
+
+      expect(windowLabel()).toBe("September – November 2026");
+    });
+
+    it("keeps the month until its last second in Kuala Lumpur", async () => {
+      vi.setSystemTime(mytInstant("2026-10-31", "23:59:59"));
+      await render(false);
+
+      expect(windowLabel()).toBe("August – October 2026");
+    });
+
+    it("turns the year over with Kuala Lumpur", async () => {
+      vi.setSystemTime(mytInstant("2027-01-01", "03:00:00"));
+      await render(false);
+
+      expect(windowLabel()).toBe("November 2026 – January 2027");
+    });
   });
 });
