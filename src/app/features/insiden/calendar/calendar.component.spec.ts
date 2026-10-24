@@ -4,7 +4,9 @@ import { By } from "@angular/platform-browser";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { metricTooltip } from "../../../core/methodology/methodology-render.util";
+import { HlmCombobox } from "../../../ui/combobox/combobox";
 import type { CalendarIncident } from "../data/insiden.queries";
 import { IncidentCalendarComponent } from "./calendar.component";
 
@@ -220,6 +222,56 @@ describe("IncidentCalendarComponent", () => {
       expect(dots(fixture, 3)).toEqual([]);
       expect(dots(fixture, 1)).toEqual([]);
       expect(cell(fixture, 2).title).toBe("1 incident");
+    });
+  });
+
+  // The Year list runs from 2022 to next year or the furthest incident, and "this year" and an
+  // incident's year are Kuala Lumpur's: a UTC year or a naive start read in the browser's zone is
+  // off by the zone's distance from Kuala Lumpur around New Year.
+  describe.each(SPEC_ZONES)("year list in %s", (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** The years the Year field offers, newest first. */
+    function years(fixture: ComponentFixture<IncidentCalendarComponent>): number[] {
+      const [, year] = fixture.debugElement.queryAll(By.css("hlm-combobox"));
+      return (year.componentInstance as HlmCombobox<number>).items().map((item) => item.value);
+    }
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("reaches the year after Kuala Lumpur's as soon as it turns, not 8 h later", () => {
+      // 03:00 MYT on 1 January 2027 is 19:00 on 31 December 2026 in UTC.
+      const fixture = render(mytInstant("2027-01-01", "03:00:00").toISOString(), "2026-12-15");
+
+      expect(years(fixture)[0]).toBe(2028);
+    });
+
+    it("stops at next year before New Year in Kuala Lumpur", () => {
+      // 23:00 MYT on 31 December 2026 is 15:00 the same day in UTC.
+      const fixture = render(mytInstant("2026-12-31", "23:00:00").toISOString(), "2026-12-15");
+
+      expect(years(fixture)[0]).toBe(2027);
+    });
+
+    it("takes an incident's year from its naive Kuala Lumpur start", () => {
+      const fixture = render("2026-10-20T19:30:00Z", "2026-10-15");
+      // 03:00 on New Year's Day is still the old year in UTC and in the zones west of Kuala Lumpur.
+      const incidents = [
+        { id: "far", startDatetime: "2028-01-01T03:00:00", endDatetime: null, severity: "MAJOR" },
+      ] as CalendarIncident[];
+
+      fixture.componentRef.setInput("incidents", incidents);
+      fixture.detectChanges();
+
+      expect(years(fixture)[0]).toBe(2028);
     });
   });
 
