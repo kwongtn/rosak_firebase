@@ -201,6 +201,12 @@ other components still use raw palette utilities.
 - `core/util/dom-event.util.ts`: `eventValue(event)`, the typed `$event.target.value` for an `input`
   or `change` handler. A component exposes it as `protected readonly eventValue = eventValue` and the
   template calls `eventValue($event)`, so no template needs `$any`.
+- `core/util/concurrency.util.ts`: `runWithConcurrency(items, limit, worker)`, a sliding window of at
+  most `limit` workers: the next item starts the moment one finishes, and the call resolves once
+  every item has been tried. A worker that throws never stops the others and never rejects the
+  call; the errors come back in the order they happened. A `limit` that is not a whole number of 1
+  or more throws a `RangeError` instead of silently dropping the items. Its one caller is the photo
+  upload queue (`ImageUploadService`, bounded by `environment.upload.concurrency`).
 - `core/util/web-storage.util.ts`: `readStorageItem` / `writeStorageItem` / `removeStorageItem` over
   `"local" | "session"`, the try/catch wrappers `PreferencesService` keeps for itself (a failed read
   is `null`, a failed write or removal is dropped). Used by the outbox, the line alerts and the two
