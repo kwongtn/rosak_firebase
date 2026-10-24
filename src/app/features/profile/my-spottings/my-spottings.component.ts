@@ -16,6 +16,7 @@ import { downloadCsv, toCsv } from "../../../core/export/csv.util";
 import { downloadJson } from "../../../core/export/json.util";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { RecaptchaService } from "../../../core/recaptcha/recaptcha.service";
+import { klInstant } from "../../../core/time/kl-date";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmCardImports } from "../../../ui/card/card";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../../ui/sheet/sheet";
@@ -494,9 +495,7 @@ export class MySpottingsComponent {
 
   protected _canDelete(event: MyEvent): boolean {
     // Only the owner's own entries: a visitor's request would be refused by the server anyway.
-    return (
-      this.isOwnProfile() && Date.now() - new Date(event.created).getTime() <= DELETE_WINDOW_MS
-    );
+    return this.isOwnProfile() && Date.now() - klInstant(event.created) <= DELETE_WINDOW_MS;
   }
 
   protected onNotesClick(event: MyEvent): void {

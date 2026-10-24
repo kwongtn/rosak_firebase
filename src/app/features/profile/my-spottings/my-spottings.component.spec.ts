@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { RecaptchaService } from "../../../core/recaptcha/recaptcha.service";
+import { klDateTimeLocal } from "../../../core/time/kl-date";
+import { naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { DELETE_EVENT_MUTATION, type MyEvent, type PublicUserData } from "../data/profile.queries";
 import { MySpottingsComponent } from "./my-spottings.component";
@@ -43,6 +45,11 @@ function makeUser(spottings: MyEvent[] | null): PublicUserData {
     spottingDataPublic: spottings !== null,
     spottings,
   };
+}
+
+/** `created` for an instant as the API writes it: Kuala Lumpur wall time, no zone, microseconds. */
+function createdAt(instant: number): string {
+  return `${klDateTimeLocal(instant)}:00.123456`;
 }
 
 /** `count` distinct events with ids `from`, `from + 1`, ... (strings, as the API sends them). */
@@ -297,14 +304,15 @@ describe("MySpottingsComponent", () => {
     const HOUR_MS = 60 * MINUTE_MS;
     const NOW = new Date("2026-10-22T12:00:00Z");
 
-    /** An event of the owner's own, logged `ageMs` before the faked clock, with its own vehicle number. */
-    function eventAged(id: string, ageMs: number): MyEvent {
+    /** An event of the owner's own, created at `created`, with its own vehicle number. */
+    function eventCreated(id: string, created: string): MyEvent {
       const base = makeEvent(id);
-      return {
-        ...base,
-        created: new Date(NOW.getTime() - ageMs).toISOString(),
-        vehicle: { ...base.vehicle, identificationNo: `V${id}` },
-      };
+      return { ...base, created, vehicle: { ...base.vehicle, identificationNo: `V${id}` } };
+    }
+
+    /** An event of the owner's own, logged `ageMs` before the faked clock. */
+    function eventAged(id: string, ageMs: number): MyEvent {
+      return eventCreated(id, createdAt(NOW.getTime() - ageMs));
     }
 
     const deleteButtons = (): HTMLButtonElement[] => [
@@ -350,6 +358,52 @@ describe("MySpottingsComponent", () => {
       expect(
         rows.map((li) => li.querySelector('[data-testid="delete-spotting"]') !== null),
       ).toEqual([true, true, false]);
+    });
+
+    /**
+     * `created` is Kuala Lumpur wall time with no zone, and the server refuses a delete once 3 days
+     * have passed from that moment, so the window ends at the same instant for every browser. Read in
+     * the browser's own zone the same digits ended it hours late (8 in UTC) or early.
+     */
+    describe.each(SPEC_ZONES)("the 3-day window in TZ=%s", (zone) => {
+      beforeEach(() => {
+        vi.stubEnv("TZ", zone);
+      });
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      const deleteOffered = (): boolean[] =>
+        [...(fixture.nativeElement as HTMLElement).querySelectorAll("li")].map(
+          (li) => li.querySelector('[data-testid="delete-spotting"]') !== null,
+        );
+
+      it("runs in the zone it names", () => {
+        // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+        expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+      });
+
+      it("offers delete 71 hours after an entry and not 73 hours after it", async () => {
+        // Now is 20:00 MYT on 22 October, which is 12:00 UTC.
+        await renderOwner([
+          eventCreated("1", naiveMyt("2026-10-19", "21:00:00", 833490)),
+          eventCreated("2", naiveMyt("2026-10-19", "19:00:00")),
+        ]);
+
+        expect(deleteOffered()).toEqual([true, false]);
+      });
+
+      it("counts an entry made before 08:00 MYT from its own wall time", async () => {
+        // 03:00 MYT on the 22nd is still the 21st in UTC.
+        vi.setSystemTime(new Date("2026-10-21T19:00:00Z"));
+        await renderOwner([
+          eventCreated("1", naiveMyt("2026-10-19", "04:00:00", 5)),
+          eventCreated("2", naiveMyt("2026-10-19", "02:00:00")),
+        ]);
+
+        expect(deleteOffered()).toEqual([true, false]);
+      });
     });
 
     it("removes the row once the backend accepts the delete, and says so", async () => {
@@ -645,7 +699,7 @@ describe("MySpottingsComponent", () => {
     describe("beside a delete", () => {
       /** Events logged just now, which are inside the 3-day window so each has a delete button. */
       const recentEvents = (count: number): MyEvent[] =>
-        makeEvents(count).map((event) => ({ ...event, created: new Date().toISOString() }));
+        makeEvents(count).map((event) => ({ ...event, created: createdAt(Date.now()) }));
 
       const deleteButtons = (): HTMLButtonElement[] => [
         ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
