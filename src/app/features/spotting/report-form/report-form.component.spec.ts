@@ -2,8 +2,9 @@ import { WritableSignal, provideZonelessChangeDetection, signal } from "@angular
 import { HttpErrorResponse } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient, GraphQLRequestError } from "../../../core/graphql/graphql-client";
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
@@ -403,6 +404,60 @@ describe("ReportFormComponent", () => {
 
       expect(TestBed.inject(GraphQLClient).request).toHaveBeenCalledTimes(1);
       expect(savedDraft()).toBeNull();
+    });
+  });
+
+  // The sheet stays mounted between opens, so the date its last reset stamped is as old as that
+  // reset: a sheet closed before Kuala Lumpur midnight must open on the new day, in any zone.
+  describe.each(SPEC_ZONES)("the date across Kuala Lumpur midnight in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(mytInstant("2026-10-23", "23:55:00"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    /** Opens and closes the sheet at 23:55, then opens it again at 09:00 the next morning. */
+    async function reopenNextMorning(): Promise<void> {
+      sheet.open();
+      await settle();
+      sheet.setOpen(false);
+      await settle();
+      vi.setSystemTime(mytInstant("2026-10-24", "09:00:00"));
+      sheet.open();
+      await settle();
+    }
+
+    it("opens on the new day, not on the day its last reset stamped", async () => {
+      await reopenNextMorning();
+
+      expect(model().spottingDate).toBe("2026-10-24");
+    });
+
+    it("saves no draft for the refreshed date", async () => {
+      await reopenNextMorning();
+
+      expect(sessionStorage.getItem(REPORT_FORM_DRAFT_KEY)).toBeNull();
+    });
+
+    it("keeps the date a restored draft saved", async () => {
+      vi.setSystemTime(mytInstant("2026-10-24", "09:00:00"));
+      sessionStorage.setItem(
+        REPORT_FORM_DRAFT_KEY,
+        serializeReportFormDraft(
+          { ...emptyReportFormModel(), lineId: "4", spottingDate: "2026-10-20", notes: "Earlier" },
+          0,
+        ),
+      );
+
+      sheet.open();
+      await settle();
+
+      expect(model()).toMatchObject({ spottingDate: "2026-10-20", notes: "Earlier" });
     });
   });
 

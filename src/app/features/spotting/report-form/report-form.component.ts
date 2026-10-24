@@ -20,6 +20,7 @@ import { toastSubmitFailure } from "../../../core/graphql/submit-failure";
 import { SpottingType, WheelStatus } from "../../../core/graphql/types";
 import { AuthService } from "../../../core/auth/auth.service";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { klDateKey } from "../../../core/time/kl-date";
 import {
   readSessionDraft,
   removeStorageItem,
@@ -255,10 +256,15 @@ export class ReportFormComponent {
     // edge, BEFORE the seed: a closed sheet resets the form in memory but keeps the saved draft, so
     // an accidental close (backdrop, Escape, a swipe) loses nothing. Only Clear form, Discard and a
     // successful submit forget it (`clear()`).
+    //
+    // The date is stamped first, before the draft: the form stays mounted between opens, so the
+    // date its last reset stamped is stale once Kuala Lumpur midnight has passed, while a restored
+    // draft keeps its own saved date.
     effect(() => {
       const isSheetOpen = this.reportSheet.isOpen();
       if (isSheetOpen && !this._wasSheetOpen) {
         const seedLineId = this.reportSheet.lineId();
+        this.model.update((m) => ({ ...m, spottingDate: klDateKey() }));
         untracked(() => this.restoreDraft(seedLineId));
         if (seedLineId) {
           // Consumed here, never retained: a later seedless open() (the /spotting shell's own
