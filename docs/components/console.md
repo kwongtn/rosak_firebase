@@ -126,7 +126,7 @@
   | **Occurred between** (two `<input type="date">`, aria-labels "Occurred from date" / "Occurred to date") | **`occurredAfter` / `occurredBefore`: `DateTime`** |
   | (sorting, not a control)                                                                                | fixed `-occurredAt, -id`                           |
   - ⚠️ The date args were **renamed** from `createdAfter`/`createdBefore` with **no alias**: an alias would window one column while the rows are sorted by another. A stale `createdAfter` is a loud GraphQL "Unknown argument" — the intended failure. See `MISTAKES.md`.
-  - `date-range.util.ts` (`dateInputToIsoStart` / `dateInputToIsoEnd`) builds bounds from the browser's **local** day (`T00:00:00` / `T23:59:59.999`) then `.toISOString()` — correct **here** only, because the bound is an _aware_ instant; the naive wall-time `occurredAt` field is the opposite case (documented in both files).
+  - `date-range.util.ts` (`dateInputToIsoStart` / `dateInputToIsoEnd`) turns the picked day into a naive Kuala Lumpur bound (`T00:00:00` / `T23:59:59.999999`) with no `Date` and no offset, so an admin's window is the same Kuala Lumpur day in any browser zone. An impossible day (`2026-02-30`) returns `undefined`. The naive wall-time `occurredAt` column is bounded the same way (see `MISTAKES.md`, the 2026-09-30 link-occurred-at entry).
 
 - **Query:** `SOCIAL_MEDIA_LINKS_QUERY` (console-scoped `socialMediaLinks`), fetched imperatively; the auth interceptor adds `firebase-auth-key`.
   - Selects `occurredAt` and the four conversation scalars `parentId` / `isThreadRoot` / `sublinkCount` / `position`, all **required** on `SocialMediaLinkRow` (optional on the structural `LinkCardItem`), so document and row type can't drift.

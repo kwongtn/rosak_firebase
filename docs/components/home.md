@@ -563,7 +563,7 @@ ordering rule = one pure function + spec.
     `last-week-count` sits on the **tab label** (`Last Week (N)`): a count shown only after switching
     would be one tap too late to decide with.
   - The Last Week panel lists the same links over the last 7 calendar days, **today excluded** (newest
-    group is always "Yesterday"), bucketed by local calendar day (`last-week-day-group`, `h3` headings
+    group is always "Yesterday"), bucketed by Kuala Lumpur calendar day (`last-week-day-group`, `h3` headings
     Today / Yesterday / `EEE, d MMM`), with `last-week-skeleton`, `last-week-empty` ("No links in the
     last week.") and `last-week-load-more` (20-link day-aligned pages; may exceed 20 to finish a day).
     `canLoadMoreLastWeek` gates it on `lastWeekPageInfo().hasNextPage` while nothing is loading.
@@ -582,10 +582,7 @@ ordering rule = one pure function + spec.
   count here; the Pending pill follows approval `status === "PENDING_APPROVAL"` (never `completed`); the
   Official chip follows `isAutomated` (only `FEED_QUERY` selects it, so other hosts show no chip);
   nothing here knows `MAX_THREAD_DEPTH`.
-- **`feed-day-groups.util.ts`** (`groupFeedLinksByDay`): **local**-calendar buckets (the backend's naive
-  Asia/Kuala_Lumpur timestamps; unlike insiden's `link-day-group.util`, which buckets on the Kuala Lumpur
-  day via `klDateKey` and naive slicing), keyed on `occurredAt ?? created` so a day header never names
-  a different day than the card's timestamp; an unparsable date goes into a headerless `""` group.
+- **`feed-day-groups.util.ts`** (`groupFeedLinksByDay(links, todayKey = klDateKey())`): buckets on the Kuala Lumpur day, the same frame as insiden's `link-day-group.util` (`linkDateKey` of `linkDisplayInstant`, so `occurredAt ?? created`). A day header never names a different day than the card's timestamp. Labels are `Today` and `Yesterday` from `todayKey`, else `EEE, d MMM`. An unparsable date goes into a headerless `""` group. `todayKey` defaults to `klDateKey()`, so the grouping reads no `Date` of its own.
 
 ### Link submit box (`feed/link-submit-box.component.ts`)
 

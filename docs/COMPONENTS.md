@@ -120,7 +120,7 @@ other components still use raw palette utilities.
   flag is a parameter and the download is a no-op on the server. Consumers: home's Pro lines widget (CSV),
   profile's spotting history (CSV and JSON) and tracker's info panel (CSV).
 - `core/time/kl-date.ts`: `klDateKey(now?)`, the Asia/Kuala_Lumpur `YYYY-MM-DD` (fixed UTC+8, the
-  same in every zone), is the one "today" for `/insiden`, its calendar and the link list.
+  same in every zone), is the one "today" for `/insiden`, its calendar and the link list. `klInstant(value)` reads a backend datetime as a Kuala Lumpur instant: a naive `YYYY-MM-DDTHH:mm[:ss[.fraction]]` is Kuala Lumpur wall time, a date-only value is Kuala Lumpur midnight, a value with `Z` or an offset keeps it, and anything else is `NaN`. `klDateTimeLocal(now?)` prints the Kuala Lumpur wall clock as `YYYY-MM-DDTHH:mm`. Guard `Number.isNaN(klInstant(x))` before `klDateKey` or `klDateTimeLocal`, which throw a `RangeError` on `NaN`; never `new Date(naive)`, which reads the process zone.
 - `core/network/`: `OnlineService.isOnline` (root signal: `navigator.onLine` at startup, then the
   window's `online`/`offline` events; always `true` on the server). `false` is reliable, `true` only
   means a network exists. Read by `OfflineStripComponent` (`shell/offline-strip/`: a slim

@@ -62,7 +62,7 @@
     - Display: `formatPeriod`, `formatElapsed`, `formatPersonPeriod(person, now?)`,
       `formatProjectStart`. Labels are deterministic and locale-free ("MMM YYYY - MMM YYYY · N years
       M months"). `formatProjectStart` returns "Started MMM YYYY", or `""` for a `planned` project or
-      one with no parseable start. The `now` argument keeps tenure testable.
+      one with no parseable start. A `Present` end counts to the Kuala Lumpur month of `now`, and the `now` argument keeps tenure testable.
   - `src/app/ui/avatar/avatar.ts`: `AvatarComponent` (`app-avatar`; inputs `name`, `src`,
     `size` = 48) and pure `initialsOf(name)`. Team cards use it.
   - `src/app/ui/external-link-icon/external-link-icon.ts`: `ExternalLinkIconComponent`

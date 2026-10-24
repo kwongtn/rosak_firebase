@@ -232,7 +232,7 @@ Directory map:
     (titled "Wait for the export to finish") while `_exportRows` is set, and the export buttons are
     disabled while a delete is in flight. A delete from another tab cannot be seen from here and can still
     shift the pages: that limit is inherent to offset paging, and a stable cursor would need a backend filter.
-  - `_canDelete(event)` recomputes the 3-day window client-side (`Date.now() - created <= DELETE_WINDOW_MS`).
+  - `_canDelete(event)` recomputes the 3-day window client-side (`Date.now() - klInstant(created) <= DELETE_WINDOW_MS`). `created` is a naive Kuala Lumpur wall time, so it is read with `klInstant`, which gives the same answer in every zone (`2e98feed`).
     The window is 3 days (matching the server); never a 10-day constant. It also requires
     `isOwnProfile()`, so a visitor never sees a delete button on another user's entry.
   - `deleteEvent(id)` asks `confirm()` first (cancel does nothing). On `ok: true` it drops the row from
