@@ -4,6 +4,7 @@ import { Component, computed, signal, input } from "@angular/core";
 import { environment } from "../../../../../environments/environment";
 import { ANONYMOUS } from "../../../../core/http/auth.interceptor";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
+import { klDateKey } from "../../../../core/time/kl-date";
 import { deepEqual } from "../../../../core/util/deep-equal.util";
 import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
 import { HlmButton } from "../../../../ui/button/button";
@@ -285,9 +286,9 @@ export class VehicleStatusTrendComponent {
   protected readonly hoveredCol = signal<DayColumn | null>(null);
 
   private readonly _range = computed(() => {
-    const end = new Date();
-    const start = new Date(end.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
-    return { start: isoDate(start), end: isoDate(end) };
+    // Kuala Lumpur dates, the frame the backend dates its snapshots in; with no DST a day is 24 h.
+    const now = Date.now();
+    return { start: klDateKey(now - WINDOW_DAYS * 24 * 60 * 60 * 1000), end: klDateKey(now) };
   });
 
   /** `equal` keeps the previous rows when a revalidation returns the same history, so the strip
@@ -379,8 +380,4 @@ export class VehicleStatusTrendComponent {
   protected tooltipDateLabel(dateKey: string): string {
     return TOOLTIP_DATE_LABEL.format(new Date(`${dateKey}T00:00:00Z`));
   }
-}
-
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }
