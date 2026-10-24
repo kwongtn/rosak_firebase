@@ -224,6 +224,15 @@ jobs:
           check /about 200
           check /nope 404
 
+          # The server compresses text (F122): the page, and the main script it names. Read the
+          # headers of a GET, because the middleware never compresses a HEAD.
+          main=$(curl -sS http://localhost:4000/ | grep -o 'main-[A-Za-z0-9_-]*\.js' | head -1)
+          if [ -z "$main" ]; then echo "FAIL /: names no main script"; fail=1; fi
+          for path in / "/$main"; do
+            curl -sS -o /dev/null -D "$RUNNER_TEMP/headers.txt" -H 'Accept-Encoding: gzip' "http://localhost:4000$path"
+            if grep -qi '^content-encoding: gzip' "$RUNNER_TEMP/headers.txt"; then echo "$path -> gzip"; else echo "FAIL $path: not gzip-encoded"; fail=1; fi
+          done
+
           # Warning only: a malformed percent-encoding currently makes the SSR router throw and
           # answer 500 with the stack trace (F401). Make this a check once the server returns 400.
           code=$(curl -sS -o /dev/null -w '%{http_code}' --path-as-is 'http://localhost:4000/%E0%A4%A')

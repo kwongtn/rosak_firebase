@@ -5,6 +5,7 @@ import {
   isMainModule,
   writeResponseToNodeResponse,
 } from "@angular/ssr/node";
+import compression from "compression";
 import express from "express";
 import { join, relative } from "node:path";
 import { environment } from "./environments/environment";
@@ -28,6 +29,13 @@ const browserDistFolder = join(import.meta.dirname, "../browser");
 
 const app = express();
 const angularApp = new AngularNodeAppEngine();
+
+// Registered before the static files and the SSR handler, so it wraps both: App Hosting's front end
+// sends the HTML and JavaScript as stored. It picks brotli or gzip from the request's
+// Accept-Encoding, and its defaults are what we want: it leaves alone types that are already
+// compressed (images, fonts, zip), a response with `Cache-Control: no-transform` and a HEAD.
+// `server.ts` has no HTTP test; the `ssr-smoke` CI job checks the encoding on the built server.
+app.use(compression());
 
 app.get(
   "/api/gtfs-proxy",
