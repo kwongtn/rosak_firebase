@@ -156,13 +156,15 @@ describe("InsidenReferenceStore", () => {
 describe("InsidenReferenceStore across the forms", () => {
   /** The template-facing surface the two forms share; both keep it `protected`. */
   interface FormUnderTest {
-    referenceResource: { isLoading(): boolean };
+    referenceResource: { isLoading(): boolean; hasError(): boolean; reload(): boolean };
     lineOptions(): { id: string; label: string }[];
   }
   const surfaceOf = <T>(fixture: ComponentFixture<T>) =>
     fixture.componentInstance as unknown as FormUnderTest;
 
-  it("reads the reference data once for the incident form and the link form", async () => {
+  let httpMock: HttpTestingController;
+
+  beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [IncidentFormComponent, LinkFormComponent],
       providers: [
@@ -175,8 +177,37 @@ describe("InsidenReferenceStore across the forms", () => {
         { provide: IncidentAiService, useValue: {} },
       ],
     });
-    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
 
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it("shows one failed read in both forms, and one retry heals both", async () => {
+    const incident = TestBed.createComponent(IncidentFormComponent);
+    incident.detectChanges();
+    const link = TestBed.createComponent(LinkFormComponent);
+    link.detectChanges();
+
+    httpMock
+      .expectOne(isReferenceRequest)
+      .flush(null, { status: 500, statusText: "Internal Server Error" });
+    await vi.waitFor(() => expect(surfaceOf(incident).referenceResource.hasError()).toBe(true));
+    expect(surfaceOf(link).referenceResource.hasError()).toBe(true);
+
+    // The Retry button of either form calls `reload()` on the one shared read.
+    surfaceOf(link).referenceResource.reload();
+    TestBed.tick();
+    httpMock.expectOne(isReferenceRequest).flush({ data: ANSWER });
+    await vi.waitFor(() => expect(surfaceOf(incident).lineOptions()).toHaveLength(2));
+
+    expect(surfaceOf(incident).referenceResource.hasError()).toBe(false);
+    expect(surfaceOf(link).referenceResource.hasError()).toBe(false);
+    expect(surfaceOf(link).lineOptions()).toHaveLength(2);
+  });
+
+  it("reads the reference data once for the incident form and the link form", async () => {
     const incident = TestBed.createComponent(IncidentFormComponent);
     incident.detectChanges();
     const link = TestBed.createComponent(LinkFormComponent);
@@ -199,6 +230,5 @@ describe("InsidenReferenceStore across the forms", () => {
     late.detectChanges();
     expect(surfaceOf(late).referenceResource.isLoading()).toBe(false);
     expect(surfaceOf(late).lineOptions()).toHaveLength(2);
-    httpMock.verify();
   });
 });
