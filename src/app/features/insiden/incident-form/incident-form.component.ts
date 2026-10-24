@@ -73,6 +73,7 @@ import {
 import { incidentToForm } from "./incident-to-form.util";
 import { emptyIncidentFormModel, incidentFormSchema } from "./incident-form.schema";
 import { ExtractedIncidentData } from "../data/incident-ai.service";
+import { occurredAtInputToIso } from "../data/link-occurred-at.util";
 
 const SEVERITIES: CalendarIncidentSeverity[] = ["MAJOR", "MINOR", "OTHERS"];
 const INDICATORS: ChronologyIndicator[] = ["GREEN", "RED", "BLUE", "GRAY"];
@@ -694,6 +695,11 @@ export class IncidentFormComponent {
     try {
       const ok = await submit(this.incidentForm, async () => {
         const m = this.model();
+        // The fields hold Kuala Lumpur wall time, and the backend reads a naive string as that, so
+        // it goes as typed: `new Date(...).toISOString()` would read it in the rider's own zone.
+        // `?? m.startDatetime`: the schema requires Start, so null never happens; this types it.
+        const startDatetime = occurredAtInputToIso(m.startDatetime) ?? m.startDatetime;
+        const endDatetime = occurredAtInputToIso(m.endDatetime);
         if (target) {
           const updated = await this.graphql.request<
             UpdateCalendarIncidentData,
@@ -704,8 +710,8 @@ export class IncidentFormComponent {
               title: m.title,
               brief: m.brief,
               details: m.details || null,
-              startDatetime: new Date(m.startDatetime).toISOString(),
-              endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
+              startDatetime,
+              endDatetime,
               severity: m.severity as CalendarIncidentSeverity,
               longTerm: m.longTerm,
               inaccurate: m.inaccurate,
@@ -742,8 +748,8 @@ export class IncidentFormComponent {
             title: m.title,
             brief: m.brief,
             details: m.details || null,
-            startDatetime: new Date(m.startDatetime).toISOString(),
-            endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
+            startDatetime,
+            endDatetime,
             severity: m.severity as CalendarIncidentSeverity,
             longTerm: m.longTerm,
             inaccurate: m.inaccurate,

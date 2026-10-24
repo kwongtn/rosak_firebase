@@ -645,7 +645,7 @@ describe("PendingIncidentsComponent", () => {
         chronologies: [
           {
             indicator: "GREEN",
-            datetime: new Date("2026-08-01T09:00").toISOString(),
+            datetime: "2026-08-01T09:00:00",
             sourceUrl: "https://x.com/fix",
             content: "Fixed",
           },

@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import {
   canMoveDown,
   canMoveUp,
@@ -204,6 +206,44 @@ describe("chronologyInputs", () => {
     expect(chronologyInputs(list)).toEqual([
       { indicator: "GREEN", datetime: null, sourceUrl: null, content: "Trains held" },
     ]);
+  });
+});
+
+// A datetime-local control holds Kuala Lumpur wall time, and the backend reads a naive string as
+// that. `new Date(value).toISOString()` read it in the rider's own zone instead, so it moved the
+// stored time by that zone's distance from Kuala Lumpur (8 h for a rider on UTC).
+describe.each(SPEC_ZONES)("chronologyInputs datetimes in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+  });
+
+  it("sends the wall time as typed, with seconds, not as a UTC instant", () => {
+    const [row] = chronologyInputs([{ ...draft(1), datetime: "2026-08-01T08:00" }]);
+
+    expect(row.datetime).toBe(naiveMyt("2026-08-01", "08:00:00"));
+  });
+
+  it("sends the first and last minutes of a day on that same day", () => {
+    const rows = chronologyInputs([
+      { ...draft(1), datetime: "2026-08-01T00:00" },
+      { ...draft(2), datetime: "2026-08-01T23:59" },
+    ]);
+
+    expect(rows.map((row) => row.datetime)).toEqual(["2026-08-01T00:00:00", "2026-08-01T23:59:00"]);
+  });
+
+  it("keeps the seconds a value already has", () => {
+    const [row] = chronologyInputs([{ ...draft(1), datetime: "2026-08-01T08:00:30" }]);
+
+    expect(row.datetime).toBe("2026-08-01T08:00:30");
   });
 });
 

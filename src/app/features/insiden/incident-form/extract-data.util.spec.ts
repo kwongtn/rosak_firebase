@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { emptyChronology } from "./chronology-list.util";
 import {
   applyExtractionToChronology,
@@ -20,14 +21,37 @@ import {
   type ReferenceMatchOption,
 } from "./extract-data.util";
 
-describe("isoToDateTimeLocal", () => {
-  it("converts an ISO datetime to the datetime-local input format in local time", () => {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const local = new Date("2026-08-22T09:30:00Z");
-    const expected = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(
-      local.getDate(),
-    )}T${pad(local.getHours())}:${pad(local.getMinutes())}`;
-    expect(isoToDateTimeLocal("2026-08-22T09:30:00Z")).toBe(expected);
+// The form's datetime-local fields hold Kuala Lumpur wall time, and an extraction's time is an
+// instant (+08:00). UTC (the SSR server) and Kuala Lumpur (a Malaysian browser) read one string
+// differently when a time is parsed in the process zone, so each case runs in both.
+describe.each(SPEC_ZONES)("isoToDateTimeLocal in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+  });
+
+  it("shows an instant with an offset on the Kuala Lumpur wall clock", () => {
+    // 01:30 MYT on the 24th is 17:30 on the 23rd in UTC, so both the date and the hour move.
+    expect(isoToDateTimeLocal("2026-10-24T01:30:00+08:00")).toBe("2026-10-24T01:30");
+    expect(isoToDateTimeLocal("2026-10-23T17:30:00Z")).toBe("2026-10-24T01:30");
+    expect(isoToDateTimeLocal("2026-10-23T13:30:00-04:00")).toBe("2026-10-24T01:30");
+  });
+
+  it("keeps a naive time, the backend's own shape, as the wall time it is", () => {
+    expect(isoToDateTimeLocal(naiveMyt("2026-10-24", "01:30:00"))).toBe("2026-10-24T01:30");
+    expect(isoToDateTimeLocal(naiveMyt("2026-10-24", "01:30:59", 123456))).toBe("2026-10-24T01:30");
+    expect(isoToDateTimeLocal("2026-10-24T01:30")).toBe("2026-10-24T01:30");
+  });
+
+  it("reads a date with no time as that day's midnight", () => {
+    expect(isoToDateTimeLocal("2026-10-24")).toBe("2026-10-24T00:00");
   });
 
   it("returns empty string for null, empty, or invalid input", () => {
@@ -38,10 +62,33 @@ describe("isoToDateTimeLocal", () => {
   });
 });
 
-describe("applyExtractionToChronology", () => {
+describe("isoToDateTimeLocal for a rider in a DST zone", () => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", "America/New_York");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("does not move a naive time that the rider's own clock skips or repeats", () => {
+    // 02:30 on 8 March 2026 never happens in New York, and 01:30 on 1 November happens twice.
+    expect(isoToDateTimeLocal("2026-03-08T02:30:00")).toBe("2026-03-08T02:30");
+    expect(isoToDateTimeLocal("2026-11-01T01:30:00")).toBe("2026-11-01T01:30");
+  });
+});
+
+describe.each(SPEC_ZONES)("applyExtractionToChronology in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const data = {
     title: "LRT delay",
-    datetime: "2026-08-22T09:30:00Z",
+    // 01:30 MYT, which is still the previous evening in UTC.
+    datetime: "2026-08-22T01:30:00+08:00",
     content: "Signal failure at KL Sentral.",
     source_url: "https://example.com/post",
     indicator: "disruption" as const,
@@ -51,11 +98,6 @@ describe("applyExtractionToChronology", () => {
   };
 
   it("overwrites datetime and content but preserves the user's source URL and indicator", () => {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const local = new Date(data.datetime);
-    const expectedLocal = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(
-      local.getDate(),
-    )}T${pad(local.getHours())}:${pad(local.getMinutes())}`;
     const draft = {
       ...emptyChronology(0),
       sourceUrl: "https://user.example/1",
@@ -63,7 +105,7 @@ describe("applyExtractionToChronology", () => {
     };
     const result = applyExtractionToChronology(draft, data);
 
-    expect(result.datetime).toBe(expectedLocal);
+    expect(result.datetime).toBe("2026-08-22T01:30");
     expect(result.content).toBe("Signal failure at KL Sentral.");
     expect(result.sourceUrl).toBe("https://user.example/1");
     expect(result.indicator).toBe("RED");
@@ -163,7 +205,15 @@ describe("mapExtractedSeverity", () => {
   });
 });
 
-describe("plausibleDatetime", () => {
+describe.each(SPEC_ZONES)("plausibleDatetime in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // 14:30 MYT on the 22nd.
   const now = new Date("2026-10-22T06:30:00Z");
   const noFloor = { now, notBefore: null };
 
@@ -195,11 +245,30 @@ describe("plausibleDatetime", () => {
     expect(plausibleDatetime("", noFloor)).toBeNull();
     expect(plausibleDatetime("yesterday", noFloor)).toBeNull();
   });
+
+  it("reads a naive time as Kuala Lumpur time: a day after now is the same hour tomorrow", () => {
+    expect(plausibleDatetime("2026-10-23T14:30:00", noFloor)).toBe("2026-10-23T14:30:00");
+    expect(plausibleDatetime("2026-10-23T14:30:01", noFloor)).toBeNull();
+  });
+
+  it("reads a date with no time as that day's midnight in Kuala Lumpur", () => {
+    // 04:00 MYT: tomorrow's midnight is 20 h away, while a UTC midnight (08:00 MYT) is 28 h away.
+    const early = { now: mytInstant("2026-10-22", "04:00:00"), notBefore: null };
+    expect(plausibleDatetime("2026-10-23", early)).toBe("2026-10-23");
+    expect(plausibleDatetime("2026-10-24", early)).toBeNull();
+  });
 });
 
-describe("incidentDayStart", () => {
-  it("is local midnight of the date in a datetime-local value", () => {
-    expect(incidentDayStart("2026-08-01T08:00")).toEqual(new Date(2026, 7, 1, 0, 0));
+describe.each(SPEC_ZONES)("incidentDayStart in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is midnight in Kuala Lumpur of the date in a datetime-local value", () => {
+    expect(incidentDayStart("2026-08-01T08:00")).toEqual(mytInstant("2026-08-01"));
   });
 
   it("answers null for an empty or malformed value", () => {
@@ -209,15 +278,33 @@ describe("incidentDayStart", () => {
   });
 });
 
-describe("extractionWindow", () => {
+describe.each(SPEC_ZONES)("extractionWindow in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   const now = new Date("2026-10-22T06:30:00Z");
   const dayMs = 86_400_000;
 
-  it("starts at local midnight of the Start date when the rider has set one", () => {
+  it("starts at Kuala Lumpur midnight of the Start date when the rider has set one", () => {
     expect(extractionWindow(now, "2026-08-01T08:00")).toEqual({
       now,
-      notBefore: new Date(2026, 7, 1, 0, 0),
+      notBefore: mytInstant("2026-08-01"),
     });
+  });
+
+  it("takes a morning time on the Start day and refuses the night before", () => {
+    const window = extractionWindow(now, "2026-10-21T08:00");
+    // 06:30 MYT on the 21st is 22:30 UTC on the 20th: before a UTC midnight, yet on the Start day.
+    expect(plausibleDatetime("2026-10-21T06:30:00+08:00", window)).toBe(
+      "2026-10-21T06:30:00+08:00",
+    );
+    expect(plausibleDatetime("2026-10-20T23:30:00+08:00", window)).toBeNull();
+    expect(plausibleDatetime("2026-10-21T06:30:00", window)).toBe("2026-10-21T06:30:00");
+    expect(plausibleDatetime("2026-10-20T23:30:00", window)).toBeNull();
   });
 
   it("falls back to the last FALLBACK_LOOKBACK_DAYS days while Start is empty or malformed", () => {

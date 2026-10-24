@@ -1,3 +1,5 @@
+import { occurredAtInputToIso } from "../data/link-occurred-at.util";
+
 /**
  * Pure list operations behind the incident form's chronology editor: add, remove,
  * collapse/expand and MVP up/down reordering. Kept free of Angular so the reorder
@@ -87,7 +89,8 @@ export function chronologyInputs(list: readonly ChronologyDraft[]) {
     .filter((c) => !isBlankChronology(c))
     .map((c) => ({
       indicator: c.indicator,
-      datetime: c.datetime ? new Date(c.datetime).toISOString() : null,
+      // The field holds Kuala Lumpur wall time and the backend reads a naive string as that.
+      datetime: occurredAtInputToIso(c.datetime),
       // Trimmed with the same rule as the blank-row filter, so a whitespace-only URL is no URL.
       sourceUrl: c.sourceUrl.trim() || null,
       content: c.content.trim() || null,

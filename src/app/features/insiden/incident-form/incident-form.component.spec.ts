@@ -3,8 +3,9 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { HttpErrorResponse } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient, GraphQLRequestError } from "../../../core/graphql/graphql-client";
 import { ToastService } from "../../../ui/toast/toast.service";
@@ -75,8 +76,8 @@ function hoursAgoIso(hours: number): string {
 function incidentFixture(overrides: Partial<CalendarIncident> = {}): CalendarIncident {
   return {
     id: "7",
-    startDatetime: "2026-08-01T08:00:00Z",
-    endDatetime: "2026-08-01T10:00:00Z",
+    startDatetime: naiveMyt("2026-08-01", "08:00:00"),
+    endDatetime: naiveMyt("2026-08-01", "10:00:00"),
     severity: "MAJOR",
     title: "KL Sentral flood",
     brief: "Platform 3 underwater",
@@ -95,14 +96,14 @@ function incidentFixture(overrides: Partial<CalendarIncident> = {}): CalendarInc
       {
         order: 2,
         indicator: "RED",
-        datetime: "2026-08-01T09:30:00Z",
+        datetime: naiveMyt("2026-08-01", "09:30:00"),
         content: "Clearing",
         sourceUrl: null,
       },
       {
         order: 1,
         indicator: "GREEN",
-        datetime: "2026-08-01T08:00:00Z",
+        datetime: naiveMyt("2026-08-01", "08:00:00"),
         content: "Started",
         sourceUrl: "https://x.com/a/1",
       },
@@ -390,8 +391,8 @@ describe("IncidentFormComponent", () => {
       title: "KL Sentral flood",
       brief: "Platform 3 underwater",
       details: "Water over the platforms.",
-      startDatetime: isoToDateTimeLocal("2026-08-01T08:00:00Z"),
-      endDatetime: isoToDateTimeLocal("2026-08-01T10:00:00Z"),
+      startDatetime: "2026-08-01T08:00",
+      endDatetime: "2026-08-01T10:00",
       severity: "MAJOR",
       longTerm: false,
       inaccurate: false,
@@ -427,6 +428,8 @@ describe("IncidentFormComponent", () => {
     expect(mutation).toBe(UPDATE_CALENDAR_INCIDENT_MUTATION);
     expect(vars.calendarIncidentId).toBe("7");
     expect(vars.input.version).toBe(3);
+    expect(vars.input.startDatetime).toBe("2026-08-01T08:00:00");
+    expect(vars.input.endDatetime).toBe("2026-08-01T10:00:00");
     expect(vars.input.impactFactor).toBe(1);
     expect(vars.input.categoryIds).toEqual(["C1"]);
     expect(vars.input.lineIds).toEqual(["L1"]);
@@ -435,13 +438,13 @@ describe("IncidentFormComponent", () => {
     expect(vars.input.chronologies).toEqual([
       {
         indicator: "GREEN",
-        datetime: "2026-08-01T08:00:00.000Z",
+        datetime: "2026-08-01T08:00:00",
         sourceUrl: "https://x.com/a/1",
         content: "Started",
       },
       {
         indicator: "RED",
-        datetime: "2026-08-01T09:30:00.000Z",
+        datetime: "2026-08-01T09:30:00",
         sourceUrl: null,
         content: "Clearing",
       },
@@ -455,6 +458,66 @@ describe("IncidentFormComponent", () => {
     expect(sheet.isOpen()).toBe(false);
     expect(component.model()).toEqual(emptyIncidentFormModel());
     expect(component.isSubmitting()).toBe(false);
+  });
+
+  // The datetime-local fields hold Kuala Lumpur wall time, and the backend reads a naive string as
+  // that, so a save sends the digits as typed. Through `new Date(...).toISOString()` they moved by
+  // the rider's distance from Kuala Lumpur (8 h on UTC), and every save moved them again.
+  describe.each(SPEC_ZONES)("saving times in %s", (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("an edit sends back the times it loaded, start, end and timeline", async () => {
+      requestMock.mockResolvedValueOnce({ updateCalendarIncident: { ok: true, id: null } });
+      sheet.open(incidentFixture());
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      await asTestable(fixture).submit();
+
+      const [, vars] = requestMock.mock.calls[0];
+      expect(vars.input.startDatetime).toBe(naiveMyt("2026-08-01", "08:00:00"));
+      expect(vars.input.endDatetime).toBe(naiveMyt("2026-08-01", "10:00:00"));
+      expect(vars.input.chronologies.map((c: { datetime: string }) => c.datetime)).toEqual([
+        naiveMyt("2026-08-01", "08:00:00"),
+        naiveMyt("2026-08-01", "09:30:00"),
+      ]);
+    });
+
+    it("a new incident sends the times as typed, and no End as null", async () => {
+      sheet.open();
+      const component = asTestable(fixture);
+      component.model.set({ ...filledModel(), endDatetime: "2026-08-01T10:30" });
+      component.chronologies.set([
+        { ...emptyChronology(0), content: "Trains held", datetime: "2026-08-01T09:15" },
+      ]);
+
+      await component.submit();
+
+      const [, vars] = requestMock.mock.calls[0];
+      expect(vars.data.startDatetime).toBe(naiveMyt("2026-08-01", "08:00:00"));
+      expect(vars.data.endDatetime).toBe(naiveMyt("2026-08-01", "10:30:00"));
+      expect(vars.data.chronologies[0].datetime).toBe(naiveMyt("2026-08-01", "09:15:00"));
+    });
+
+    it("a new incident with no End sends null", async () => {
+      sheet.open();
+      const component = asTestable(fixture);
+      component.model.set(filledModel());
+
+      await component.submit();
+
+      expect(requestMock.mock.calls[0][1].data.endDatetime).toBeNull();
+    });
   });
 
   it("chains submitCalendarIncident when the edit returns a revision id", async () => {
@@ -1317,6 +1380,55 @@ describe("IncidentFormComponent", () => {
           "Fill from link",
           "The time it found looks out of range, so the row's time was left as it was.",
         );
+      });
+
+      // An extraction's time is an instant (+08:00); the row's field and the save both speak Kuala
+      // Lumpur wall time. They have to agree in every zone, or Fill from link stores another hour.
+      describe.each(SPEC_ZONES)("on the Kuala Lumpur clock in %s", (tz) => {
+        beforeEach(() => {
+          vi.stubEnv("TZ", tz);
+          vi.useFakeTimers({ toFake: ["Date"] });
+          // 09:00 MYT on the 24th, which is 01:00 UTC the same day.
+          vi.setSystemTime(mytInstant("2026-10-24", "09:00:00"));
+        });
+        afterEach(() => {
+          vi.useRealTimers();
+          vi.unstubAllEnvs();
+        });
+
+        it("fills the row with the Kuala Lumpur wall time of the extracted instant", async () => {
+          const component = await openWithRow();
+
+          // 01:30 MYT is 17:30 on the 23rd in UTC: the date and the hour both move.
+          await fillFromLink(component, { ...FILLED, datetime: "2026-10-24T01:30:00+08:00" });
+
+          expect(component.chronologies()[0].datetime).toBe("2026-10-24T01:30");
+        });
+
+        it("takes a morning time on the Start day", async () => {
+          const component = await openWithRow();
+          component.model.update((m) => ({ ...m, startDatetime: "2026-10-24T08:00" }));
+
+          // Before 08:00 MYT is before midnight UTC of the Start day, and still on the Start day.
+          await fillFromLink(component, { ...FILLED, datetime: "2026-10-24T06:30:00+08:00" });
+
+          expect(component.chronologies()[0].datetime).toBe("2026-10-24T06:30");
+        });
+
+        it("saves the filled time as the wall time the row shows", async () => {
+          const component = await openWithRow();
+          await fillFromLink(component, { ...FILLED, datetime: "2026-10-24T01:30:00+08:00" });
+          component.model.update((m) => ({
+            ...m,
+            brief: "Trains held",
+            startDatetime: "2026-10-24T01:00",
+          }));
+
+          await component.submit();
+
+          const [, vars] = requestMock.mock.calls[0];
+          expect(vars.data.chronologies[0].datetime).toBe(naiveMyt("2026-10-24", "01:30:00"));
+        });
       });
     });
 

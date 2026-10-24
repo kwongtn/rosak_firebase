@@ -183,7 +183,7 @@ describe("pending-incident.util", () => {
       {
         order: 0,
         indicator: "GREEN",
-        datetime: new Date("2026-08-01T09:00").toISOString(),
+        datetime: "2026-08-01T09:00:00",
         content: "Fixed",
         sourceUrl: "https://x.com/fix",
       },

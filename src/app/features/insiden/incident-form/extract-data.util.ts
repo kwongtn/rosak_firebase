@@ -1,3 +1,4 @@
+import { klDateTimeLocal, klInstant } from "../../../core/time/kl-date";
 import type { ExtractedIncidentData } from "../data/incident-ai.service";
 import {
   emptyChronology,
@@ -6,21 +7,17 @@ import {
 } from "./chronology-list.util";
 import { INCIDENT_TITLE_MAX_LENGTH } from "./incident-form.schema";
 
-/** Converts an ISO 8601 datetime to the `YYYY-MM-DDTHH:MM` value a
- * datetime-local input expects, in the user's local timezone. Empty string
- * for null/invalid input, so callers can keep their existing value. */
+/** Converts a datetime to the `YYYY-MM-DDTHH:MM` value a datetime-local input expects, on the
+ * Kuala Lumpur wall clock the form's fields hold. A naive value (the backend's) already is that
+ * wall time; one with `Z` or an offset (an extraction's `+08:00`) is shifted to it; a date with
+ * no time is that day's midnight (see `klInstant`). Empty string for null/invalid input, so
+ * callers can keep their existing value. */
 export function isoToDateTimeLocal(iso: string | null | undefined): string {
   if (!iso) {
     return "";
   }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
+  const at = klInstant(iso);
+  return Number.isNaN(at) ? "" : klDateTimeLocal(at);
 }
 
 /** Projects extracted incident data onto a chronology draft. Only the fields
@@ -135,7 +132,8 @@ const ONE_DAY_MS = 86_400_000;
 
 /** The extracted ISO datetime when it is plausible, else `null` (treated as absent). The model has
  * to guess a year or resolve "yesterday", so a time more than a day after `now` or before
- * `notBefore` is a wrong guess, not an observation. Bounds are inclusive. */
+ * `notBefore` is a wrong guess, not an observation. Bounds are inclusive. A reply with `Z` or an
+ * offset is the instant it names; a naive one is Kuala Lumpur time (see `klInstant`). */
 export function plausibleDatetime(
   iso: string | null | undefined,
   window: DatetimeWindow,
@@ -143,7 +141,7 @@ export function plausibleDatetime(
   if (!iso) {
     return null;
   }
-  const at = new Date(iso).getTime();
+  const at = klInstant(iso);
   if (Number.isNaN(at) || at > window.now.getTime() + ONE_DAY_MS) {
     return null;
   }
@@ -153,14 +151,14 @@ export function plausibleDatetime(
   return iso;
 }
 
-/** Local midnight at the start of the date in a `datetime-local` value (the form's Start field);
- * `null` for an empty or malformed value. */
+/** Midnight in Kuala Lumpur at the start of the date in a `datetime-local` value (the form's Start
+ * field, which holds Kuala Lumpur wall time); `null` for an empty or malformed value. */
 export function incidentDayStart(startDatetime: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}/.test(startDatetime)) {
     return null;
   }
-  const start = new Date(`${startDatetime.slice(0, 10)}T00:00`);
-  return Number.isNaN(start.getTime()) ? null : start;
+  const start = klInstant(startDatetime.slice(0, 10));
+  return Number.isNaN(start) ? null : new Date(start);
 }
 
 /** With no Start date to go by, a time older than this many days is treated as a wrong guess. */
