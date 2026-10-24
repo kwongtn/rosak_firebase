@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { SPEC_ZONES } from "../../../../../testing/naive-myt";
 import type { IncidentFormModel } from "../../../insiden/incident-form/incident-form.schema";
 import type { PendingIncident } from "../data/insiden-console.queries";
 import {
@@ -165,7 +166,7 @@ describe("pending-incident.util", () => {
     expect(updated.id).toBe("inc-1");
     expect(updated.title).toBe("Fixed title");
     expect(updated.hasDetails).toBe(true);
-    expect(updated.startDatetime).toBe(new Date("2026-08-01T08:30").toISOString());
+    expect(updated.startDatetime).toBe("2026-08-01T08:30:00");
     expect(updated.endDatetime).toBeNull();
     expect(updated.impactFactor).toBe(3);
     expect(updated.longTerm).toBe(true);
@@ -258,5 +259,66 @@ describe("pending-incident.util", () => {
       replaced: false,
     };
     expect(state.extracting).toBe(true);
+  });
+});
+
+/**
+ * The form holds Kuala Lumpur wall time and the backend reads a naive string as that, so the saved
+ * row holds the typed digits whatever zone the admin's browser is in. `new Date(...).toISOString()`
+ * moved them by the distance between that zone and UTC.
+ */
+describe.each(SPEC_ZONES)("buildUpdatedIncidentRow's times in TZ=%s", (zone) => {
+  beforeAll(() => {
+    vi.stubEnv("TZ", zone);
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function rowFor(model: IncidentFormModel): PendingIncident {
+    return buildUpdatedIncidentRow({
+      row: makeRow(),
+      model,
+      impactFactor: 0,
+      chronologies: [],
+      selectedLineIds: [],
+      selectedVehicleIds: [],
+      selectedStationIds: [],
+      selectedCategoryIds: [],
+      linesById: new Map(),
+      vehiclesById: new Map(),
+      stationsById: new Map(),
+      categoriesById: new Map(),
+    });
+  }
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+  });
+
+  it("holds the start and end as the naive wall time the save sends", () => {
+    const updated = rowFor(
+      makeModel({ startDatetime: "2026-10-24T09:00", endDatetime: "2026-10-24T17:30" }),
+    );
+
+    expect(updated.startDatetime).toBe("2026-10-24T09:00:00");
+    expect(updated.endDatetime).toBe("2026-10-24T17:30:00");
+  });
+
+  it("keeps the hours around Kuala Lumpur midnight on their own day", () => {
+    const updated = rowFor(
+      makeModel({ startDatetime: "2026-10-24T00:05", endDatetime: "2026-10-24T23:59" }),
+    );
+
+    expect(updated.startDatetime).toBe("2026-10-24T00:05:00");
+    expect(updated.endDatetime).toBe("2026-10-24T23:59:00");
+  });
+
+  it("leaves an unset end null", () => {
+    expect(
+      rowFor(makeModel({ startDatetime: "2026-10-24T09:00", endDatetime: "" })).endDatetime,
+    ).toBeNull();
   });
 });

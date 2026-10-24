@@ -7,6 +7,7 @@ import {
   chronologyInputs,
   type ChronologyDraft,
 } from "../../../insiden/incident-form/chronology-list.util";
+import { occurredAtInputToIso } from "../../../insiden/data/link-occurred-at.util";
 import type { IncidentFormModel } from "../../../insiden/incident-form/incident-form.schema";
 import type { ExtractedIncidentData } from "../../../insiden/data/incident-ai.service";
 import type { PendingIncident } from "../data/insiden-console.queries";
@@ -117,8 +118,9 @@ export function buildUpdatedIncidentRow(args: {
     brief: m.brief,
     details: m.details,
     hasDetails: m.details.trim().length > 0,
-    startDatetime: new Date(m.startDatetime).toISOString(),
-    endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
+    // The strings the save sent: Kuala Lumpur wall time with no zone, like every backend row.
+    startDatetime: occurredAtInputToIso(m.startDatetime) ?? m.startDatetime,
+    endDatetime: occurredAtInputToIso(m.endDatetime),
     severity: m.severity as CalendarIncidentSeverity,
     longTerm: m.longTerm,
     inaccurate: m.inaccurate,

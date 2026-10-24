@@ -5,6 +5,7 @@ import { provideRouter } from "@angular/router";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { naiveMyt, SPEC_ZONES } from "../../../../../testing/naive-myt";
 import { AuthService } from "../../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../../core/graphql/graphql-client";
 import { ToastService } from "../../../../ui/toast/toast.service";
@@ -632,7 +633,7 @@ describe("PendingIncidentsComponent", () => {
         title: "Fixed title",
         brief: "Fixed brief",
         details: "Fixed details",
-        startDatetime: new Date("2026-08-01T08:30").toISOString(),
+        startDatetime: "2026-08-01T08:30:00",
         endDatetime: null,
         severity: "MAJOR",
         longTerm: false,
@@ -657,6 +658,71 @@ describe("PendingIncidentsComponent", () => {
     expect(component.rows()[0].hasDetails).toBe(true);
     expect(component.rows()[0].chronologies).toHaveLength(1);
     expect(component.selectedRow()?.title).toBe("Fixed title");
+  });
+
+  /**
+   * The form holds Kuala Lumpur wall time and the backend reads a naive string as that, so a save
+   * sends the digits as typed whatever zone the admin's browser is in. `new Date(...).toISOString()`
+   * moved them by the distance between that zone and UTC, and the patched row held that shifted
+   * instant.
+   */
+  describe.each(SPEC_ZONES)("savePanelEdit's start and end in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** Opens `row`, applies `edit` to the form, saves, and returns the sent input and the page. */
+    async function saveEdited(row: PendingIncident, edit: Partial<IncidentFormModel>) {
+      const component = asTestable(fixture);
+      await initialLoadsSettled(component);
+      requestMock.mockClear();
+      requestMock.mockResolvedValue({ updateCalendarIncident: { ok: true } });
+      component.rows.set([row]);
+      component.openDetail(row);
+      component.model.update((m) => ({ ...m, ...edit }));
+      await component.savePanelEdit();
+
+      const [, vars] = callsFor("updateCalendarIncident")[0];
+      const input = vars["input"] as { startDatetime: string; endDatetime: string | null };
+      return { component, input };
+    }
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+    });
+
+    it("sends back the start and end the backend holds when only the title changes", async () => {
+      const { component, input } = await saveEdited(
+        makeRow({
+          startDatetime: naiveMyt("2026-10-24", "09:00:00"),
+          endDatetime: naiveMyt("2026-10-24", "17:30:00"),
+        }),
+        { title: "Renamed" },
+      );
+
+      expect(input.startDatetime).toBe("2026-10-24T09:00:00");
+      expect(input.endDatetime).toBe("2026-10-24T17:30:00");
+      // The patched row keeps the backend's own shape too.
+      expect(component.rows()[0].startDatetime).toBe("2026-10-24T09:00:00");
+      expect(component.rows()[0].endDatetime).toBe("2026-10-24T17:30:00");
+    });
+
+    it("sends the times the admin types as that wall time, also just after midnight", async () => {
+      const { component, input } = await saveEdited(makeRow(), {
+        startDatetime: "2026-10-24T00:30",
+        endDatetime: "2026-10-24T07:45",
+      });
+
+      expect(input.startDatetime).toBe("2026-10-24T00:30:00");
+      expect(input.endDatetime).toBe("2026-10-24T07:45:00");
+      expect(component.rows()[0].startDatetime).toBe("2026-10-24T00:30:00");
+      expect(component.rows()[0].endDatetime).toBe("2026-10-24T07:45:00");
+    });
   });
 
   it("savePanelEdit sends the chronology rows the public form would: blank ones dropped, text trimmed", async () => {

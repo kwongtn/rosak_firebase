@@ -45,6 +45,7 @@ import {
   type ChronologyDraft,
 } from "../../../insiden/incident-form/chronology-list.util";
 import { applyExtractionToChronology } from "../../../insiden/incident-form/extract-data.util";
+import { occurredAtInputToIso } from "../../../insiden/data/link-occurred-at.util";
 import { incidentToForm } from "../../../insiden/incident-form/incident-to-form.util";
 import {
   emptyIncidentFormModel,
@@ -703,9 +704,12 @@ export class PendingIncidentsComponent {
             input: {
               title: m.title,
               brief: m.brief,
-              startDatetime: new Date(m.startDatetime).toISOString(),
+              // The fields hold Kuala Lumpur wall time and the backend reads a naive string as that,
+              // so it goes as typed. `new Date(...).toISOString()` would re-read it in the admin's
+              // own zone. Start is required, so `?? m.startDatetime` never runs; it only types it.
+              startDatetime: occurredAtInputToIso(m.startDatetime) ?? m.startDatetime,
               severity: m.severity as CalendarIncidentSeverity,
-              endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
+              endDatetime: occurredAtInputToIso(m.endDatetime),
               longTerm: m.longTerm,
               inaccurate: m.inaccurate,
               impactFactor: this.editImpactFactor(),
