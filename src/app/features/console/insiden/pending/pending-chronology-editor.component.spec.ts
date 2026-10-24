@@ -57,6 +57,13 @@ describe("PendingChronologyEditorComponent", () => {
     ]);
   });
 
+  it("says under an entry's time that it is Malaysia time, as the public form does", () => {
+    const hint = root.querySelector('[data-testid="kl-time-hint"]');
+
+    expect(hint?.textContent?.trim()).toBe("Malaysia time (UTC+8)");
+    expect(hint?.previousElementSibling).toBe(root.querySelector("input[type='datetime-local']"));
+  });
+
   it("reports the textarea on every keystroke (input), not only when it loses focus (change)", () => {
     const textarea = root.querySelector("textarea");
     textarea?.dispatchEvent(new Event("change", { bubbles: true }));

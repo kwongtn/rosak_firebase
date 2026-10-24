@@ -438,6 +438,20 @@ describe("PendingIncidentsComponent", () => {
     expect(component.chronologies()[0].content).toBe("Start");
   });
 
+  it("says under Start and End that they are Malaysia time, as the public form does", () => {
+    const component = asTestable(fixture);
+    component.openDetail(makeRow());
+    fixture.detectChanges();
+
+    const hints = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '[data-testid="kl-time-hint"]',
+    );
+    // Start and End: the default row has no chronology entry.
+    expect(Array.from(hints, (hint) => hint.textContent?.trim())).toEqual(
+      Array(2).fill("Malaysia time (UTC+8)"),
+    );
+  });
+
   it("keeps a vehicle tagged without its line in the vehicle options (shared reference options)", async () => {
     const component = asTestable(fixture);
     component.referenceResource.reload();

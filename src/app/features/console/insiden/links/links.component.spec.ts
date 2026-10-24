@@ -3148,6 +3148,22 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.editOccurredAt()).toBe("2026-07-28T21:15");
   });
 
+  it("says under the event-time control that it is Malaysia time, as the public form does", async () => {
+    const component = asTestable(fixture);
+    component.openLinkDetail(makeLink());
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const hint = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="kl-time-hint"]',
+    );
+    expect(hint?.textContent?.trim()).toBe("Malaysia time (UTC+8)");
+    expect(hint?.previousElementSibling).toBe(
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="edit-occurred-at"]'),
+    );
+  });
+
   it("saveLinkEdit sends the control's value as occurredAt", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();

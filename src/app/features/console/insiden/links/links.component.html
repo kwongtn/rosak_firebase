@@ -318,6 +318,9 @@
                   [value]="editOccurredAt()"
                   (input)="onEditOccurredAtInput(eventValue($event))"
                 />
+                <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+                  Malaysia time (UTC+8)
+                </p>
                 <p class="text-muted-foreground text-xs">
                   Clear it to fall back to the report time. This is the column the public feed sorts
                   on.
