@@ -294,7 +294,11 @@ export class ConsolePage {
       filters.type = { inList: f.spottingType };
     }
     if (f.createdFrom && f.createdTo) {
-      filters.created = { range: { start: f.createdFrom, end: f.createdTo } };
+      // Naive Kuala Lumpur bounds, which the backend reads as such. A bare date is 00:00 at the
+      // start of its day, so a bare `to` would leave that whole day out.
+      filters.created = {
+        range: { start: `${f.createdFrom}T00:00:00`, end: `${f.createdTo}T23:59:59.999999` },
+      };
     }
     if (f.spottedFrom && f.spottedTo) {
       filters.spotted = { range: { start: f.spottedFrom, end: f.spottedTo } };

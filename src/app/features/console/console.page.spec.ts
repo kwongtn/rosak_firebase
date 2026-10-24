@@ -10,6 +10,7 @@ import { ReCaptchaV3Service } from "ng-recaptcha-2";
 import { of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SPEC_ZONES } from "../../../testing/naive-myt";
 import { GraphQLClient } from "../../core/graphql/graphql-client";
 import { ToastService } from "../../ui/toast/toast.service";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
@@ -58,6 +59,7 @@ interface ConsolePageUnderTest {
   checkedIds: WritableSignal<Set<string>>;
   checkedCount: Signal<number>;
   isLoading: WritableSignal<boolean>;
+  filterForm: WritableSignal<{ createdFrom: string; createdTo: string }>;
   search(): void;
   loadMore(): void;
   markAsRead(): Promise<void>;
@@ -401,5 +403,57 @@ describe("ConsolePage selection UX", () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(1));
     expect(component.checkedIds()).toEqual(new Set());
     expect(toastMocks.success).toHaveBeenCalled();
+  });
+
+  /**
+   * The inputs hold Kuala Lumpur calendar days and the backend reads a naive string as Kuala
+   * Lumpur time. A bare date is 00:00 at the start of its day, so a bare `to` dropped the whole
+   * end day and "Created between 24 and 24" listed nothing.
+   */
+  describe.each(SPEC_ZONES)("Created between in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    async function searchCreated(from: string, to: string): Promise<Record<string, unknown>> {
+      const page = asTestable(fixture);
+      page.filterForm.update((f) => ({ ...f, createdFrom: from, createdTo: to }));
+      requestMock.mockClear();
+      page.search();
+      await settled();
+
+      const [, vars] = requestMock.mock.calls.at(-1) as [string, Record<string, unknown>];
+      return vars["eventFilters"] as Record<string, unknown>;
+    }
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+    });
+
+    it("includes the whole end day, so the same day on both ends lists that day", async () => {
+      const filters = await searchCreated("2026-10-24", "2026-10-24");
+
+      expect(filters["created"]).toEqual({
+        range: { start: "2026-10-24T00:00:00", end: "2026-10-24T23:59:59.999999" },
+      });
+    });
+
+    it("spans a range from the first moment of the start day to the last of the end day", async () => {
+      const filters = await searchCreated("2026-09-30", "2026-10-02");
+
+      expect(filters["created"]).toEqual({
+        range: { start: "2026-09-30T00:00:00", end: "2026-10-02T23:59:59.999999" },
+      });
+    });
+
+    it("sends no created range until both days are picked", async () => {
+      expect(await searchCreated("2026-10-24", "")).not.toHaveProperty("created");
+      expect(await searchCreated("", "2026-10-24")).not.toHaveProperty("created");
+    });
   });
 });
