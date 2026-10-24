@@ -12,7 +12,8 @@
 - **Audit fix pass** (Oct 21): the 24 Fix-first and Quick-win findings of the [2026-10-21 audit](../../../audit/2026-10-21.md) are fixed (F044 partly). Changes: focus rings, lazy Sentry Replay and feedback chunks, total `graphqlResource` `data()`/`errors()`, Kuala Lumpur day keys via `klDateKey()`, client Exif GPS strip, sheet forms created on open, a parallel vehicle page, a CSS-only gallery grid, `/gallery/:id` via `media(id)`, share tags and Angular 22.2.3. Anonymous spottings now hide their location, profile rows, counts and photo uploader from everyone but the owner and admins. A same-day follow-up accepts every image: HEIC, WebP and other formats the GPS strip cannot clean upload as they are, by the owner's choice (`c955733`). Initial bundle: 984.97 kB against the 1 MB budget. The backend counterparts are logged in `rosak_backend`'s progress.
 - **Audit feature pass** (Oct 22): sixteen findings of the [2026-10-21 audit](../../../audit/2026-10-21.md) implemented in three waves of isolated worktrees, each package reviewed before merge. Riders get Notice and Planned works chips on the board (F077), a server-rendered `/station/:id` page linked from incident cards, the report station strip, spotting history and the line assets tab (F293), line alerts by web push with a bell on pinned rows (F294, frontend complete, VAPID key pending), an offline strip with paused polling and a report outbox plus restored drafts (F295, F211), an installable app with a service worker (F210), calendar filters, `.ics`/`.csv` export and a 12-month chart on `/insiden` (F078, F213), a typical-week heat strip per line (F213), fleet progress, vehicle links, copy link and history export on the profile (F209, F563, F327), photo-viewer stepping and share (F575), a copyable Telegram code (F348), Fill from link mapping (F549), history details and asset status on spotting (F292, F597). Side work: the front page moved into its lazy route (initial bundle 997.74 → 841.90 kB, F120 partly), spec-file isolation fixed a Blob realm flake, and the chart switched to the fixed backend aggregate (F532 partly). Backend counterparts (filters, `Asset.status`, `daysAgo`, `lineStatusWeekProfile`, push, aggregate and paging fixes) are logged in `rosak_backend`.
 - **Audit quality pass** (Oct 22–23): the testing, tooling and code-quality findings of the [2026-10-21 audit](../../../audit/2026-10-21.md), worked in isolated worktrees, each package reviewed before merge. Wave 1 marks 41 of its 52 listed findings fixed and 11 partly fixed, plus F080 and F106 fixed and F196 partly fixed as side effects. Tooling: `strict` and `strictTemplates` on, the L7 packages and `@types/geojson` declared, `@types/node` 24 with a server tsconfig (F324 partly), Tailwind scanning limited to `src/` (global CSS 101.54 → 96.26 kB), `npm run test:coverage` (Statements 74.5%, report-only), ESLint with template a11y rules (81 warnings, 0 errors), a committed schema snapshot that validates all 74 GraphQL documents, and an axe helper. CI: a functions job, least-privilege permissions, timeouts and concurrency, Dependabot, a coverage artifact, an SSR smoke job and `node:test` tests for the build scripts. Code: one `page_view` per route with the route pattern, hardened image compression, the line page's sort and filter derived from the URL and `linkedSignal`, a derived vehicle status in the report form, shared form options and immutable chronology edits in insiden, one `PagedFeed` and one card and row view in the home store, one nav list, a ref-counted sheet scroll lock with the scrim above the nav, `HlmButton` defaulting to `type="button"`, status colour tokens, one `escapeHtml`, a GTFS proxy with a 15 s timeout, and e2e with an unstubbed-operation guard, a real Firebase sign-in, five new journeys, a mobile project and axe scans. The new specs found real defects: `validateTree` errors with a `field:` key landed on the form root, a null refresh interval became 30 s and then `Infinity`/`NaN` in the countdown, the first `graphqlResource` retry waited 10 s, Delete removed no row and showed to visitors, compression hung on a truncated JPEG, three buttons double-fired their form's submit handler, and the CI smoke server could file events in production Sentry. Pinned as `it.fails` and still open: F090, F436, F438 and F148; F401 is a CI warning. Wave 2 adds an `hlmIconBtn` directive (F581 partly), the pending editor on the public form's shared helpers, the pending queue as a `resource()` (F061 fixed as a side effect) and the 1,726-line links component split into four composables (F513, F596 partly), plus six wave-1 leftovers. Wave 3 adds one auth interceptor for every backend request with an `ANONYMOUS` opt-out and `graphqlResource({ authenticated: true })`, removing all 43 hand-attached headers (F191). Wave 4 aligns the Angular ranges and bumps Spartan, Sentry CLI, firebase and Playwright; Sentry 11 waits on a `dataCollection` privacy baseline (F520 partly). In all: 42 of the 56 requested findings fixed and 14 partly fixed, with F061, F080, F106 fixed and F196 partly fixed as side effects. 211 commits to `30201a2d`.
-- Suite at **265 files / 4035 tests** (Oct 23, final gate after the F520 bumps; 9 pinned `it.fails` cases; `ng build` initial total 842.69 kB). The Oct 19 homepage UX and performance pass is uncommitted in its log.
+- **Kuala Lumpur time** (Oct 24): backend datetimes read as Kuala Lumpur wall time across spotting, insiden, home, console, profile, about, tracker and the footer. F090, F107, F357, F377, F436, F438 and F538 fixed; F081, F133, F358, F534 and F535 partly fixed. The UTC default dates from the rewrite checkpoint (`16895291`).
+- Suite at **268 files / 4368 tests** (Oct 24, time-zone pass; 1 expected fail, F148 in another package; `ng build` 842.69 kB initial). The Oct 19 homepage UX and performance pass is uncommitted in its log.
 
 ---
 
@@ -84,6 +85,7 @@
 | [Oct 22](./22.md) | **console**: pending editor uses the public form's shared options, prefill, chronology edits and payload rows, refuses an undescribed chronology row and clears its extract caps (`d533324`..`e6424be`, F513 partly); pending queue is a `resource()` that no longer drops a search typed during a read (`bbad748`, F596 partly, F061 fixed); 1,726-line links component split into queue, tree, actions and edit-panel composables (`9b9da54`..`d3d9ddf`)             |
 | [Oct 22](./22.md) | **core, auth header**: one `authInterceptor` in `core/http` signs every backend request for a signed-in viewer and sets `transferCache: false`; `ANONYMOUS` context token and `GraphQLRequestOptions.anonymous` opt out; `graphqlResource(fn, { authenticated: true })` waits once for `auth.whenReady`; all 43 hand-attached `firebase-auth-key` sites removed (`79a5195`..`a113496`, F191)                                                                           |
 | [Oct 23](./22.md) | **deps**: every `@angular/*` range `^22.2.3`; Spartan brain 1.8.1, Sentry CLI 3.8.2, firebase 13.1.0, Playwright 1.64.1 (`74841d3`..`37ac097`, F520 partly); Sentry 11 reverted until a `dataCollection` baseline is decided                                                                                                                                                                                                                                           |
+| [Oct 24](./24.md) | **core/time, spotting, insiden, home, console**: `klInstant` and `klDateTimeLocal` read and print backend times on the Kuala Lumpur clock (`53552f30`); the report form, line grid, heatmap and fleet trend count Kuala Lumpur days (`b2ff1e10`, `603745c7`, `c4f3d169`); incident times go out as naive wall time (`f853bb67`); feed labels and the review flag follow the Kuala Lumpur day (`d7c0c2f1`, `4004e7b5`)                                                  |
 
 ---
 
@@ -91,21 +93,22 @@
 
 Last suite result on each logged close-out day:
 
-| Day                      | Suite (files / tests)                     |
-| ------------------------ | ----------------------------------------- |
-| Oct 1                    | 105 / 1229                                |
-| Oct 2                    | 108 / 1280                                |
-| Oct 3                    | 131 / 1766                                |
-| Oct 5                    | 131 / 1792                                |
-| Oct 6                    | 132 / 1823                                |
-| Oct 7                    | 145 / 1983 (`npm run verify`)             |
-| Oct 8                    | 146 / 2000                                |
-| Oct 20                   | 155 / 2148 (`ng build` exit 0)            |
-| Oct 21                   | 158 / 2169 (`ng build` clean)             |
-| Oct 21 (audit pass)      | 178 / 2428 (e2e 17/17)                    |
-| Oct 21 (all images)      | 178 / 2432                                |
-| Oct 22 (feature pass)    | 222 / 3481 (`ng build` 843.67 kB initial) |
-| Oct 22–23 (quality pass) | 265 / 4035 (`ng build` 842.69 kB initial) |
+| Day                      | Suite (files / tests)                                      |
+| ------------------------ | ---------------------------------------------------------- |
+| Oct 1                    | 105 / 1229                                                 |
+| Oct 2                    | 108 / 1280                                                 |
+| Oct 3                    | 131 / 1766                                                 |
+| Oct 5                    | 131 / 1792                                                 |
+| Oct 6                    | 132 / 1823                                                 |
+| Oct 7                    | 145 / 1983 (`npm run verify`)                              |
+| Oct 8                    | 146 / 2000                                                 |
+| Oct 20                   | 155 / 2148 (`ng build` exit 0)                             |
+| Oct 21                   | 158 / 2169 (`ng build` clean)                              |
+| Oct 21 (audit pass)      | 178 / 2428 (e2e 17/17)                                     |
+| Oct 21 (all images)      | 178 / 2432                                                 |
+| Oct 22 (feature pass)    | 222 / 3481 (`ng build` 843.67 kB initial)                  |
+| Oct 22–23 (quality pass) | 265 / 4035 (`ng build` 842.69 kB initial)                  |
+| Oct 24 (time-zone pass)  | 268 / 4368 (1 expected fail; `ng build` 842.69 kB initial) |
 
 Oct 4 ran on the pre-Oct 3 base (108 / 1283). Oct 19 logs no test count.
 
@@ -115,6 +118,7 @@ Oct 4 ran on the pre-Oct 3 base (108 / 1283). Oct 19 logs no test count.
 
 - **152 non-merge commits** Oct 1–20 (154 including 2 merges), `git log --no-merges`. No commits Oct 9–18. Oct 21 is logged in [21.md](./21.md); its audit fix pass adds 73 commits (`365fa34`..`eb4895d`). The Oct 22 feature pass adds 189 commits (`abd3807`..`28bc9b2`: 67 fix, 56 feat, 52 docs, 10 test, 2 refactor, 1 perf, 1 chore), logged in [22.md](./22.md).
 - Busiest logged days: Oct 7 (50), Oct 6 (21), Oct 1 (17), Oct 2 (16), Oct 20 (16), Oct 5 (14).
+- Oct 24 (time-zone pass): 37 commits (`53552f30`..`6655751a`: 22 fix, 8 docs, 3 feat, 3 test, 1 chore), logged in [24.md](./24.md).
 
 ---
 
@@ -132,3 +136,4 @@ Oct 4 ran on the pre-Oct 3 base (108 / 1283). Oct 19 logs no test count.
 - [20.md](./20.md)
 - [21.md](./21.md)
 - [22.md](./22.md)
+- [24.md](./24.md)
