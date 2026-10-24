@@ -14,18 +14,22 @@ import {
 } from "../data/search-debounce.util";
 import {
   appliedFiltersAreUnfiltered,
+  linkIsInView,
   queueQueryVars,
   type AppliedQueueFilters,
   type CompletedFilter,
   type VisibilityFilter,
 } from "./link-queue-filter.util";
+import { withAncestorCountsAdjusted } from "./link-tree.util";
 
 /**
  * The /console/links queue's data layer: the loaded rows, the filter controls and the snapshot
- * they apply, and the loading flag every verb shares, with `load()`'s park-and-replay and the one
- * place the flag drops (`finishLoading`). Every write verb holds the flag through `isLoading`,
- * refetches through `fetchLinks` and releases it through `finishLoading`. Call in an injection
- * context.
+ * they apply, and the two ways a write occupies the queue. A structural write (group, nest,
+ * ungroup, reorder) and a read hold the whole queue through `isLoading`, with `load()`'s
+ * park-and-replay and the one place the flag drops (`finishLoading`); they refetch through
+ * `fetchLinks`. A single-row write (approve, hide, unhide, mark completed) holds only its own row
+ * (`holdRow` / `releaseRow`) and patches the loaded row from its result (`patchLink`), so the
+ * other rows stay usable and nothing is refetched. Call in an injection context.
  */
 export function injectLinksQueue() {
   const graphql = inject(GraphQLClient);
@@ -34,7 +38,10 @@ export function injectLinksQueue() {
   const queueDebouncer = createTrailingDebounce(SEARCH_DEBOUNCE_MS);
 
   const links = signal<SocialMediaLinkRow[]>([]);
+  /** The whole queue is occupied: a read, or a structural write that replaces the rows. */
   const isLoading = signal(false);
+  /** Rows with a single-row write in flight. Replaced, never mutated, so the signal fires. */
+  const busyIds = signal<ReadonlySet<string>>(new Set<string>());
 
   const searchTerm = signal("");
   const categoryId = signal("");
@@ -107,6 +114,9 @@ export function injectLinksQueue() {
    *  inside `load()`. See that method for why a mid-load call is queued rather
    *  than dropped. */
   let reloadQueued = false;
+
+  /** Callers of `rowsIdle()` waiting for the last busy row to be released. */
+  let idleWaiters: (() => void)[] = [];
 
   function onSearchInput(value: string): void {
     searchTerm.set(value);
@@ -241,16 +251,16 @@ export function injectLinksQueue() {
    *  snapshot it reads is already the unfiltered one.
    *
    *  ⚠️ THE DRAIN IS IN `finishLoading()`, NOT HERE, and that is load-bearing
-   *  rather than tidiness. Six of the seven verbs that hold this flag — grouping,
-   *  ungrouping, reordering, approve, hide, mark-completed — set it themselves and
-   *  run `fetchLinks()` directly, so they never pass through this method. An admin
-   *  who clicks "Show all links" while one of THEIR refetches is in flight parks a
-   *  reload here, and if the drain lived in this `finally` it would sit unclaimed
-   *  until some later unrelated `load()` spent it: the dials would read "All" over
-   *  the PENDING rows the refetch returned, the hint would still be on screen, and
-   *  the admin's click would appear to do nothing until they pressed it a second
-   *  time — the swallowed click, relocated by one window. `finishLoading` is called
-   *  from every site that drops the flag, so no in-flight request can strand it. */
+   *  rather than tidiness. Three of the four verbs that hold this flag — grouping,
+   *  ungrouping, reordering — set it themselves and run `fetchLinks()` directly, so
+   *  they never pass through this method. An admin who clicks "Show all links" while
+   *  one of THEIR refetches is in flight parks a reload here, and if the drain lived
+   *  in this `finally` it would sit unclaimed until some later unrelated `load()`
+   *  spent it: the dials would read "All" over the PENDING rows the refetch
+   *  returned, the hint would still be on screen, and the admin's click would appear
+   *  to do nothing until they pressed it a second time — the swallowed click,
+   *  relocated by one window. `finishLoading` is called from every site that drops
+   *  the flag, so no in-flight request can strand it. */
   async function load(): Promise<void> {
     if (isLoading()) {
       reloadQueued = true;
@@ -267,18 +277,19 @@ export function injectLinksQueue() {
   /** 🔴 THE ONE PLACE `isLoading` DROPS, and therefore the one place a reload
    *  parked by `load()` is drained.
    *
-   *  Every verb that occupies the queue — `load()` itself and all six mutations —
-   *  ends in a `finally` that hands off here, which is what makes the guarantee
-   *  "a 'Show all links' click is never silently dropped" hold for ALL of them and
-   *  not just for the one that goes through `load()`. The window that needs this is
-   *  spelled out on `load()`: a mutation's own post-write refetch holds the flag
-   *  long enough for the admin to click, and that refetch never returns here.
+   *  Every verb that occupies the whole queue — `load()` itself and the three
+   *  structural mutations (group/nest, ungroup, reorder) — ends in a `finally` that
+   *  hands off here, which is what makes the guarantee "a 'Show all links' click is
+   *  never silently dropped" hold for ALL of them and not just for the one that goes
+   *  through `load()`. The window that needs this is spelled out on `load()`: a
+   *  mutation's own post-write refetch holds the flag long enough for the admin to
+   *  click, and that refetch never returns here.
    *
-   *  A METHOD RATHER THAN INLINE CODE in seven `finally` blocks because the rule has
-   *  to hold for the NEXT verb too. An eighth site that cleared the flag directly
+   *  A METHOD RATHER THAN INLINE CODE in four `finally` blocks because the rule has
+   *  to hold for the NEXT verb too. A fifth site that cleared the flag directly
    *  would compile, pass every spec, and strand the next parked reload — the failure
    *  is invisible until an admin hits that exact window, so it belongs in one place
-   *  a reader can check rather than in seven places a reader has to.
+   *  a reader can check rather than in four places a reader has to.
    *
    *  `void load()` is deliberate: the caller is inside its own `finally` and
    *  must not have its return value (the mutation's success/failure) overwritten by
@@ -299,10 +310,16 @@ export function injectLinksQueue() {
   }
 
   /** The actual links query, without load()'s re-entrancy guard — callers
-   * that already hold the loading flag (markCompleted) use this directly. */
+   * that already hold the loading flag (the structural verbs) use this directly. */
   async function fetchLinks(): Promise<void> {
-    /* 🔴 SNAPSHOT THE COMPLETENESS ANSWER BEFORE THE FIRST `await`, never read it
-     * back after the request. `vars` below is built from the applied snapshot
+    // A single-row write still in flight would be missing from this read, and its patch would then
+    // land under the result and be overwritten by it. Wait for the rows, so a read never overtakes
+    // a write. No `await` when nothing is busy, so the request still goes out in this tick.
+    if (busyIds().size > 0) {
+      await rowsIdle();
+    }
+    /* 🔴 SNAPSHOT THE COMPLETENESS ANSWER BEFORE THE REQUEST IS AWAITED, never read it
+     * back after it. `vars` below is built from the applied snapshot
      * in the same synchronous run, so the flag has to describe THAT query — and
      * `applied` is a plain field that every commit replaces, so a later read describes
      * whatever the admin has done since.
@@ -333,9 +350,61 @@ export function injectLinksQueue() {
     }
   }
 
+  /** Claim one row for a single-row write. Refused (false) while the queue is occupied or the row
+   *  already has a write in flight, which is what stops a double click sending twice. Pair with
+   *  `releaseRow` in a `finally`. */
+  function holdRow(id: string): boolean {
+    if (isLoading() || busyIds().has(id)) {
+      return false;
+    }
+    busyIds.set(new Set(busyIds()).add(id));
+    return true;
+  }
+
+  function releaseRow(id: string): void {
+    const next = new Set(busyIds());
+    next.delete(id);
+    busyIds.set(next);
+    if (next.size === 0) {
+      const waiters = idleWaiters;
+      idleWaiters = [];
+      waiters.forEach((resolve) => resolve());
+    }
+  }
+
+  /** Resolves when the last busy row is released. Only called while some row is busy. */
+  function rowsIdle(): Promise<void> {
+    return new Promise((resolve) => idleWaiters.push(resolve));
+  }
+
+  /** Apply the result of a single-row write to the loaded row, without a refetch.
+   *
+   *  The row leaves the list when the patch takes it out of the applied view (a completed row in
+   *  the Pending queue, a hidden one in "Visible only"), which is what the refetch would have
+   *  returned. When the patch flips whether the public can see the row, its loaded ancestors'
+   *  `sublinkCount` follows (`withAncestorCountsAdjusted`); the row's own count, its `parentId`
+   *  and its `position` are not touched by these writes. A row that is no longer loaded (deleted
+   *  or filtered out meanwhile) is left alone. */
+  function patchLink(id: string, patch: Partial<SocialMediaLinkRow>): void {
+    links.update((rows) => {
+      const before = rows.find((row) => row.id === id);
+      if (!before) {
+        return rows;
+      }
+      const after = { ...before, ...patch };
+      return withAncestorCountsAdjusted(rows, before, after).flatMap((row) => {
+        if (row.id !== id) {
+          return [row];
+        }
+        return linkIsInView(applied, after) ? [after] : [];
+      });
+    });
+  }
+
   return {
     links,
     isLoading,
+    busyIds,
     queueIsComplete,
     searchTerm,
     categoryId,
@@ -360,6 +429,9 @@ export function injectLinksQueue() {
     load,
     finishLoading,
     fetchLinks,
+    holdRow,
+    releaseRow,
+    patchLink,
   };
 }
 

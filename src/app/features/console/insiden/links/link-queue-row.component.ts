@@ -31,6 +31,9 @@ export class LinkQueueRowComponent {
   readonly queueIsComplete = input(false);
   readonly nestSelectionReady = input(false);
   readonly isLoading = input(false);
+  /** This row has a single-row write in flight (the parent's `busyIds`): its own buttons wait,
+   *  the other rows' do not. */
+  readonly busy = input(false);
   readonly isDeleting = input(false);
   readonly canMoveUp = input(false);
   readonly canMoveDown = input(false);

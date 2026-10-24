@@ -9,12 +9,14 @@ import {
   computeDepths,
   depthRailsFor,
   groupRunsByParentId,
+  isPubliclyVisible,
   moveBlockedReason,
   nestBlockedReason,
   renderedLinksOf,
   runOrderIsKnown,
   sequencePlacesOf,
   siblingsOf,
+  withAncestorCountsAdjusted,
 } from "./link-tree.util";
 
 function makeRow(overrides: Partial<SocialMediaLinkRow> = {}): SocialMediaLinkRow {
@@ -246,6 +248,100 @@ describe("link-tree.util", () => {
     it("does not append a child hidden only by a collapsed ancestor", () => {
       const rendered = renderedLinksOf(rows, new Set(), runs);
       expect(rendered.map((row) => row.id)).toEqual(["root"]);
+    });
+  });
+
+  describe("isPubliclyVisible", () => {
+    it("hides a HIDDEN row and an automated capture nobody has approved", () => {
+      expect(isPubliclyVisible(makeRow({ status: "HIDDEN" }))).toBe(false);
+      expect(isPubliclyVisible(makeRow({ status: "PENDING_APPROVAL", isAutomated: true }))).toBe(
+        false,
+      );
+    });
+
+    it("shows a LIVE row and a community link still awaiting approval", () => {
+      expect(isPubliclyVisible(makeRow({ status: "LIVE" }))).toBe(true);
+      expect(isPubliclyVisible(makeRow({ status: "LIVE", isAutomated: true }))).toBe(true);
+      expect(isPubliclyVisible(makeRow({ status: "PENDING_APPROVAL" }))).toBe(true);
+    });
+  });
+
+  describe("withAncestorCountsAdjusted", () => {
+    // root > mid > leaf, with `mid` carrying a second leaf: root counts 3, mid counts 2.
+    const root = makeRow({ id: "root", status: "LIVE", sublinkCount: 3 });
+    const mid = makeRow({ id: "mid", parentId: "root", status: "LIVE", sublinkCount: 2 });
+    const leaf = makeRow({ id: "leaf", parentId: "mid", status: "LIVE" });
+    const other = makeRow({ id: "other", parentId: "mid", status: "LIVE" });
+    const rows = [root, mid, leaf, other];
+    const countsOf = (list: readonly SocialMediaLinkRow[]) =>
+      Object.fromEntries(list.map((row) => [row.id, row.sublinkCount]));
+
+    it("takes a hidden leaf out of every ancestor's count", () => {
+      const next = withAncestorCountsAdjusted(rows, leaf, { ...leaf, status: "HIDDEN" });
+      expect(countsOf(next)).toEqual({ root: 2, mid: 1, leaf: 0, other: 0 });
+    });
+
+    it("takes the row's own visible subtree out with it", () => {
+      const hidden = { ...mid, status: "HIDDEN" as const };
+      const next = withAncestorCountsAdjusted(rows, mid, hidden);
+      // `mid` and its two leaves leave the root's count; `mid`'s own count is untouched.
+      expect(countsOf(next)).toEqual({ root: 0, mid: 2, leaf: 0, other: 0 });
+    });
+
+    it("puts them back when the row is unhidden", () => {
+      const hiddenLeaf = { ...leaf, status: "HIDDEN" as const };
+      const hiddenRows = [
+        { ...root, sublinkCount: 2 },
+        { ...mid, sublinkCount: 1 },
+        hiddenLeaf,
+        other,
+      ];
+      const next = withAncestorCountsAdjusted(hiddenRows, hiddenLeaf, leaf);
+      expect(countsOf(next)).toEqual({ root: 3, mid: 2, leaf: 0, other: 0 });
+    });
+
+    it("stops after the first ancestor the public cannot see", () => {
+      // `mid` is hidden, so the root never counted `leaf`: only `mid` loses it.
+      const hiddenMid = { ...mid, status: "HIDDEN" as const };
+      const tree = [root, hiddenMid, leaf, other];
+      const next = withAncestorCountsAdjusted(tree, leaf, { ...leaf, status: "HIDDEN" });
+      expect(countsOf(next)).toEqual({ root: 3, mid: 1, leaf: 0, other: 0 });
+    });
+
+    it("stops at an ancestor that is not loaded", () => {
+      const orphan = makeRow({ id: "orphan", parentId: "absent", status: "LIVE" });
+      const next = withAncestorCountsAdjusted([orphan], orphan, { ...orphan, status: "HIDDEN" });
+      expect(next).toEqual([orphan]);
+    });
+
+    it("counts an approved automated capture, which was not visible before", () => {
+      const capture = makeRow({
+        id: "capture",
+        parentId: "root",
+        status: "PENDING_APPROVAL",
+        isAutomated: true,
+      });
+      const tree = [{ ...root, sublinkCount: 0 }, capture];
+      const next = withAncestorCountsAdjusted(tree, capture, { ...capture, status: "LIVE" });
+      expect(countsOf(next)).toEqual({ root: 1, capture: 0 });
+    });
+
+    it("leaves every count alone when visibility does not change", () => {
+      // A completion, and a community link's approval (visible before and after).
+      expect(withAncestorCountsAdjusted(rows, leaf, { ...leaf, completed: true })).toBe(rows);
+      const pending = makeRow({ id: "pending", parentId: "root", status: "PENDING_APPROVAL" });
+      expect(
+        withAncestorCountsAdjusted([root, pending], pending, { ...pending, status: "LIVE" }),
+      ).toEqual([root, pending]);
+    });
+
+    it("never goes below zero, never mutates its input and survives a parent cycle", () => {
+      const a = makeRow({ id: "a", parentId: "b", sublinkCount: 0 });
+      const b = makeRow({ id: "b", parentId: "a", sublinkCount: 0 });
+      const next = withAncestorCountsAdjusted([a, b], a, { ...a, status: "HIDDEN" });
+      expect(countsOf(next)).toEqual({ a: 0, b: 0 });
+      expect(a.sublinkCount).toBe(0);
+      expect(rows.map((row) => row.sublinkCount)).toEqual([3, 2, 0, 0]);
     });
   });
 });

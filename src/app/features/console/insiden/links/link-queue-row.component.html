@@ -149,7 +149,7 @@
       <button
         hlmBtn
         size="sm"
-        [disabled]="isLoading()"
+        [disabled]="isLoading() || busy()"
         (click)="$event.stopPropagation(); approve.emit()"
       >
         Approve
@@ -160,7 +160,7 @@
         hlmBtn
         size="sm"
         variant="outline"
-        [disabled]="isLoading()"
+        [disabled]="isLoading() || busy()"
         (click)="$event.stopPropagation(); unhide.emit()"
       >
         Unhide
@@ -170,7 +170,7 @@
         hlmBtn
         size="sm"
         variant="outline"
-        [disabled]="isLoading()"
+        [disabled]="isLoading() || busy()"
         (click)="$event.stopPropagation(); hide.emit()"
       >
         Hide
@@ -180,7 +180,7 @@
       <button
         hlmBtn
         size="sm"
-        [disabled]="isLoading()"
+        [disabled]="isLoading() || busy()"
         (click)="$event.stopPropagation(); markCompleted.emit()"
       >
         Mark completed
@@ -239,7 +239,7 @@
         size="icon-sm"
         variant="ghost"
         data-testid="move-link-up"
-        [disabled]="isLoading() || !canMoveUp()"
+        [disabled]="isLoading() || busy() || !canMoveUp()"
         [attr.aria-label]="moveUpHelp()"
         [attr.title]="moveUpBlocked() ?? moveUpHelp()"
         (click)="$event.stopPropagation(); moveUp.emit()"
@@ -263,7 +263,7 @@
         size="icon-sm"
         variant="ghost"
         data-testid="move-link-down"
-        [disabled]="isLoading() || !canMoveDown()"
+        [disabled]="isLoading() || busy() || !canMoveDown()"
         [attr.aria-label]="moveDownHelp()"
         [attr.title]="moveDownBlocked() ?? moveDownHelp()"
         (click)="$event.stopPropagation(); moveDown.emit()"
@@ -317,7 +317,7 @@
         size="icon-sm"
         variant="ghost"
         data-testid="nest-under"
-        [disabled]="isLoading() || !canNestUnder()"
+        [disabled]="isLoading() || busy() || !canNestUnder()"
         [attr.aria-label]="nestHelp()"
         [attr.title]="nestBlocked() ?? nestHelp()"
         (click)="$event.stopPropagation(); nestUnder.emit()"
@@ -350,7 +350,7 @@
         size="sm"
         variant="outline"
         data-testid="ungroup-link"
-        [disabled]="isLoading()"
+        [disabled]="isLoading() || busy()"
         (click)="$event.stopPropagation(); ungroup.emit()"
       >
         Ungroup

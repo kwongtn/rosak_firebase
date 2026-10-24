@@ -1,4 +1,7 @@
-import type { SocialMediaLinksQueryVars } from "../data/insiden-console.queries";
+import type {
+  SocialMediaLinkRow,
+  SocialMediaLinksQueryVars,
+} from "../data/insiden-console.queries";
 import { dateInputToIsoEnd, dateInputToIsoStart } from "../data/date-range.util";
 
 export type CompletedFilter = "any" | "pending" | "completed";
@@ -90,4 +93,17 @@ export function queueQueryVars(applied: AppliedQueueFilters): SocialMediaLinksQu
     vars.occurredBefore = occurredBefore;
   }
   return vars;
+}
+
+/** Does a row still belong to the view the applied snapshot describes, after a write changed it
+ *  locally? Only the two axes a status or completion write can move are judged, the way the
+ *  resolver judges them (`completed` is the handled flag, `hidden` is `status === "HIDDEN"`). The
+ *  others (search, category, tags, the date window) filter on fields those writes leave alone. */
+export function linkIsInView(applied: AppliedQueueFilters, link: SocialMediaLinkRow): boolean {
+  if (applied.completed !== "any" && link.completed !== (applied.completed === "completed")) {
+    return false;
+  }
+  return (
+    applied.visibility === "all" || (link.status === "HIDDEN") === (applied.visibility === "hidden")
+  );
 }

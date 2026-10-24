@@ -1,5 +1,6 @@
 import { inject } from "@angular/core";
 import { GraphQLClient } from "../../../../core/graphql/graphql-client";
+import { klDateTimeLocal } from "../../../../core/time/kl-date";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import type { SocialMediaLinkStatus } from "../../../home/data/home.queries";
 import { canGroup, canNest, threadLabel } from "../../../insiden/data/link-thread-selection.util";
@@ -29,9 +30,12 @@ import type { LinksQueue } from "./links-queue";
 import type { LinksTree } from "./links-tree";
 
 /**
- * The links queue's row verbs: group, nest, ungroup, move up/down, approve, hide, unhide and mark
- * completed. Each holds the queue's loading flag, sends its mutation, refetches and hands the flag
- * back through `queue.finishLoading()`. Call in an injection context.
+ * The links queue's row verbs. The structural ones (group, nest, ungroup, move up/down) change
+ * what the server computes for the tree, so each holds the queue's loading flag, sends its
+ * mutation, refetches and hands the flag back through `queue.finishLoading()`. The single-row ones
+ * (approve, hide, unhide, mark completed) change fields of that one row only: each holds just its
+ * row (`queue.holdRow`), sends its mutation and patches the loaded row (`queue.patchLink`), with
+ * no refetch, so the other rows stay usable while it runs. Call in an injection context.
  */
 export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
   const graphql = inject(GraphQLClient);
@@ -295,8 +299,8 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
   /** Publish a community submission AND retire it: approving is the queue's
    *  "handled it" gesture, so it runs TWO mutations in a fixed order —
    *  `updateSocialMediaLink(status: "LIVE")` then
-   *  `markSocialMediaLinkCompleted(linkId:)` — and exactly ONE reload at the
-   *  end.
+   *  `markSocialMediaLinkCompleted(linkId:)` — and patches the loaded row ONCE at
+   *  the end, with no refetch.
    *
    *  WHY TWO WRITES AND NOT ONE. The two fields are orthogonal axes and the
    *  backend keeps both (no migration): `status` is FEED VISIBILITY
@@ -314,19 +318,20 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
    *  would retire a link nobody can see, which is not what a failed publish meant.
    *
    *  🔴 A PARTIAL FAILURE IS NEVER SILENT, and it never rolls back. If the status
-   *  write fails: the existing error toast, NO completion request, and NO reload —
+   *  write fails: the existing error toast, NO completion request, and NO patch —
    *  the list is exactly as it was. If the publish succeeds but the completion
    *  fails, the row IS live and still pending, so the error toast says exactly
-   *  that in its title, and the reload still happens so the admin sees the true
-   *  state instead of an optimistic chip. The return value is the PUBLISH
-   *  outcome, which is what the detail panel's close-on-success reads.
+   *  that in its title, and the row is patched to that state (LIVE, not completed)
+   *  so the admin sees the truth instead of an optimistic chip. The return value is
+   *  the PUBLISH outcome, which is what the detail panel's close-on-success reads.
    *
-   *  ONE reload, not two: `markCompleted`'s own reload is deliberately not
-   *  reused here (see `sendMarkCompleted`) — a mid-sequence reload would render
-   *  the row as `LIVE` and still pending, and the second reload would race the
-   *  admin's next click. */
+   *  ONE patch, applied after both writes: patching between them would draw the
+   *  row as `LIVE` and still pending for the length of the second request. The row
+   *  is busy (its buttons are off) until then, and the other rows are not. */
   async function approveLink(link: SocialMediaLinkRow): Promise<boolean> {
-    queue.isLoading.set(true);
+    if (!queue.holdRow(link.id)) {
+      return false;
+    }
     try {
       try {
         await sendLinkStatus(link, "LIVE");
@@ -335,8 +340,10 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
         toast.error("Couldn't approve link", err instanceof Error ? err.message : "Unknown error");
         return false;
       }
+      let completion: Partial<SocialMediaLinkRow> = {};
       try {
         await sendMarkCompleted(link);
+        completion = completionPatch(link);
       } catch (err) {
         toast.error(
           "Link approved, but not marked completed",
@@ -345,10 +352,10 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
           }. Use “Mark completed” to finish it.`,
         );
       }
-      await queue.fetchLinks();
+      queue.patchLink(link.id, { status: "LIVE", ...completion });
       return true;
     } finally {
-      queue.finishLoading();
+      queue.releaseRow(link.id);
     }
   }
 
@@ -375,7 +382,7 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
    *  unlike Approve, un-hiding is a visibility change and not a "handled it"
    *  gesture, so it must not retire the row from the queue. It reuses
    *  `setLinkStatus`, the same one-request path Hide takes, so the
-   *  replace-not-patch payload and the reload cannot drift between the two. */
+   *  replace-not-patch payload and the local patch cannot drift between the two. */
   async function unhideLink(link: SocialMediaLinkRow): Promise<boolean> {
     return setLinkStatus(link, "LIVE", "Link unhidden", "Couldn't unhide link");
   }
@@ -434,8 +441,8 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
 
   /** The ONE status-changing request the queue makes, for every verb that changes
    *  one (Hide here, and Approve's publish step). Split out from the
-   *  toast-and-reload wrapper below so the two-step Approve can issue it as the
-   *  first half of its own sequence without dragging that reload along — one
+   *  toast-and-patch wrapper below so the two-step Approve can issue it as the
+   *  first half of its own sequence without dragging that patch along — one
    *  request builder, one payload, and the replace-not-patch rule cannot drift
    *  between the verbs.
    *
@@ -460,8 +467,8 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
   }
 
   /** The one completion request, for the same reason as `sendLinkStatus` above:
-   *  `approveLink` needs the mutation WITHOUT the standalone action's reload, or
-   *  approving would refetch twice. Rejects on failure. */
+   *  `approveLink` needs the mutation WITHOUT the standalone action's toast and
+   *  patch, because it patches once for both of its writes. Rejects on failure. */
   async function sendMarkCompleted(link: SocialMediaLinkRow): Promise<void> {
     await graphql.request<MarkLinkCompletedData, MarkLinkCompletedVars>(
       MARK_LINK_COMPLETED_MUTATION,
@@ -469,27 +476,42 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
     );
   }
 
-  /** The single-request status-change path, currently Hide's. Shared so the
+  /** What the server holds for the row after `markSocialMediaLinkCompleted`: completed now,
+   *  unless it already was (the mutation is a no-op then and keeps the first completion). The
+   *  mutation answers only `ok`, so `completedAt` is the Kuala Lumpur wall clock of this moment (a
+   *  naive minute, which is all the detail sheet prints) and `completedBy` stays as it was: the
+   *  completing admin's backend nickname is not known on this page, so the detail sheet names them
+   *  from the next load. */
+  function completionPatch(link: SocialMediaLinkRow): Partial<SocialMediaLinkRow> {
+    return link.completed ? {} : { completed: true, completedAt: klDateTimeLocal() };
+  }
+
+  /** The single-request status-change path (Hide and Unhide). Shared so the
    *  replace-not-patch payload can never drift between the verbs, and so Hide
    *  cannot grow a completion side effect: `completed` is a triage flag and
-   *  hiding a row is a FEED decision, not a decision that it was handled. */
+   *  hiding a row is a FEED decision, not a decision that it was handled.
+   *
+   *  The write changes the row's `status` and nothing else, so the loaded row is
+   *  patched with it: no refetch, and only this row is busy meanwhile. */
   async function setLinkStatus(
     link: SocialMediaLinkRow,
     status: SocialMediaLinkStatus,
     successMessage: string,
     errorTitle: string,
   ): Promise<boolean> {
-    queue.isLoading.set(true);
+    if (!queue.holdRow(link.id)) {
+      return false;
+    }
     try {
       await sendLinkStatus(link, status);
       toast.success(successMessage, link.url);
-      await queue.fetchLinks();
+      queue.patchLink(link.id, { status });
       return true;
     } catch (err) {
       toast.error(errorTitle, err instanceof Error ? err.message : "Unknown error");
       return false;
     } finally {
-      queue.finishLoading();
+      queue.releaseRow(link.id);
     }
   }
 
@@ -497,19 +519,22 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
    *  visibility. Still needed after Approve grew its own completion step: a row
    *  that is already `LIVE` (or was published by a previous session) can need
    *  retiring on its own, and a partially-completed approve offers this as the
-   *  documented way to finish the job. */
+   *  documented way to finish the job. In the Pending queue the patch takes the row
+   *  out of the list, as the refetch used to. */
   async function markCompleted(link: SocialMediaLinkRow): Promise<boolean> {
-    queue.isLoading.set(true);
+    if (!queue.holdRow(link.id)) {
+      return false;
+    }
     try {
       await sendMarkCompleted(link);
       toast.success("Link marked completed", link.url);
-      await queue.fetchLinks();
+      queue.patchLink(link.id, completionPatch(link));
       return true;
     } catch (err) {
       toast.error("Couldn't mark completed", err instanceof Error ? err.message : "Unknown error");
       return false;
     } finally {
-      queue.finishLoading();
+      queue.releaseRow(link.id);
     }
   }
 

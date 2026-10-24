@@ -201,7 +201,7 @@ export function injectLinkEditPanel(
    *  It closes the panel when the PUBLISH succeeded, including the partial-failure
    *  case: the row is live either way, the toast has already said whether it was
    *  also retired, and the sheet's `selectedLink` is a stale copy of a row the
-   *  reload has already replaced. `markCompletedFromPanel` closes on the same
+   *  patch has already replaced. `markCompletedFromPanel` closes on the same
    *  rule. */
   async function approveFromPanel(): Promise<void> {
     const link = selectedLink();

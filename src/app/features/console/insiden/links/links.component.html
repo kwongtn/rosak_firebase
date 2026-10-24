@@ -138,6 +138,7 @@
                 [queueIsComplete]="queueIsComplete()"
                 [nestSelectionReady]="nestSelectionReady()"
                 [isLoading]="isLoading()"
+                [busy]="busyIds().has(link.id)"
                 [isDeleting]="isDeleting()"
                 [canMoveUp]="canMoveUp(link)"
                 [canMoveDown]="canMoveDown(link)"
@@ -410,7 +411,7 @@
               hlmBtn
               variant="outline"
               data-testid="panel-approve"
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="approveFromPanel()"
             >
               Approve
@@ -421,7 +422,7 @@
               hlmBtn
               variant="outline"
               data-testid="panel-unhide"
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="unhideFromPanel()"
             >
               Unhide
@@ -431,7 +432,7 @@
               hlmBtn
               variant="outline"
               data-testid="panel-hide"
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="hideFromPanel()"
             >
               Hide
@@ -440,7 +441,7 @@
           @if (!link.completed) {
             <button
               hlmBtn
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="markCompletedFromPanel()"
             >
               Mark completed

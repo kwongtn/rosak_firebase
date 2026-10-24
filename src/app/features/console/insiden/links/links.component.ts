@@ -73,19 +73,21 @@ import { injectLinkEditPanel } from "./link-edit-panel";
  * datetime, lines/vehicles/stations/categories multi-selects) pre-filled from
  * the selected row. Save calls the IsAdmin `updateSocialMediaLink` — the backend
  * replaces the M2M sets verbatim, so every editable field is sent — then patches
- * the row locally. Mark-completed calls the admin mutation and reloads so the
- * row's completion state and timestamp come back as server truth. The detail
- * card names the completing admin (`completedBy`) next to `completedAt`.
+ * the row locally. Mark-completed calls the admin mutation and patches the row
+ * locally too (completed, and `completedAt` on the Kuala Lumpur clock); the
+ * completing admin (`completedBy`, which the detail card names next to
+ * `completedAt`) comes with the next load. None of the single-row verbs refetches
+ * the queue, and each holds only its own row, so the other rows stay usable.
  *
  * Approve is the publish gate for a community submission: it publishes
  * (`status: "LIVE"`) and then retires the row (`markSocialMediaLinkCompleted`)
- * in one ordered, single-reload sequence. Hide is its moderation counterpart
+ * in one ordered sequence with one local patch. Hide is its moderation counterpart
  * (`status: "HIDDEN"`) for rows that must not appear in the feed at all — it is
  * offered on every row that isn't already HIDDEN. A HIDDEN row instead offers
  * Unhide (`status: "LIVE"` ONLY, never a completion), which puts it back in the
  * feed without retiring it. Hide and Unhide both go through one private
  * `setLinkStatus`, which re-sends the row's full payload (the input is
- * replace-not-patch) and reloads. The console route is already
+ * replace-not-patch) and patches the row. The console route is already
  * `adminOnlyGuard`-gated, and the backend refuses a non-admin status change, so
  * the row action carries no second permission check.
  *
@@ -276,6 +278,7 @@ export class SocialMediaLinksComponent {
 
   protected readonly links = this.queue.links;
   protected readonly isLoading = this.queue.isLoading;
+  protected readonly busyIds = this.queue.busyIds;
   protected readonly queueIsComplete = this.queue.queueIsComplete;
   protected readonly searchTerm = this.queue.searchTerm;
   protected readonly categoryId = this.queue.categoryId;

@@ -464,3 +464,50 @@ export function renderedLinksOf(
   }
   return rendered;
 }
+
+/** Would the public see this row, judged on the row alone? Mirrors the backend's
+ *  `is_publicly_visible` (`incident/services/social_link_visibility.py`): not HIDDEN, and not an
+ *  unapproved automated capture. A community link awaiting approval IS visible. */
+export function isPubliclyVisible(link: SocialMediaLinkRow): boolean {
+  return link.status !== "HIDDEN" && !(link.isAutomated && link.status === "PENDING_APPROVAL");
+}
+
+/** `rows` with the loaded ancestors' `sublinkCount` brought in line with a write that turned
+ *  `before` into `after`, so a single-row write can patch the row instead of refetching the queue.
+ *
+ *  `sublinkCount` counts a node's PUBLICLY VISIBLE descendants, and a hidden row takes everything
+ *  below it out of an ancestor's count. So a write that flips whether the public can see the row
+ *  moves the count of every ancestor that reached it, by the row and its own visible subtree:
+ *  `1 + sublinkCount`, the row's own count not depending on its own visibility. The walk starts at
+ *  the parent and stops after the first ancestor the public cannot see: that ancestor still counts
+ *  the row, but its own ancestors no longer reach it. A write that leaves visibility alone (a
+ *  completion, a community link's approval) returns `rows` untouched.
+ *
+ *  shortcut: the walk also stops at the first ancestor that is not loaded (a filtered queue), so a
+ *  loaded ancestor above that gap keeps a stale count until the next load; upgrade by refetching
+ *  when the chain leaves the loaded rows, if that ever matters. */
+export function withAncestorCountsAdjusted(
+  rows: readonly SocialMediaLinkRow[],
+  before: SocialMediaLinkRow,
+  after: SocialMediaLinkRow,
+): readonly SocialMediaLinkRow[] {
+  const wasVisible = isPubliclyVisible(before);
+  if (wasVisible === isPubliclyVisible(after)) {
+    return rows;
+  }
+  const delta = (wasVisible ? -1 : 1) * (1 + after.sublinkCount);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const shifted = new Set<string>();
+  let cursorId = after.parentId;
+  while (cursorId && cursorId !== after.id && byId.has(cursorId) && !shifted.has(cursorId)) {
+    shifted.add(cursorId);
+    const ancestor = byId.get(cursorId);
+    if (!ancestor || !isPubliclyVisible(ancestor)) {
+      break;
+    }
+    cursorId = ancestor.parentId;
+  }
+  return rows.map((row) =>
+    shifted.has(row.id) ? { ...row, sublinkCount: Math.max(0, row.sublinkCount + delta) } : row,
+  );
+}
