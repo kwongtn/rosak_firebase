@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../../../testing/naive-myt";
 import { VehicleRow, VehicleType } from "../../data/spotting.queries";
 import {
   aggregateSpottingsFor,
@@ -115,6 +116,50 @@ describe("buildMonthGroups", () => {
     expect(july.columns[5].isWeekend).toBe(false);
     expect(july.columns[14].isToday).toBe(true);
     expect(july.columns[13].isToday).toBe(false);
+  });
+});
+
+// Without a todayKey the grid marks today, which is a Kuala Lumpur day read at each call: not the
+// UTC date, and not the day the module was loaded.
+describe.each(SPEC_ZONES)("buildMonthGroups' default today in TZ=%s", (zone) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  /** The days marked as today across September and October 2026. */
+  function todayKeys(): string[] {
+    return buildMonthGroups([new Date(Date.UTC(2026, 8, 1)), new Date(Date.UTC(2026, 9, 1))])
+      .flatMap((group) => group.columns)
+      .filter((column) => column.isToday)
+      .map((column) => column.dateKey);
+  }
+
+  it("marks the Kuala Lumpur day at 05:23, when UTC is still the day before", () => {
+    vi.setSystemTime(mytInstant("2026-10-01", "05:23:15"));
+
+    expect(todayKeys()).toEqual(["2026-10-01"]);
+  });
+
+  it("turns over at 00:00 Kuala Lumpur, not at 08:00", () => {
+    vi.setSystemTime(mytInstant("2026-10-01", "23:59:59"));
+    expect(todayKeys()).toEqual(["2026-10-01"]);
+
+    vi.setSystemTime(mytInstant("2026-10-02", "00:00:00"));
+    expect(todayKeys()).toEqual(["2026-10-02"]);
+  });
+
+  it("reads the clock at each call, so a grid left open follows the day", () => {
+    vi.setSystemTime(mytInstant("2026-09-14", "12:00:00"));
+    expect(todayKeys()).toEqual(["2026-09-14"]);
+
+    vi.setSystemTime(mytInstant("2026-09-15", "12:00:00"));
+    expect(todayKeys()).toEqual(["2026-09-15"]);
   });
 });
 

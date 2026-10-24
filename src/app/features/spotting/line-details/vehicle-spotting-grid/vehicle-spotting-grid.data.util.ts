@@ -1,4 +1,5 @@
 import { VehicleStatus } from "../../../../core/graphql/types";
+import { klDateKey } from "../../../../core/time/kl-date";
 import { dateKeyOf } from "../../../../domain-ui/spotting-activity-heatmap/spotting-activity-heatmap";
 import { VehicleType } from "../../data/spotting.queries";
 
@@ -44,7 +45,6 @@ const MONTH_GROUP_LABEL = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
-export const TODAY_KEY = dateKeyOf(new Date());
 
 /** Every row (header, section label, data) is this tall on *both* sides of the names/grid split
  * — see the class doc comment for why those are two independent `<table>`s that need to agree
@@ -109,8 +109,9 @@ export function buildGridSections(
 }
 
 /** Expands each visible month (oldest first) into its day columns plus a header group, assigning
- * every group its flattened start index so `monthLabelShift` can work in column pixels. */
-export function buildMonthGroups(months: Date[], todayKey: string = TODAY_KEY): MonthGroup[] {
+ * every group its flattened start index so `monthLabelShift` can work in column pixels. Today, the
+ * column marked `isToday`, defaults to the Kuala Lumpur day at the time of the call. */
+export function buildMonthGroups(months: Date[], todayKey: string = klDateKey()): MonthGroup[] {
   let startIndex = 0;
   return months.map((month) => {
     const year = month.getUTCFullYear();
