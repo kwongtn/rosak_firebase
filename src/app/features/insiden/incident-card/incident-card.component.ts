@@ -21,6 +21,7 @@ import { MarkdownComponent } from "ngx-markdown";
 import { resolveAdSlot } from "../../../core/ads/ads.config";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { downloadIcs } from "../../../core/export/csv.util";
+import { klInstant } from "../../../core/time/kl-date";
 import { AdSlotComponent } from "../../../ui/ad-slot/ad-slot.component";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmBadge, type BadgeVariants } from "../../../ui/badge/badge";
@@ -302,7 +303,10 @@ export class IncidentCardComponent implements OnDestroy {
   protected readonly duration = computed(() => {
     const incident = this.incident();
     return incident.endDatetime
-      ? getReadableTimeDifference(new Date(incident.startDatetime), new Date(incident.endDatetime))
+      ? getReadableTimeDifference(
+          new Date(klInstant(incident.startDatetime)),
+          new Date(klInstant(incident.endDatetime)),
+        )
       : "";
   });
 
@@ -340,7 +344,7 @@ export class IncidentCardComponent implements OnDestroy {
       if (!this.isOngoing()) {
         return;
       }
-      const start = new Date(this.incident().startDatetime);
+      const start = new Date(klInstant(this.incident().startDatetime));
       const tick = () => this.elapsedTime.set(getReadableTimeDifference(start, new Date()));
       tick();
       this.timer = setInterval(tick, 1000);

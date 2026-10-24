@@ -4,6 +4,7 @@ import { provideMarkdown } from "ngx-markdown";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
@@ -1322,5 +1323,95 @@ describe("IncidentCardComponent station badges", () => {
     expect(badges.every((badge) => badge.tagName === "A")).toBe(true);
     expect(badges.every((badge) => badge.getAttribute("data-slot") === "badge")).toBe(true);
     expect(badges[0]?.classList.contains("border-border")).toBe(true);
+  });
+});
+
+// An incident's naive start and end are Kuala Lumpur wall time and "now" is a real instant. Parsed
+// in the process zone, the live "Ongoing for" timer was off by that zone's distance from +08:00
+// (7 h too long on UTC for a start an hour ago), and "Lasted" by an hour when the rider's own zone
+// changed its clock between the two times: New York is the zone that does.
+const CARD_ZONES = [...SPEC_ZONES, "America/New_York"] as const;
+const OFFSET_MINUTES: Record<(typeof CARD_ZONES)[number], number> = {
+  UTC: 0,
+  "Asia/Kuala_Lumpur": -480,
+  "America/New_York": 240,
+};
+
+describe.each(CARD_ZONES)("IncidentCardComponent times in %s", (tz) => {
+  let fixture: ComponentFixture<IncidentCardComponent>;
+
+  beforeEach(async () => {
+    vi.stubEnv("TZ", tz);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await TestBed.configureTestingModule({
+      imports: [IncidentCardComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: AuthService,
+          useValue: { user: signal(null), isLoggedIn: signal(false), isAdmin: signal(false) },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(IncidentCardComponent);
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  /** The text of the first element that starts with `prefix` ("Lasted", "Ongoing for"). */
+  function lineStartingWith(prefix: string): string | undefined {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("div, span"))
+      .map((element) => element.textContent?.trim() ?? "")
+      .find((text) => text.startsWith(prefix));
+  }
+
+  /** Renders an unresolved incident and lets the live timer take its first reading. */
+  async function renderOngoing(startDatetime: string): Promise<void> {
+    fixture.componentRef.setInput("incident", makeIncident({ startDatetime, endDatetime: null }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(OFFSET_MINUTES[tz]);
+  });
+
+  it("counts 'Ongoing for' from the Kuala Lumpur start", async () => {
+    // 10:00 MYT on the 24th is 02:00 UTC: read in UTC the 09:00 start is 7 h in the future.
+    vi.setSystemTime(mytInstant("2026-10-24", "10:00:00"));
+
+    await renderOngoing(naiveMyt("2026-10-24", "09:00:00"));
+
+    expect(lineStartingWith("Ongoing for")).toBe("Ongoing for 1 hour");
+  });
+
+  it("counts 'Ongoing for' from a start that carries its own zone", async () => {
+    vi.setSystemTime(mytInstant("2026-10-24", "10:00:00"));
+
+    await renderOngoing("2026-10-24T01:00:00Z");
+
+    expect(lineStartingWith("Ongoing for")).toBe("Ongoing for 1 hour");
+  });
+
+  it("measures 'Lasted' in Kuala Lumpur time, which has no DST", () => {
+    // 14 days in Kuala Lumpur; 14 days and an hour on a New York clock, which fell back on 1 Nov.
+    fixture.componentRef.setInput(
+      "incident",
+      makeIncident({
+        startDatetime: naiveMyt("2026-10-20", "10:00:00"),
+        endDatetime: naiveMyt("2026-11-03", "10:00:00"),
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(lineStartingWith("Lasted")).toBe("Lasted 14 days");
   });
 });
