@@ -12,6 +12,7 @@ import {
   injectInsidenReferenceOptions,
   vehicleOptionsFor,
 } from "./insiden-reference-options";
+import { InsidenReferenceStore } from "./insiden-reference.store";
 
 function line(
   id: string,
@@ -137,6 +138,17 @@ describe("injectInsidenReferenceOptions", () => {
     httpMock.verify();
   });
 
+  const isReferenceRequest = (request: { method: string; body?: { query?: string } | null }) =>
+    request.method === "POST" && request.body?.query === INSIDEN_REFERENCE_QUERY;
+
+  it("does not start the read itself", () => {
+    TestBed.runInInjectionContext(() => injectInsidenReferenceOptions(signal([]), signal([])));
+
+    TestBed.tick();
+
+    httpMock.expectNone(isReferenceRequest);
+  });
+
   it("builds the four option lists from one reference read and follows the selection", async () => {
     const selectedLineIds = signal<string[]>([]);
     const selectedVehicleIds = signal<string[]>([]);
@@ -145,21 +157,18 @@ describe("injectInsidenReferenceOptions", () => {
     );
     expect(reference.lineOptions()).toEqual([]);
 
+    TestBed.inject(InsidenReferenceStore).start();
     TestBed.tick();
-    httpMock
-      .expectOne(
-        (request) => request.method === "POST" && request.body.query === INSIDEN_REFERENCE_QUERY,
-      )
-      .flush({
-        data: {
-          lines: LINES,
-          stations: [
-            { id: "S1", displayName: "KL Sentral", lines: [{ id: "1", code: "KJL" }] },
-            { id: "S2", displayName: "Bandaraya", lines: [] },
-          ],
-          calendarIncidentCategories: [{ id: "C1", name: "Just Reporting" }],
-        },
-      });
+    httpMock.expectOne(isReferenceRequest).flush({
+      data: {
+        lines: LINES,
+        stations: [
+          { id: "S1", displayName: "KL Sentral", lines: [{ id: "1", code: "KJL" }] },
+          { id: "S2", displayName: "Bandaraya", lines: [] },
+        ],
+        calendarIncidentCategories: [{ id: "C1", name: "Just Reporting" }],
+      },
+    });
     await vi.waitFor(() => expect(reference.resource.data()).toBeDefined());
 
     expect(reference.lineOptions()).toEqual([
@@ -178,5 +187,25 @@ describe("injectInsidenReferenceOptions", () => {
 
     selectedVehicleIds.set(["V1"]);
     expect(ids(reference.vehicleOptions())).toEqual(["V2", "V3", "V1"]);
+  });
+
+  it("gives each caller its own vehicle choices over the one shared read", async () => {
+    const first = TestBed.runInInjectionContext(() =>
+      injectInsidenReferenceOptions(signal(["1"]), signal([])),
+    );
+    const second = TestBed.runInInjectionContext(() =>
+      injectInsidenReferenceOptions(signal(["2"]), signal([])),
+    );
+    TestBed.inject(InsidenReferenceStore).start();
+    TestBed.tick();
+    httpMock.expectOne(isReferenceRequest).flush({
+      data: { lines: LINES, stations: [], calendarIncidentCategories: [] },
+    });
+    await vi.waitFor(() => expect(first.resource.data()).toBeDefined());
+
+    expect(second.resource).toBe(first.resource);
+    expect(second.lineOptions).toBe(first.lineOptions);
+    expect(ids(first.vehicleOptions())).toEqual(["V1", "V2"]);
+    expect(ids(second.vehicleOptions())).toEqual(["V2", "V3"]);
   });
 });

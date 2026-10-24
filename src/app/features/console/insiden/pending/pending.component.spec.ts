@@ -21,6 +21,7 @@ import {
 } from "../data/insiden-console.queries";
 import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../../shell/app-footer/app-footer.component";
+import { INSIDEN_REFERENCE_QUERY } from "../../../insiden/data/insiden.queries";
 import { type IncidentFormModel } from "../../../insiden/incident-form/incident-form.schema";
 import { type ChronologyDraft } from "../../../insiden/incident-form/chronology-list.util";
 import {
@@ -36,6 +37,12 @@ class StubNav {}
 
 @Component({ selector: "app-footer", template: "" })
 class StubFooter {}
+
+/** What the shared reference read answers when a test does not care about it. */
+const EMPTY_REFERENCE = { data: { lines: [], stations: [], calendarIncidentCategories: [] } };
+
+const isReferenceRequest = (request: { method: string; body?: { query?: string } | null }) =>
+  request.method === "POST" && request.body?.query === INSIDEN_REFERENCE_QUERY;
 
 function makeRow(overrides: Partial<PendingIncident> = {}): PendingIncident {
   return {
@@ -81,7 +88,7 @@ interface ComponentUnderTest {
   selectedStationIds: WritableSignal<string[]>;
   selectedCategoryIds: WritableSignal<string[]>;
   canSave: () => boolean;
-  referenceResource: { reload(): void };
+  referenceResource: { isLoading(): boolean };
   vehicleOptions: () => { id: string; label: string }[];
   onSearchInput(value: string): void;
   approve(row: PendingIncident): Promise<boolean>;
@@ -149,20 +156,27 @@ describe("PendingIncidentsComponent", () => {
     httpMock = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(PendingIncidentsComponent);
     fixture.detectChanges();
-    httpMock
-      .expectOne((r) => r.method === "POST")
-      .flush({ data: { lines: [], stations: [], calendarIncidentCategories: [] } });
     await fixture.whenStable();
   });
 
   afterEach(() => {
+    // Opening a row starts the shared reference read. A test that does not care about it leaves it
+    // unanswered, so it is dropped here and verify() still catches every other open request.
+    httpMock.match(isReferenceRequest);
     httpMock.verify();
     vi.useRealTimers();
   });
 
+  /** Answers the reference read a test started by opening a row (the panel renders once it lands).
+   * Call after a change detection: the request goes out when the resource's effect runs. */
+  function answerReference(answer: object = EMPTY_REFERENCE): void {
+    for (const request of httpMock.match(isReferenceRequest)) {
+      request.flush(answer);
+    }
+  }
+
   /** Zoneless whenStable() does not track the queue resource's first read —
-   * wait for the queue query (and the loading flag to drop).
-   * The panel's reference data is already flushed through httpMock in beforeEach. */
+   * wait for the queue query (and the loading flag to drop). */
   async function initialLoadsSettled(component: ComponentUnderTest): Promise<void> {
     await fixture.whenStable();
     await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
@@ -359,6 +373,76 @@ describe("PendingIncidentsComponent", () => {
     expect(component.rows().map((r) => r.id)).toEqual(["inc-1"]);
   });
 
+  describe("shared reference data", () => {
+    it("is not read at page load", async () => {
+      await initialLoadsSettled(asTestable(fixture));
+
+      httpMock.expectNone(isReferenceRequest);
+    });
+
+    it("is read when the first row opens, and not again for the next row", async () => {
+      const component = asTestable(fixture);
+      await initialLoadsSettled(component);
+
+      component.openDetail(makeRow({ id: "a" }));
+      fixture.detectChanges();
+      // The pickers show their skeleton, not "No lines available.", while the first read is out.
+      expect(component.referenceResource.isLoading()).toBe(true);
+      httpMock.expectOne(isReferenceRequest).flush(EMPTY_REFERENCE);
+      await fixture.whenStable();
+      expect(component.referenceResource.isLoading()).toBe(false);
+
+      component.closePanel();
+      component.openDetail(makeRow({ id: "b" }));
+      fixture.detectChanges();
+      httpMock.expectNone(isReferenceRequest);
+    });
+
+    it("labels the tags of a saved row", async () => {
+      const component = asTestable(fixture);
+      await initialLoadsSettled(component);
+      requestMock.mockClear();
+      requestMock.mockResolvedValue({ updateCalendarIncident: { ok: true } });
+      const row = makeRow();
+      component.rows.set([row]);
+      component.openDetail(row);
+      fixture.detectChanges();
+      answerReference({
+        data: {
+          lines: [
+            {
+              id: "l9",
+              code: "AGL",
+              displayName: "Ampang Line",
+              vehicleTypes: [
+                {
+                  id: "t9",
+                  displayName: "Train",
+                  vehicles: [{ id: "v9", identificationNo: "42" }],
+                },
+              ],
+            },
+          ],
+          stations: [{ id: "s9", displayName: "Bandaraya", lines: [] }],
+          calendarIncidentCategories: [{ id: "c9", name: "Signal fault" }],
+        },
+      });
+      await fixture.whenStable();
+      component.selectedLineIds.set(["l9"]);
+      component.selectedVehicleIds.set(["v9"]);
+      component.selectedStationIds.set(["s9"]);
+      component.selectedCategoryIds.set(["c9"]);
+
+      await component.savePanelEdit();
+
+      const saved = component.rows()[0];
+      expect(saved.lines.map((line) => line.displayName)).toEqual(["Ampang Line"]);
+      expect(saved.vehicles.map((vehicle) => vehicle.identificationNo)).toEqual(["42"]);
+      expect(saved.stations.map((station) => station.displayName)).toEqual(["Bandaraya"]);
+      expect(saved.categories.map((category) => category.name)).toEqual(["Signal fault"]);
+    });
+  });
+
   it("openDetail selects the row and prefills the full edit form", () => {
     const component = asTestable(fixture);
     const row = makeRow({
@@ -454,50 +538,46 @@ describe("PendingIncidentsComponent", () => {
 
   it("keeps a vehicle tagged without its line in the vehicle options (shared reference options)", async () => {
     const component = asTestable(fixture);
-    component.referenceResource.reload();
-    fixture.detectChanges();
-    httpMock
-      .expectOne((r) => r.method === "POST")
-      .flush({
-        data: {
-          lines: [
-            {
-              id: "l1",
-              code: "KJL",
-              displayName: "Kelana Jaya",
-              vehicleTypes: [
-                {
-                  id: "t1",
-                  displayName: "Train",
-                  vehicles: [{ id: "v1", identificationNo: "18" }],
-                },
-              ],
-            },
-            {
-              id: "l2",
-              code: "AGL",
-              displayName: "Ampang",
-              vehicleTypes: [
-                {
-                  id: "t2",
-                  displayName: "Train",
-                  vehicles: [{ id: "v2", identificationNo: "42" }],
-                },
-              ],
-            },
-          ],
-          stations: [],
-          calendarIncidentCategories: [],
-        },
-      });
-    await fixture.whenStable();
-
     component.openDetail(
       makeRow({
         lines: [{ id: "l2", code: "AGL", displayName: "Ampang" }],
         vehicles: [{ id: "v1", identificationNo: "18" }],
       }),
     );
+    fixture.detectChanges();
+    httpMock.expectOne(isReferenceRequest).flush({
+      data: {
+        lines: [
+          {
+            id: "l1",
+            code: "KJL",
+            displayName: "Kelana Jaya",
+            vehicleTypes: [
+              {
+                id: "t1",
+                displayName: "Train",
+                vehicles: [{ id: "v1", identificationNo: "18" }],
+              },
+            ],
+          },
+          {
+            id: "l2",
+            code: "AGL",
+            displayName: "Ampang",
+            vehicleTypes: [
+              {
+                id: "t2",
+                displayName: "Train",
+                vehicles: [{ id: "v2", identificationNo: "42" }],
+              },
+            ],
+          },
+        ],
+        stations: [],
+        calendarIncidentCategories: [],
+      },
+    });
+    await fixture.whenStable();
 
     expect(component.vehicleOptions().map((option) => option.id)).toEqual(["v2", "v1"]);
   });
@@ -947,6 +1027,7 @@ describe("PendingIncidentsComponent", () => {
         }),
       );
       fixture.detectChanges();
+      answerReference();
       await fixture.whenStable();
       fixture.detectChanges();
     }
@@ -1010,6 +1091,7 @@ describe("PendingIncidentsComponent", () => {
         }),
       );
       fixture.detectChanges();
+      answerReference();
       await fixture.whenStable();
       fixture.detectChanges();
       const [firstBefore, secondBefore] = component.chronologies();
@@ -1057,6 +1139,7 @@ describe("PendingIncidentsComponent", () => {
         }),
       );
       fixture.detectChanges();
+      answerReference();
       await fixture.whenStable();
       fixture.detectChanges();
       return component.chronologies()[0].key;

@@ -1,6 +1,7 @@
 import { computed, inject, signal, type WritableSignal } from "@angular/core";
 import { GraphQLClient } from "../../../../core/graphql/graphql-client";
 import { ToastService } from "../../../../ui/toast/toast.service";
+import { InsidenReferenceStore } from "../../../insiden/data/insiden-reference.store";
 import {
   isoToOccurredAtInput,
   occurredAtInputToIso,
@@ -14,28 +15,21 @@ import {
   UpdateSocialMediaLinkData,
   UpdateSocialMediaLinkVars,
 } from "../data/insiden-console.queries";
-import {
-  indexCategoriesById,
-  indexLinesById,
-  indexStationsById,
-  indexVehiclesById,
-  type ReferenceData,
-} from "./link-reference.util";
 import type { LinksActions } from "./links-actions";
 
 /**
  * The links queue's detail sheet: the selected row, its edit form (the same field set as "Submit
  * a link"), Save, Delete and the sheet's status verbs, which call the row's own verbs. `links` is
- * the queue's rows, patched after a save or a delete; `referenceData` is the page's reference
- * read, which labels the tags of a saved row. Call in an injection context.
+ * the queue's rows, patched after a save or a delete; the shared `InsidenReferenceStore` labels the
+ * tags of a saved row. Call in an injection context.
  */
 export function injectLinkEditPanel(
   links: WritableSignal<SocialMediaLinkRow[]>,
   actions: LinksActions,
-  referenceData: () => ReferenceData,
 ) {
   const graphql = inject(GraphQLClient);
   const toast = inject(ToastService);
+  const reference = inject(InsidenReferenceStore);
 
   const selectedLink = signal<SocialMediaLinkRow | null>(null);
 
@@ -173,11 +167,10 @@ export function injectLinkEditPanel(
       ids
         .map((id) => lookup(id) ?? current.find((item) => item.id === id))
         .filter((x): x is T => x !== undefined);
-    const reference = referenceData();
-    const linesById = indexLinesById(reference);
-    const vehiclesById = indexVehiclesById(reference);
-    const stationsById = indexStationsById(reference);
-    const categoriesById = indexCategoriesById(reference);
+    const linesById = reference.linesById();
+    const vehiclesById = reference.vehiclesById();
+    const stationsById = reference.stationsById();
+    const categoriesById = reference.categoriesById();
     return {
       ...link,
       url: editUrl(),

@@ -1,7 +1,7 @@
-import { computed, linkedSignal, type Signal, type WritableSignal } from "@angular/core";
-import { graphqlResource } from "../../../core/graphql/graphql-client";
+import { computed, inject, linkedSignal, type Signal, type WritableSignal } from "@angular/core";
 import type { AssetMultiSelectOption } from "../asset-multi-select/asset-multi-select.component";
-import { INSIDEN_REFERENCE_QUERY, type InsidenReferenceQueryData } from "./insiden.queries";
+import type { InsidenReferenceQueryData } from "./insiden.queries";
+import { InsidenReferenceStore } from "./insiden-reference.store";
 
 type ReferenceLine = InsidenReferenceQueryData["lines"][number];
 
@@ -66,41 +66,26 @@ export function vehicleOptionsFor(
 }
 
 /**
- * The reference read the incident and link forms tag with (every line with its vehicles, every
- * station, every category) and the four option lists built from it. `resource` is the read itself,
- * for its loading, error and retry state. Call in an injection context: it starts the read.
+ * The option lists the incident and link forms (and the console editors) tag with, from the shared
+ * `InsidenReferenceStore` read: every line with its vehicles, every station, every category.
+ * `resource` is that read, for its loading, error and retry state. Only `vehicleOptions` depends on
+ * the caller's selection; the other lists are the store's, shared by every caller. It does not start
+ * the read: call `InsidenReferenceStore.start()` where the data is first needed. Call in an
+ * injection context.
  */
 export function injectInsidenReferenceOptions(
   selectedLineIds: Signal<readonly string[]>,
   selectedVehicleIds: Signal<readonly string[]>,
 ) {
-  const resource = graphqlResource<InsidenReferenceQueryData>(() => ({
-    query: INSIDEN_REFERENCE_QUERY,
-  }));
+  const store = inject(InsidenReferenceStore);
   return {
-    resource,
-    lineOptions: computed<AssetMultiSelectOption[]>(() =>
-      (resource.data()?.lines ?? []).map((line) => ({
-        id: line.id,
-        label: `${line.code} — ${line.displayName}`,
-      })),
-    ),
+    resource: store.resource,
+    lineOptions: store.lineOptions,
     vehicleOptions: computed(() =>
-      vehicleOptionsFor(resource.data()?.lines ?? [], selectedLineIds(), selectedVehicleIds()),
+      vehicleOptionsFor(store.lines(), selectedLineIds(), selectedVehicleIds()),
     ),
-    stationOptions: computed<AssetMultiSelectOption[]>(() =>
-      (resource.data()?.stations ?? []).map((station) => ({
-        id: station.id,
-        label: station.displayName,
-        parentCodes: (station.lines ?? []).map((line) => line.code),
-      })),
-    ),
-    categoryOptions: computed<AssetMultiSelectOption[]>(() =>
-      (resource.data()?.calendarIncidentCategories ?? []).map((category) => ({
-        id: category.id,
-        label: category.name,
-      })),
-    ),
+    stationOptions: store.stationOptions,
+    categoryOptions: store.categoryOptions,
   };
 }
 

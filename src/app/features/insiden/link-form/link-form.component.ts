@@ -29,6 +29,7 @@ import {
   injectDefaultCategory,
   injectInsidenReferenceOptions,
 } from "../data/insiden-reference-options";
+import { InsidenReferenceStore } from "../data/insiden-reference.store";
 import { isoToOccurredAtInput, occurredAtInputToIso } from "../data/link-occurred-at.util";
 import { LinkSheetService } from "../data/link-sheet.service";
 import {
@@ -300,6 +301,10 @@ export class LinkFormComponent {
   private _prefillApplied = false;
 
   constructor() {
+    // The form is created on the first open, so this is where the app-lifetime reference read
+    // starts; a form (or console page) opened later finds it answered.
+    inject(InsidenReferenceStore).start();
+
     // The form is created lazily, so on a cold first open the sheet's focus trap has already
     // captured focus (onto the footer's "Clear form") before this exists: move it in once rendered.
     // On a warm open this re-focuses the control the trap chose, so it is harmless.

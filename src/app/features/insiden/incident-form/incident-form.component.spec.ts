@@ -132,14 +132,8 @@ describe("IncidentFormComponent", () => {
   let fixture: ComponentFixture<IncidentFormComponent>;
   let httpMock: HttpTestingController;
 
-  beforeEach(async () => {
-    requestMock = vi.fn().mockResolvedValue({ createCalendarIncident: { ok: true, id: 42 } });
-    extractMock = vi.fn();
-    summarizeMock = vi.fn();
-    toastMocks = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
-    authMocks = { isLoggedIn: vi.fn(() => true), isAdmin: vi.fn(() => false) };
-
-    await TestBed.configureTestingModule({
+  function configureTestingModule(): Promise<void> {
+    return TestBed.configureTestingModule({
       imports: [IncidentFormComponent],
       providers: [
         provideZonelessChangeDetection(),
@@ -157,6 +151,16 @@ describe("IncidentFormComponent", () => {
         },
       ],
     }).compileComponents();
+  }
+
+  beforeEach(async () => {
+    requestMock = vi.fn().mockResolvedValue({ createCalendarIncident: { ok: true, id: 42 } });
+    extractMock = vi.fn();
+    summarizeMock = vi.fn();
+    toastMocks = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
+    authMocks = { isLoggedIn: vi.fn(() => true), isAdmin: vi.fn(() => false) };
+
+    await configureTestingModule();
 
     sheet = TestBed.inject(IncidentSheetService);
     httpMock = TestBed.inject(HttpTestingController);
@@ -1238,7 +1242,12 @@ describe("IncidentFormComponent", () => {
     });
 
     it("says so, and selects nothing, when the lines and stations have not loaded", async () => {
-      // A fresh form whose reference read fails, so there are no lines or stations to compare with.
+      // A cold app (a new module, so a new reference store: beforeEach already answered the shared
+      // one) whose reference read fails, so there are no lines or stations to compare with.
+      TestBed.resetTestingModule();
+      await configureTestingModule();
+      sheet = TestBed.inject(IncidentSheetService);
+      httpMock = TestBed.inject(HttpTestingController);
       fixture = TestBed.createComponent(IncidentFormComponent);
       fixture.detectChanges();
       httpMock

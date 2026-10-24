@@ -65,12 +65,8 @@ describe("LinkFormComponent", () => {
   let fixture: ComponentFixture<LinkFormComponent>;
   let httpMock: HttpTestingController;
 
-  beforeEach(async () => {
-    requestMock = vi.fn().mockResolvedValue({ submitSocialMediaLink: { ok: true } });
-    toastMocks = { success: vi.fn(), error: vi.fn() };
-    authMocks = { isLoggedIn: vi.fn(() => true), isAdmin: vi.fn(() => false) };
-
-    await TestBed.configureTestingModule({
+  function configureTestingModule(): Promise<void> {
+    return TestBed.configureTestingModule({
       imports: [LinkFormComponent],
       providers: [
         provideZonelessChangeDetection(),
@@ -83,6 +79,14 @@ describe("LinkFormComponent", () => {
         { provide: ToastService, useValue: toastMocks },
       ],
     }).compileComponents();
+  }
+
+  beforeEach(async () => {
+    requestMock = vi.fn().mockResolvedValue({ submitSocialMediaLink: { ok: true } });
+    toastMocks = { success: vi.fn(), error: vi.fn() };
+    authMocks = { isLoggedIn: vi.fn(() => true), isAdmin: vi.fn(() => false) };
+
+    await configureTestingModule();
 
     sheet = TestBed.inject(LinkSheetService);
     httpMock = TestBed.inject(HttpTestingController);
@@ -590,8 +594,16 @@ describe("LinkFormComponent", () => {
   });
 
   describe("when created lazily by the sheet", () => {
-    // The sheet creates this form only once it opens, so these build a second instance after the
-    // beforeEach one (whose reference read was already answered).
+    // The sheet creates this form only once it opens, and the form is what starts the app's
+    // reference read. The outer beforeEach already did and answered it, so start over with a new
+    // module (and so a new reference store): the form built here is the cold first open.
+    beforeEach(async () => {
+      TestBed.resetTestingModule();
+      await configureTestingModule();
+      sheet = TestBed.inject(LinkSheetService);
+      httpMock = TestBed.inject(HttpTestingController);
+    });
+
     function createLate(): { late: ComponentFixture<LinkFormComponent>; read: TestRequest } {
       const late = TestBed.createComponent(LinkFormComponent);
       late.detectChanges();

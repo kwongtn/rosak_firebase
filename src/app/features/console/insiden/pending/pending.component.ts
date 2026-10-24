@@ -29,6 +29,7 @@ import { ConsoleNavComponent } from "../../console-nav.component";
 import { AssetMultiSelectComponent } from "../../../insiden/asset-multi-select/asset-multi-select.component";
 import { CalendarIncidentSeverity } from "../../../insiden/data/insiden.queries";
 import { injectInsidenReferenceOptions } from "../../../insiden/data/insiden-reference-options";
+import { InsidenReferenceStore } from "../../../insiden/data/insiden-reference.store";
 import {
   type ExtractedIncidentData,
   IncidentAiService,
@@ -83,12 +84,6 @@ import {
   type ChronologyPatch,
 } from "./pending-chronology-editor.component";
 import { PendingDeletionRequestsComponent } from "./pending-deletion-requests.component";
-import {
-  indexCategoriesById,
-  indexLinesById,
-  indexStationsById,
-  indexVehiclesById,
-} from "../links/link-reference.util";
 import {
   asCalendarIncident,
   buildUpdatedIncidentRow,
@@ -246,8 +241,12 @@ export class PendingIncidentsComponent {
   protected readonly selectedStationIds = signal<string[]>([]);
   protected readonly selectedCategoryIds = signal<string[]>([]);
 
-  /** The reference read and option lists the public forms use (`injectInsidenReferenceOptions`), so
-   *  a vehicle tagged without its line stays listed here too. */
+  /** The shared reference read (`InsidenReferenceStore`): it starts when the first row is opened
+   *  (`openDetail`), not at page load, and a later page or form finds it answered. */
+  private readonly referenceStore = inject(InsidenReferenceStore);
+
+  /** The option lists the public forms use (`injectInsidenReferenceOptions`), so a vehicle tagged
+   *  without its line stays listed here too. */
   private readonly reference = injectInsidenReferenceOptions(
     this.selectedLineIds,
     this.selectedVehicleIds,
@@ -332,6 +331,7 @@ export class PendingIncidentsComponent {
    *  chronologies sorted by `order` as local drafts with fresh keys, and the affected-asset ids
    *  seeded into the multi-selects. */
   protected openDetail(row: PendingIncident): void {
+    this.referenceStore.start();
     const mapped = incidentToForm(row, this.nextKey);
     this.nextKey += mapped.chronologies.length;
     this.selectedRow.set(row);
@@ -729,7 +729,6 @@ export class PendingIncidentsComponent {
         // Nothing was sent — the amended payload stays in the panel.
         return;
       }
-      const reference = this.referenceResource.data();
       const updated = buildUpdatedIncidentRow({
         row,
         model: this.model(),
@@ -739,10 +738,10 @@ export class PendingIncidentsComponent {
         selectedVehicleIds: this.selectedVehicleIds(),
         selectedStationIds: this.selectedStationIds(),
         selectedCategoryIds: this.selectedCategoryIds(),
-        linesById: indexLinesById(reference),
-        vehiclesById: indexVehiclesById(reference),
-        stationsById: indexStationsById(reference),
-        categoriesById: indexCategoriesById(reference),
+        linesById: this.referenceStore.linesById(),
+        vehiclesById: this.referenceStore.vehiclesById(),
+        stationsById: this.referenceStore.stationsById(),
+        categoriesById: this.referenceStore.categoriesById(),
       });
       this.rows.update((rows) => rows.map((r) => (r.id === row.id ? updated : r)));
       this.selectedRow.set(updated);

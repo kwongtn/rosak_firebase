@@ -43,6 +43,7 @@ import {
   injectDefaultCategory,
   injectInsidenReferenceOptions,
 } from "../data/insiden-reference-options";
+import { InsidenReferenceStore } from "../data/insiden-reference.store";
 import {
   canMoveDown,
   canMoveUp,
@@ -303,6 +304,10 @@ export class IncidentFormComponent {
   private _hydratedIncidentId: string | null = null;
 
   constructor() {
+    // The form is created on the first open, so this is where the app-lifetime reference read
+    // starts; a form (or console page) opened later finds it answered.
+    inject(InsidenReferenceStore).start();
+
     // Hydrate from `editTarget` once per open: `IncidentSheetService.open(incident)` is the
     // Task 12 edit entry point (also callable as `hydrate()` directly). The reference
     // resource arriving later does NOT re-trigger — the effect only depends on the target.

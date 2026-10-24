@@ -1,5 +1,5 @@
 import { DatePipe } from "@angular/common";
-import { Component, computed } from "@angular/core";
+import { Component, computed, inject } from "@angular/core";
 import { eventValue } from "../../../../core/util/dom-event.util";
 import { HlmBadge } from "../../../../ui/badge/badge";
 import { HlmButton } from "../../../../ui/button/button";
@@ -16,17 +16,13 @@ import { ConsoleNavComponent } from "../../console-nav.component";
 import { LinkQueueRowComponent } from "./link-queue-row.component";
 import { LinksFilterBarComponent } from "./links-filter-bar.component";
 import { LinksSelectionToolbarComponent } from "./links-selection-toolbar.component";
-import {
-  filterStationOptionsOf,
-  filterVehicleOptionsOf,
-  indexLinesById,
-  vehicleParentCodesOf,
-} from "./link-reference.util";
+import { filterStationOptionsOf, filterVehicleOptionsOf } from "./link-reference.util";
 import {
   AssetMultiSelectComponent,
   type AssetMultiSelectOption,
 } from "../../../insiden/asset-multi-select/asset-multi-select.component";
 import { injectInsidenReferenceOptions } from "../../../insiden/data/insiden-reference-options";
+import { InsidenReferenceStore } from "../../../insiden/data/insiden-reference.store";
 import { isSameMinute } from "../data/same-minute.util";
 import { threadLabel } from "../../../insiden/data/link-thread-selection.util";
 import { injectLinksQueue } from "./links-queue";
@@ -266,9 +262,10 @@ export class SocialMediaLinksComponent {
   private readonly queue = injectLinksQueue();
   private readonly tree = useLinksTree(this.queue.links, this.queue.queueIsComplete);
   private readonly actions = injectLinksActions(this.queue, this.tree);
-  private readonly panel = injectLinkEditPanel(this.queue.links, this.actions, () =>
-    this.referenceResource.data(),
-  );
+  private readonly panel = injectLinkEditPanel(this.queue.links, this.actions);
+  /** The shared reference read (`InsidenReferenceStore`): the filter bar and the edit sheet's tags
+   *  both need it from the first paint, so the constructor starts it. */
+  private readonly referenceStore = inject(InsidenReferenceStore);
   /** The edit form's tag options, built like the public link form's (`injectInsidenReferenceOptions`),
    *  so a vehicle tagged without its line stays listed and removable. */
   private readonly reference = injectInsidenReferenceOptions(
@@ -393,18 +390,12 @@ export class SocialMediaLinksComponent {
     () => this.referenceResource.data()?.calendarIncidentCategories ?? [],
   );
 
-  private readonly _linesById = computed(() => indexLinesById(this.referenceResource.data()));
-
-  private readonly _vehicleParentCodes = computed(() =>
-    vehicleParentCodesOf(this.referenceResource.data()),
-  );
-
   protected readonly filterVehicleOptions = computed<AssetMultiSelectOption[]>(() =>
     filterVehicleOptionsOf(
       this.referenceResource.data(),
       this.filterLineId(),
-      this._linesById(),
-      this._vehicleParentCodes(),
+      this.referenceStore.linesById(),
+      this.referenceStore.vehicleParentCodes(),
     ),
   );
 
@@ -413,6 +404,7 @@ export class SocialMediaLinksComponent {
   );
 
   constructor() {
+    this.referenceStore.start();
     this.queue.load();
   }
 }
