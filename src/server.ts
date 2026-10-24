@@ -10,7 +10,7 @@ import express from "express";
 import { join, relative } from "node:path";
 import { environment } from "./environments/environment";
 import { sentrySharedOptions } from "./sentry-options";
-import { homeCacheControl, staticCacheControl } from "./server-cache-control";
+import { ssrCacheControl, staticCacheControl } from "./server-cache-control";
 import { createGtfsProxyHandler } from "./server-gtfs-proxy";
 
 // As early as possible, before anything below it that could throw — this is the SSR-side
@@ -71,12 +71,7 @@ app.use((req, res, next) => {
       if (!response) {
         return next();
       }
-      const cacheControl = homeCacheControl(
-        req.method,
-        req.path,
-        response.status,
-        response.headers.get("cache-control"),
-      );
+      const cacheControl = ssrCacheControl(req.method, req.path, response.status, response.headers);
       if (cacheControl) {
         response.headers.set("Cache-Control", cacheControl);
       }

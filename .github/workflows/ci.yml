@@ -221,6 +221,7 @@ jobs:
             if [ -n "${3:-}" ] && ! grep -qi "^$3:" "$RUNNER_TEMP/headers.txt"; then echo "FAIL $1: no $3 header"; fail=1; fi
           }
           check / 200 cache-control
+          check /methodology 200 cache-control
           check /about 200
           check /nope 404
 
