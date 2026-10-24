@@ -983,6 +983,9 @@ describe("SocialMediaLinksComponent", () => {
     // Row A is mid-write; the queue as a whole is not.
     expect(component.isLoading()).toBe(false);
     expect([...component.busyIds()]).toEqual(["a"]);
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll("tbody tr");
+    expect(rows[0].getAttribute("aria-busy")).toBe("true");
+    expect(rows[1].hasAttribute("aria-busy")).toBe(false);
     expect(buttonInRow(0, "Hide")?.disabled).toBe(true);
     expect(buttonInRow(0, "Mark completed")?.disabled).toBe(true);
     expect(buttonInRow(1, "Hide")?.disabled).toBe(false);
@@ -997,6 +1000,7 @@ describe("SocialMediaLinksComponent", () => {
       ["b", "LIVE"],
     ]);
     expect(buttonInRow(0, "Unhide")?.disabled).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).querySelector("tbody [aria-busy]")).toBeNull();
     expect(callsFor("socialMediaLinks")).toHaveLength(0);
   });
 

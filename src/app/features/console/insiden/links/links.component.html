@@ -127,6 +127,7 @@
                 hlmTr
                 class="cursor-pointer hover:bg-muted"
                 [class.bg-muted/40]="depthOf(link) > 0"
+                [attr.aria-busy]="busyIds().has(link.id) || null"
                 [attr.tabindex]="0"
                 (click)="openLinkDetail(link)"
                 (keydown.enter)="openLinkDetail(link)"
