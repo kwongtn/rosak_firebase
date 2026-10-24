@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../testing/naive-myt";
 import { METHODOLOGY_CONSTANTS } from "./methodology.constants";
 import {
   isReviewStale,
@@ -203,6 +204,7 @@ describe("methodology render util: section", () => {
 });
 
 describe("methodology render util: isReviewStale", () => {
+  // 08:00 MYT on 22 October: the due day of a 2026-04-22 stamp, still not stale.
   const NOW = new Date("2026-10-22T00:00:00Z");
 
   it("is stale only once the date is more than STALE_REVIEW_MONTHS (6) old", () => {
@@ -221,3 +223,40 @@ describe("methodology render util: isReviewStale", () => {
     expect(isReviewStale("2999-01-01")).toBe(false);
   });
 });
+
+describe.each(SPEC_ZONES)(
+  "methodology render util: isReviewStale at the Kuala Lumpur day boundary in TZ=%s",
+  (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    // A 2026-04-22 stamp is due on 2026-10-22, six months on.
+    const STAMP = "2026-04-22";
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("is not stale at any hour of the due day in Kuala Lumpur", () => {
+      expect(isReviewStale(STAMP, mytInstant("2026-10-22", "00:00:00"))).toBe(false);
+      // Past 08:00 MYT is past 00:00 UTC, the instant a UTC-midnight comparison would flip on.
+      expect(isReviewStale(STAMP, mytInstant("2026-10-22", "12:00:00"))).toBe(false);
+      expect(isReviewStale(STAMP, mytInstant("2026-10-22", "23:59:59"))).toBe(false);
+    });
+
+    it("turns stale at 00:00 Kuala Lumpur on the day after the due day", () => {
+      expect(isReviewStale(STAMP, mytInstant("2026-10-23", "00:00:00"))).toBe(true);
+      expect(isReviewStale(STAMP, mytInstant("2026-10-23", "07:59:59"))).toBe(true);
+    });
+
+    it("never marks an unparseable date, at any hour", () => {
+      expect(isReviewStale("not a date", mytInstant("2026-10-23", "00:00:00"))).toBe(false);
+      expect(isReviewStale("", mytInstant("2026-10-23", "12:00:00"))).toBe(false);
+    });
+  },
+);

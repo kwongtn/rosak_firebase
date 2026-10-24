@@ -1,3 +1,4 @@
+import { klDateKey } from "../time/kl-date";
 import {
   METRIC_DOCS,
   METHODOLOGY_SECTIONS,
@@ -70,9 +71,14 @@ export function section(id: string): MethodologySection {
  * Whether a `lastReviewed` date (ISO `YYYY-MM-DD`) is more than `STALE_REVIEW_MONTHS` before `now`.
  * It marks an entry on the page and never fails a build, because the calendar must not break CI.
  * An unparseable date is not stale.
+ *
+ * Counted in whole Kuala Lumpur days, the frame the registry is stamped in: the due day is the stamp
+ * plus the months, and the entry is stale from the Kuala Lumpur day AFTER it (exactly six months is
+ * not yet), so the flag flips at 00:00 MYT. Both sides are UTC-midnight carriers of a calendar day,
+ * so the process zone never enters.
  */
 export function isReviewStale(lastReviewed: string, now: Date = new Date()): boolean {
   const due = new Date(lastReviewed);
   due.setUTCMonth(due.getUTCMonth() + Number(METHODOLOGY_CONSTANTS["STALE_REVIEW_MONTHS"].value));
-  return now.getTime() > due.getTime();
+  return Date.parse(klDateKey(now.getTime())) > due.getTime();
 }
