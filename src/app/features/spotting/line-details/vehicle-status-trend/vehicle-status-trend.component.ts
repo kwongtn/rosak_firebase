@@ -6,7 +6,7 @@ import { ANONYMOUS } from "../../../../core/http/auth.interceptor";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
 import { klDateKey } from "../../../../core/time/kl-date";
 import { deepEqual } from "../../../../core/util/deep-equal.util";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { HlmButton } from "../../../../ui/button/button";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { VehicleStatus } from "../../../../core/graphql/types";
@@ -372,7 +372,7 @@ export class VehicleStatusTrendComponent {
 
   constructor() {
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.resource.reload();
     });
   }

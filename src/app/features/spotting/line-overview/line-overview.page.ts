@@ -28,7 +28,7 @@ import { ToastService } from "../../../ui/toast/toast.service";
 import { LineStatusBadge } from "../../../domain-ui/line-status-badge/line-status-badge";
 import { VehicleStatus } from "../../../core/graphql/types";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
-import { isSpottingLineRoute } from "../data/spotting-route-patterns";
+import { lineRouteOf } from "../data/spotting-route-patterns";
 import {
   VEHICLE_TYPES_QUERY,
   VehicleTypesQueryData,
@@ -299,7 +299,7 @@ export class LineOverviewPage {
 
   constructor() {
     // Revalidate silently on return; the keep-alive page retains its existing data.
-    revalidateOnReturn(isSpottingLineRoute, () => this.vehicleTypesResource.reload());
+    revalidateOnReturn(lineRouteOf(this.lineId), () => this.vehicleTypesResource.reload());
 
     // Top rootMargin = vehicle-list's own sticky offset (nav + this page's sticky row,
     // *measured*, not guessed — see stickyBarHeight above). That shifts the observer's

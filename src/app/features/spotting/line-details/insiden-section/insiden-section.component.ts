@@ -3,7 +3,7 @@ import { Router } from "@angular/router";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { PollingSource } from "../../../../core/polling/polling-source";
 import { revalidateOnReturn, urlPath } from "../../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { HlmButton } from "../../../../ui/button/button";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { RetryBannerComponent } from "../../../../ui/retry-banner/retry-banner.component";
@@ -215,11 +215,13 @@ export class InsidenSectionComponent {
   });
 
   private readonly router = inject(Router);
+  private readonly isMyRoute = detailsRouteOf(this.lineId);
 
   protected readonly polling = new PollingSource(() => {
     // Keep-alive detaches this page behind other routes; revalidateOnReturn already refreshes it on
-    // return, so skip the beat while it is not the active route instead of polling invisibly.
-    if (isSpottingDetailsRoute(urlPath(this.router.url))) {
+    // return, so skip the beat while this line's details are not the active route instead of
+    // polling invisibly (another line's details URL does not count).
+    if (this.isMyRoute(urlPath(this.router.url))) {
       this.reload();
     }
   });
@@ -231,7 +233,7 @@ export class InsidenSectionComponent {
   constructor() {
     this.polling.setIntervalMs(DEFAULT_REFRESH_MS);
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(this.isMyRoute, () => {
       this.reload();
     });
   }

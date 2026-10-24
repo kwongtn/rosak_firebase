@@ -20,7 +20,7 @@ import {
   toSpottingActivityPoints,
 } from "../../../domain-ui/spotting-activity-heatmap/spotting-activity-heatmap";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
-import { isSpottingVehicleRoute } from "../data/spotting-route-patterns";
+import { vehicleRouteOf } from "../data/spotting-route-patterns";
 import {
   VEHICLE_HEADER_QUERY,
   VEHICLE_SPOTTING_HISTORY_QUERY,
@@ -279,7 +279,7 @@ export class VehicleDetailPage {
 
   constructor() {
     // Refresh retained page data after returning from outside the vehicle route.
-    revalidateOnReturn(isSpottingVehicleRoute, () => {
+    revalidateOnReturn(vehicleRouteOf({ lineId: this.lineId, vehicleId: this.vehicleId }), () => {
       this.vehicleResource.reload();
       this.vehicleTypesResource.reload();
       this.spottingHistoryResource.reload();

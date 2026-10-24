@@ -15,7 +15,7 @@ import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { klDateKey } from "../../../core/time/kl-date";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../data/spotting-route-patterns";
+import { detailsRouteOf } from "../data/spotting-route-patterns";
 import { observeHeight } from "../../../core/dom/observe-height";
 import { HlmBadge } from "../../../ui/badge/badge";
 import { HlmButton } from "../../../ui/button/button";
@@ -510,7 +510,7 @@ export class LineDetailsPage {
     const destroyRef = inject(DestroyRef);
 
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.vehicleTypesResource.reload();
       this.boundsResource.reload();
     });

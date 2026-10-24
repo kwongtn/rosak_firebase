@@ -3,7 +3,7 @@ import { RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../../core/composables/is-browser";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { AssetStatusBadge } from "../../../../domain-ui/asset-status-badge/asset-status-badge";
 import { HlmBadge } from "../../../../ui/badge/badge";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
@@ -163,7 +163,7 @@ export class StationAssetsSectionComponent {
 
   constructor() {
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.resource.reload();
     });
   }

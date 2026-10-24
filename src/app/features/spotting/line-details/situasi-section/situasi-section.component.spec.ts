@@ -2,7 +2,8 @@ import { provideZonelessChangeDetection } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Router } from "@angular/router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../../../core/auth/auth.service";
 import { ToastService } from "../../../../ui/toast/toast.service";
@@ -210,5 +211,56 @@ describe("SituasiSectionComponent vote overlay", () => {
 
     req.flush({ data: linksData([]) });
     await fixture.whenStable();
+  });
+});
+
+describe("SituasiSectionComponent polling", () => {
+  let httpMock: HttpTestingController;
+  let routerUrl: string;
+
+  const isLinksRequest = (r: { method: string; body: { query: string } | null }): boolean =>
+    r.method === "POST" && !!r.body?.query.includes("PublicSocialMediaLinks");
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [SituasiSectionComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        {
+          provide: AuthService,
+          useValue: { isLoggedIn: () => false, isAdmin: () => false, user: () => null },
+        },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+    routerUrl = "/spotting/4/details/situasi";
+    vi.spyOn(TestBed.inject(Router), "url", "get").mockImplementation(() => routerUrl);
+    const fixture = TestBed.createComponent(SituasiSectionComponent);
+    fixture.componentRef.setInput("lineId", "4");
+    fixture.detectChanges();
+    TestBed.tick();
+    httpMock.expectOne(isLinksRequest).flush({ data: linksData([]) });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    httpMock.verify();
+  });
+
+  it("skips the beat while another line's details page is on screen, and polls again on its own", () => {
+    // A kept-alive details page for line 4 still has this timer while line 6 is shown.
+    routerUrl = "/spotting/6/details/situasi";
+    vi.advanceTimersByTime(30_000);
+    TestBed.tick();
+    httpMock.expectNone(isLinksRequest);
+
+    routerUrl = "/spotting/4/details/situasi";
+    vi.advanceTimersByTime(30_000);
+    TestBed.tick();
+    httpMock.expectOne(isLinksRequest).flush({ data: linksData([]) });
   });
 });

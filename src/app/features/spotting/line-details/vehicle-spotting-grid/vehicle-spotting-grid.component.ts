@@ -16,7 +16,7 @@ import { injectIsBrowser } from "../../../../core/composables/is-browser";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { VehicleStatus } from "../../../../core/graphql/types";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { SpottingCountTooltipComponent } from "../../../../domain-ui/spotting-activity-heatmap/spotting-count-tooltip.component";
 import { RetryBannerComponent } from "../../../../ui/retry-banner/retry-banner.component";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
@@ -697,7 +697,7 @@ export class VehicleSpottingGridComponent {
     const destroyRef = inject(DestroyRef);
 
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.resource.reload();
     });
 

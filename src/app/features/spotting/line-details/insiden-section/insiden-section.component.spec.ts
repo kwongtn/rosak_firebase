@@ -218,6 +218,34 @@ describe("InsidenSectionComponent", () => {
     await fixture.whenStable();
   });
 
+  it("skips the refresh beat while another line's details page is shown, and refreshes on its own line", async () => {
+    await answerCards(await bootWith(refs(3)));
+    const router = TestBed.inject(Router);
+
+    // A kept-alive page for line 4 still hears the beat while line 6's details are on screen.
+    await router.navigateByUrl("/spotting/6/details/insiden");
+    button("Refresh now")?.click();
+    TestBed.tick();
+    httpMock.expectNone(isRefsRead);
+    httpMock.expectNone(isCardsRead);
+
+    // Back on its own line it reads once (a return), and its beat reads both again.
+    await router.navigateByUrl("/spotting/4/details/insiden");
+    TestBed.tick();
+    httpMock.expectOne(isRefsRead).flush({ data: { calendarIncidents: refs(3) } });
+    httpMock.expectOne(isCardsRead).flush({
+      data: { calendarIncidents: ["3", "2", "1"].map(fullIncident) },
+    });
+    await fixture.whenStable();
+    button("Refresh now")?.click();
+    TestBed.tick();
+    httpMock.expectOne(isRefsRead).flush({ data: { calendarIncidents: refs(3) } });
+    httpMock.expectOne(isCardsRead).flush({
+      data: { calendarIncidents: ["3", "2", "1"].map(fullIncident) },
+    });
+    await fixture.whenStable();
+  });
+
   it("starts again from one page when the line changes", async () => {
     await answerCards(await bootWith(refs(25)));
     showMoreButton()?.click();
