@@ -147,6 +147,9 @@ const linkFormSchema = schema<LinkFormModel>((f) => {
             <span class="text-muted-foreground text-xs whitespace-nowrap">(optional)</span>
           </span>
           <input hlmInput type="datetime-local" [formField]="linkForm.occurredAt" />
+          <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+            Malaysia time (UTC+8)
+          </p>
           <p class="text-muted-foreground text-xs">
             Leave blank to use the report time. You can correct this later.
           </p>

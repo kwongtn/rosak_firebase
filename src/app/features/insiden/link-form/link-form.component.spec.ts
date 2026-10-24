@@ -418,6 +418,16 @@ describe("LinkFormComponent", () => {
       expect(vars.input.occurredAt).not.toContain("+");
     });
 
+    it("says the field is Malaysia time, since the rider's own clock may not be", async () => {
+      sheet.open();
+      await settle(fixture);
+
+      const hint = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="kl-time-hint"]',
+      );
+      expect(hint?.textContent?.trim()).toBe("Malaysia time (UTC+8)");
+    });
+
     it("never reads the report instant (`created`) into the field — they are different things", async () => {
       // Guards a plausible-looking "helpful" default: pre-filling the box with now() would make
       // the rider's backdated post land at report time and would break SSR (two different

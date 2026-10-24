@@ -84,6 +84,9 @@
           <label class="flex min-w-0 flex-col gap-1.5 text-sm">
             Start
             <input hlmInput type="datetime-local" [formField]="incidentForm.startDatetime" />
+            <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+              Malaysia time (UTC+8)
+            </p>
             @if (incidentForm.startDatetime().invalid() && incidentForm.startDatetime().touched()) {
               <p class="text-destructive text-xs">
                 {{ incidentForm.startDatetime().errors()[0]?.message }}
@@ -96,6 +99,9 @@
               <span class="text-muted-foreground text-xs whitespace-nowrap">(optional)</span>
             </span>
             <input hlmInput type="datetime-local" [formField]="incidentForm.endDatetime" />
+            <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+              Malaysia time (UTC+8)
+            </p>
             @if (incidentForm.endDatetime().invalid() && incidentForm.endDatetime().touched()) {
               <p class="text-destructive text-xs">
                 {{ incidentForm.endDatetime().errors()[0]?.message }}
@@ -375,14 +381,19 @@
                       <option [value]="indicator">{{ indicatorLabel(indicator) }}</option>
                     }
                   </select>
-                  <input
-                    hlmInput
-                    type="datetime-local"
-                    class="min-w-0 flex-1 text-sm"
-                    [disabled]="isExtracting(chronology.key)"
-                    [value]="chronology.datetime"
-                    (input)="editChronology(chronology.key, 'datetime', $event)"
-                  />
+                  <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <input
+                      hlmInput
+                      type="datetime-local"
+                      class="text-sm"
+                      [disabled]="isExtracting(chronology.key)"
+                      [value]="chronology.datetime"
+                      (input)="editChronology(chronology.key, 'datetime', $event)"
+                    />
+                    <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+                      Malaysia time (UTC+8)
+                    </p>
+                  </div>
                 </div>
                 <div class="flex items-center gap-2">
                   <input

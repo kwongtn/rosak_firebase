@@ -520,6 +520,22 @@ describe("IncidentFormComponent", () => {
     });
   });
 
+  it("says under Start, End and every timeline time that they are Malaysia time", async () => {
+    sheet.open();
+    asTestable(fixture).chronologies.set([emptyChronology(0), emptyChronology(1)]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const hints = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '[data-testid="kl-time-hint"]',
+    );
+    // Start, End, and one for each of the two rows.
+    expect(Array.from(hints, (hint) => hint.textContent?.trim())).toEqual(
+      Array(4).fill("Malaysia time (UTC+8)"),
+    );
+  });
+
   it("chains submitCalendarIncident when the edit returns a revision id", async () => {
     requestMock.mockResolvedValueOnce({ updateCalendarIncident: { ok: true, id: "11" } });
     sheet.open(incidentFixture());
