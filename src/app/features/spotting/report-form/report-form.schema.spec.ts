@@ -1,8 +1,9 @@
 import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { form } from "@angular/forms/signals";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { emptyReportFormModel, reportFormSchema, type ReportFormModel } from "./report-form.schema";
 
 /** A form over `fields` on top of a model whose line and vehicle are already picked. */
@@ -113,5 +114,44 @@ describe("reportFormSchema", () => {
       status.set("");
       expect(tree().valid()).toBe(true);
     });
+  });
+});
+
+// The default date is a Kuala Lumpur calendar day the API stores as given, so it must not depend on
+// the zone the form runs in: UTC is the SSR server's, Kuala Lumpur the riders' browsers'.
+describe.each(SPEC_ZONES)("emptyReportFormModel's date in TZ=%s", (zone) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+  });
+
+  it("is today in Kuala Lumpur at 02:30, when UTC is still the day before", () => {
+    vi.setSystemTime(mytInstant("2026-10-24", "02:30:00"));
+
+    expect(emptyReportFormModel().spottingDate).toBe("2026-10-24");
+  });
+
+  it("turns over at 00:00 Kuala Lumpur, not at 08:00", () => {
+    vi.setSystemTime(mytInstant("2026-10-23", "23:59:59"));
+    expect(emptyReportFormModel().spottingDate).toBe("2026-10-23");
+
+    vi.setSystemTime(mytInstant("2026-10-24", "00:00:00"));
+    expect(emptyReportFormModel().spottingDate).toBe("2026-10-24");
+  });
+
+  it("turns the year over with Kuala Lumpur", () => {
+    vi.setSystemTime(mytInstant("2027-01-01", "03:00:00"));
+
+    expect(emptyReportFormModel().spottingDate).toBe("2027-01-01");
   });
 });

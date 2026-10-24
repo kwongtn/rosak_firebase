@@ -1,5 +1,6 @@
 import { required, schema, validateTree } from "@angular/forms/signals";
 import { SpottingType } from "../../../core/graphql/types";
+import { klDateKey } from "../../../core/time/kl-date";
 
 /** Vehicle statuses that may not normally be spottable: reporting one needs `sanityTest`. */
 export const ABNORMAL_VEHICLE_STATUSES: ReadonlySet<string> = new Set([
@@ -29,7 +30,8 @@ export function emptyReportFormModel(): ReportFormModel {
   return {
     lineId: "",
     vehicleId: "",
-    spottingDate: new Date().toISOString().slice(0, 10),
+    // A spotting is filed under a Kuala Lumpur calendar day, whatever zone the rider is in.
+    spottingDate: klDateKey(),
     status: "IN_SERVICE",
     type: "JUST_SPOTTING",
     atStation: "",
