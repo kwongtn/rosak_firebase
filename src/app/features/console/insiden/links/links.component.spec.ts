@@ -17,7 +17,6 @@ import {
 import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../../shell/app-footer/app-footer.component";
 import { SocialMediaLinksComponent } from "./links.component";
-import { dateInputToIsoStart, dateInputToIsoEnd } from "../data/date-range.util";
 import { isSameMinute } from "../data/same-minute.util";
 /* The real app-nav/footer pull in browser-only services (ThemeService needs
  * matchMedia); the shell chrome is irrelevant to these specs, so swap in
@@ -606,7 +605,7 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.filterStationId()).toBe("");
   });
 
-  it("converts the date range to ISO instants and omits them when cleared", async () => {
+  it("sends the picked days as naive Kuala Lumpur bounds and omits them when cleared", async () => {
     await initialLoadsSettled(asTestable(fixture));
     vi.useFakeTimers();
     requestMock.mockClear();
@@ -621,8 +620,8 @@ describe("SocialMediaLinksComponent", () => {
       search: undefined,
       categoryId: undefined,
       completed: false,
-      occurredAfter: dateInputToIsoStart("2026-08-01"),
-      occurredBefore: dateInputToIsoEnd("2026-08-03"),
+      occurredAfter: "2026-08-01T00:00:00",
+      occurredBefore: "2026-08-03T23:59:59.999999",
     });
 
     requestMock.mockClear();
