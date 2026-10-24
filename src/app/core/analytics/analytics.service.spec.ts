@@ -72,6 +72,9 @@ describe("AnalyticsService", () => {
   let router: Router;
 
   let routes: Routes;
+  /** `requestIdleCallback` for jsdom, which has none: a callback waits until a test runs it. */
+  let idle: (() => void)[];
+  let requestIdle: ReturnType<typeof vi.fn>;
 
   beforeAll(async () => {
     routes = await realRoutes(appRoutes);
@@ -82,6 +85,9 @@ describe("AnalyticsService", () => {
     sdk.initializeAnalytics.mockReturnValue(ANALYTICS);
     app.getApps.mockReturnValue([{ name: "[DEFAULT]" }]);
     document.title = "stale title";
+    idle = [];
+    requestIdle = vi.fn((callback: () => void) => idle.push(callback));
+    vi.stubGlobal("requestIdleCallback", requestIdle);
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter(routes)],
     });
@@ -90,14 +96,20 @@ describe("AnalyticsService", () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
     [...Object.values(sdk), ...Object.values(app)].forEach((mock) => mock.mockReset());
     document.title = "";
   });
 
-  /** Creates the service and runs the first render, which is what starts it. */
+  /** Runs the callbacks the service asked the browser to run when idle. */
+  const runIdle = () => idle.splice(0).forEach((callback) => callback());
+
+  /** Creates the service, runs the first render and then the idle callback, which start it. */
   async function start(): Promise<void> {
     TestBed.inject(AnalyticsService);
     TestBed.inject(ApplicationRef).tick();
+    runIdle();
     await vi.waitFor(() => expect(sdk.isSupported).toHaveBeenCalledTimes(1));
     // `start()` continues after the awaited `isSupported()`.
     await vi.waitFor(() => expect(sdk.setAnalyticsCollectionEnabled).toHaveBeenCalled());
@@ -148,12 +160,59 @@ describe("AnalyticsService", () => {
     expect(sdk.isSupported).not.toHaveBeenCalled();
 
     TestBed.inject(ApplicationRef).tick();
+    runIdle();
     await vi.waitFor(() => expect(pageViews()).toHaveLength(1));
 
     expect(pageViews()[0]).toMatchObject({
       page_path: "/station/:id",
       page_title: "MLPTF | Station",
     });
+  });
+
+  it("queues every navigation that ends before the SDK is up, then sends each exactly once, in order", async () => {
+    TestBed.inject(AnalyticsService);
+    await visit("/station/17");
+    await visit("/profile/abc");
+    TestBed.inject(ApplicationRef).tick();
+    await visit("/gallery");
+    expect(sdk.logEvent).not.toHaveBeenCalled();
+
+    runIdle();
+    await vi.waitFor(() => expect(pageViews()).toHaveLength(3));
+    await visit("/insiden");
+
+    expect(pageViews().map((view) => [view.page_path, view.page_title])).toEqual([
+      ["/station/:id", "MLPTF | Station"],
+      ["/profile/:id", "MLPTF | Profile"],
+      ["/gallery", "MLPTF | Gallery"],
+      ["/insiden", "MLPTF | Insiden"],
+    ]);
+  });
+
+  it("waits for the browser to be idle after the first render, without touching the SDK before", async () => {
+    TestBed.inject(AnalyticsService);
+    expect(requestIdle).not.toHaveBeenCalled();
+
+    TestBed.inject(ApplicationRef).tick();
+
+    expect(requestIdle).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { timeout: 2000 });
+    await Promise.resolve();
+    expect(app.getApps).not.toHaveBeenCalled();
+    expect(sdk.isSupported).not.toHaveBeenCalled();
+    expect(sdk.initializeAnalytics).not.toHaveBeenCalled();
+  });
+
+  it("starts after a delay where the browser has no requestIdleCallback (Safari)", async () => {
+    vi.stubGlobal("requestIdleCallback", undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    TestBed.inject(AnalyticsService);
+
+    TestBed.inject(ApplicationRef).tick();
+    vi.advanceTimersByTime(1999);
+    expect(sdk.isSupported).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    await vi.waitFor(() => expect(sdk.isSupported).toHaveBeenCalledTimes(1));
   });
 
   it("logs each later navigation with its own title", async () => {
@@ -188,10 +247,12 @@ describe("AnalyticsService", () => {
     expect(pageViews().at(-1)).toMatchObject({ page_path: pattern });
   });
 
-  it("does nothing when the browser cannot run Analytics", async () => {
+  it("does nothing when the browser cannot run Analytics, for the queued navigations and the later ones", async () => {
     sdk.isSupported.mockResolvedValue(false);
     TestBed.inject(AnalyticsService);
+    await visit("/station/17");
     TestBed.inject(ApplicationRef).tick();
+    runIdle();
     await vi.waitFor(() => expect(sdk.isSupported).toHaveBeenCalledTimes(1));
 
     await visit("/profile/abc");
@@ -234,6 +295,7 @@ describe("AnalyticsService", () => {
     TestBed.inject(ApplicationRef).tick();
     await Promise.resolve();
 
+    expect(requestIdle).not.toHaveBeenCalled();
     expect(sdk.isSupported).not.toHaveBeenCalled();
   });
 });

@@ -192,6 +192,15 @@ describe("app routes: what main.ts pulls into the initial bundle", () => {
       ),
     ).toEqual([]);
   });
+
+  it("imports no Firebase SDK package statically, so Analytics fetches its own on idle", () => {
+    // Firebase Analytics, installations and the Firebase app were about 57 kB of main.
+    const staticFirebaseImport = /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+["']firebase\//m;
+
+    expect(
+      eagerSourceFiles().filter((file) => staticFirebaseImport.test(fs.readFileSync(file, "utf8"))),
+    ).toEqual([]);
+  });
 });
 
 describe("app routes: which packages main.ts pulls into the initial bundle", () => {

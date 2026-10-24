@@ -1,20 +1,17 @@
 import { Injectable, afterNextRender, inject } from "@angular/core";
 import { ActivatedRouteSnapshot, NavigationEnd, Router } from "@angular/router";
 import { filter } from "rxjs";
-import { getApps, initializeApp } from "firebase/app";
-import {
-  Analytics,
-  initializeAnalytics,
-  isSupported,
-  logEvent,
-  setAnalyticsCollectionEnabled,
-} from "firebase/analytics";
 import { injectIsBrowser } from "../composables/is-browser";
 import { environment } from "../../../environments/environment";
 
-function firebaseApp() {
-  return getApps().length ? getApps()[0] : initializeApp(environment.firebase);
-}
+/**
+ * The longest a permanently busy page may keep Analytics from starting, and the wait in Safari, which
+ * has no `requestIdleCallback`.
+ */
+const IDLE_START_MS = 2000;
+
+/** The parameters of one `page_view` event. */
+type PageView = { page_path: string; page_location: string; page_title: string };
 
 /**
  * The route table's pattern for the current page, for `page_path`: `/profile/:id`, not
@@ -58,50 +55,83 @@ function routePattern(root: ActivatedRouteSnapshot): string {
  * URL (`utm_*`, `gclid`) do not reach GA4 and cannot drive attribution. That is deliberate: keeping
  * ids out of reports came first. If campaigns are ever run, pass those parameters on alone.
  *
- * Instantiated once by the root `App` component. Nothing touches the SDK until the first render has
- * finished (`afterNextRender`), so the gtag script does not compete with bootstrap, and only when
- * the browser can run Analytics at all (`isSupported()`: cookies and IndexedDB on).
+ * Instantiated once by the root `App` component. The SDK is not in the first-load bundle: nothing
+ * fetches or touches it until the browser is idle after the first render (`afterNextRender`, then
+ * `requestIdleCallback`), so the gtag script and the Firebase config call do not compete with
+ * bootstrap, and only when the browser can run Analytics at all (`isSupported()`: cookies and
+ * IndexedDB on). A navigation that ends before then is queued, and sent in order once the SDK is
+ * up, so each one is still logged exactly once.
  */
 @Injectable({ providedIn: "root" })
 export class AnalyticsService {
   private readonly isBrowser = injectIsBrowser();
   private readonly router = inject(Router);
+  /** Sends one `page_view`; set once the SDK is up. */
+  private send: ((view: PageView) => void) | undefined;
+  /** The `page_view`s of navigations that ended before the SDK was up, oldest first; `undefined`
+   * once the browser turned out not to support Analytics. */
+  private queued: PageView[] | undefined = [];
 
   constructor() {
-    if (this.isBrowser) {
-      afterNextRender(() => void this.start());
-    }
-  }
-
-  private async start(): Promise<void> {
-    if (!(await isSupported())) {
+    if (!this.isBrowser) {
       return;
-    }
-    const analytics = initializeAnalytics(firebaseApp(), { config: { send_page_view: false } });
-    // Off in development by default — same reasoning the old app's dev environment applied
-    // to Sentry before this session's own change to that: local runs shouldn't inflate real
-    // usage numbers. Unlike Sentry's dsn, though, there's no matching "the feature silently
-    // stops existing" risk here — logEvent() calls are always safe no-ops either way, so this
-    // is the one place in this app where dev genuinely should just stay quiet instead.
-    setAnalyticsCollectionEnabled(analytics, environment.production);
-
-    // The first navigation may have ended while the SDK was loading: log the page the rider is on.
-    if (this.router.navigated) {
-      this.trackPageView(analytics);
     }
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       // The router updates `document.title` right AFTER it emits NavigationEnd, in the same task:
       // one microtask later the title is the new page's.
-      .subscribe(() => queueMicrotask(() => this.trackPageView(analytics)));
+      .subscribe(() => queueMicrotask(() => this.record(this.pageView())));
+    afterNextRender(() => {
+      const start = () => void this.start();
+      if (typeof requestIdleCallback === "function") {
+        requestIdleCallback(start, { timeout: IDLE_START_MS });
+      } else {
+        setTimeout(start, IDLE_START_MS);
+      }
+    });
   }
 
-  private trackPageView(analytics: Analytics): void {
+  private async start(): Promise<void> {
+    // One after the other: two imports at once of a module a spec mocks can hand back the real one.
+    const { getApps, initializeApp } = await import("firebase/app");
+    const sdk = await import("firebase/analytics");
+    if (!(await sdk.isSupported())) {
+      this.queued = undefined;
+      return;
+    }
+    const analytics = sdk.initializeAnalytics(
+      getApps().length ? getApps()[0] : initializeApp(environment.firebase),
+      { config: { send_page_view: false } },
+    );
+    // Off in development by default — same reasoning the old app's dev environment applied
+    // to Sentry before this session's own change to that: local runs shouldn't inflate real
+    // usage numbers. Unlike Sentry's dsn, though, there's no matching "the feature silently
+    // stops existing" risk here — logEvent() calls are always safe no-ops either way, so this
+    // is the one place in this app where dev genuinely should just stay quiet instead.
+    sdk.setAnalyticsCollectionEnabled(analytics, environment.production);
+
+    this.send = (view) => sdk.logEvent(analytics, "page_view", view);
+    for (const view of this.queued ?? []) {
+      this.send(view);
+    }
+    this.queued = undefined;
+  }
+
+  /** Sends a `page_view` at once, or queues it until the SDK is up. Dropped where there is no SDK. */
+  private record(view: PageView): void {
+    if (this.send) {
+      this.send(view);
+    } else {
+      this.queued?.push(view);
+    }
+  }
+
+  private pageView(): PageView {
     const path = routePattern(this.router.routerState.snapshot.root);
-    logEvent(analytics, "page_view", {
+    return {
       page_path: path,
       page_location: window.location.origin + path,
       page_title: document.title,
-    });
+    };
   }
 }
