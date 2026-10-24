@@ -1,6 +1,7 @@
-import { formatDate } from "@angular/common";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { klDateKey } from "../../../core/time/kl-date";
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { groupFeedLinksByDay } from "./feed-day-groups.util";
 import { FeedLink } from "./home-feed-items";
 
@@ -45,19 +46,19 @@ function withoutOccurredAt(link: FeedLink): FeedLink {
   return { ...link, occurredAt: undefined } as unknown as FeedLink;
 }
 
-// Local (no timezone suffix) timestamps — `new Date()` parses these as local time, matching the
-// naive Asia/Kuala_Lumpur datetimes the backend sends.
-const NOW = new Date(2026, 8, 30, 12, 0, 0); // 2026-09-30 local noon
+// The timestamps are naive Asia/Kuala_Lumpur wall times, as the backend sends them, and "today" is
+// the Kuala Lumpur day key the caller passes, so no case below depends on the clock or the zone.
+const TODAY = "2026-09-30";
 
 describe("groupFeedLinksByDay", () => {
   it("returns no groups for an empty list", () => {
-    expect(groupFeedLinksByDay([], NOW)).toEqual([]);
+    expect(groupFeedLinksByDay([], TODAY)).toEqual([]);
   });
 
   it("labels the current day Today and the day before Yesterday", () => {
     const groups = groupFeedLinksByDay(
       [makeLink("a", "2026-09-30T09:00:00"), makeLink("b", "2026-09-29T22:00:00")],
-      NOW,
+      TODAY,
     );
 
     expect(groups.map((g) => g.key)).toEqual(["2026-09-30", "2026-09-29"]);
@@ -65,9 +66,9 @@ describe("groupFeedLinksByDay", () => {
   });
 
   it("formats older days as 'EEE, d MMM'", () => {
-    const groups = groupFeedLinksByDay([makeLink("a", "2026-09-25T09:00:00")], NOW);
+    const groups = groupFeedLinksByDay([makeLink("a", "2026-09-25T09:00:00")], TODAY);
 
-    expect(groups[0].label).toBe(formatDate(new Date(2026, 8, 25, 9, 0, 0), "EEE, d MMM", "en-US"));
+    expect(groups[0].label).toBe("Fri, 25 Sep");
   });
 
   it("merges non-adjacent same-day links into one group, preserving first-encounter order", () => {
@@ -77,7 +78,7 @@ describe("groupFeedLinksByDay", () => {
         makeLink("b", "2026-09-29T09:00:00"),
         makeLink("c", "2026-09-30T08:00:00"),
       ],
-      NOW,
+      TODAY,
     );
 
     expect(groups.map((g) => g.key)).toEqual(["2026-09-30", "2026-09-29"]);
@@ -85,10 +86,10 @@ describe("groupFeedLinksByDay", () => {
     expect(groups[1].links.map((l) => l.id)).toEqual(["b"]);
   });
 
-  it("is deterministic for a pinned now", () => {
+  it("is deterministic for a pinned today", () => {
     const links = [makeLink("a", "2026-09-30T09:00:00")];
-    expect(groupFeedLinksByDay(links, NOW)).toEqual(groupFeedLinksByDay(links, NOW));
-    expect(groupFeedLinksByDay(links, NOW)[0].label).toBe("Today");
+    expect(groupFeedLinksByDay(links, TODAY)).toEqual(groupFeedLinksByDay(links, TODAY));
+    expect(groupFeedLinksByDay(links, TODAY)[0].label).toBe("Today");
   });
 
   it("buckets by occurredAt even when created disagrees and says another day", () => {
@@ -100,23 +101,19 @@ describe("groupFeedLinksByDay", () => {
         makeLink("b", "2026-09-30T08:00:00"),
         makeLink("c", "2026-09-25T20:00:00"),
       ],
-      NOW,
+      TODAY,
     );
 
     expect(groups.map((g) => g.key)).toEqual(["2026-09-29", "2026-09-30", "2026-09-25"]);
-    expect(groups.map((g) => g.label)).toEqual([
-      "Yesterday",
-      "Today",
-      formatDate(new Date(2026, 8, 25, 20, 0, 0), "EEE, d MMM", "en-US"),
-    ]);
+    expect(groups.map((g) => g.label)).toEqual(["Yesterday", "Today", "Fri, 25 Sep"]);
   });
 
   it("keeps the label tied to the occurredAt day, not the created day", () => {
     // One link, two `created` values, one `occurredAt`: neither the key nor the label may move.
-    const early = groupFeedLinksByDay([makeLink("a", "2026-09-29T09:00:00")], NOW)[0];
+    const early = groupFeedLinksByDay([makeLink("a", "2026-09-29T09:00:00")], TODAY)[0];
     const late = groupFeedLinksByDay(
       [{ ...makeLink("a", "2026-09-29T09:00:00"), created: "2026-09-30T23:50:00" }],
-      NOW,
+      TODAY,
     )[0];
 
     expect(early.key).toBe("2026-09-29");
@@ -135,7 +132,7 @@ describe("groupFeedLinksByDay", () => {
           created: "2026-09-28T09:00:00",
         }),
       ],
-      NOW,
+      TODAY,
     );
 
     expect(groups.map((g) => g.key)).toEqual(["2026-09-30", "2026-09-28"]);
@@ -153,10 +150,78 @@ describe("groupFeedLinksByDay", () => {
           created: "2026-09-30T08:00:00",
         }),
       ],
-      NOW,
+      TODAY,
     );
 
     expect(groups).toHaveLength(1);
     expect(groups[0].links.map((l) => l.id)).toEqual(["a", "b"]);
   });
 });
+
+describe.each(SPEC_ZONES)(
+  "groupFeedLinksByDay on the real clock across 00:00-08:00 Kuala Lumpur, in %s",
+  (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // 01:30 MYT on Saturday 24 October, which is still Friday 23 October (17:30) in UTC.
+      vi.setSystemTime(mytInstant("2026-10-24", "01:30:00"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    // The API's own shapes: Friday evening with microseconds, Thursday, and the Tuesday before.
+    const links = [
+      makeLink("fri", naiveMyt("2026-10-23", "22:15:00", 833490)),
+      makeLink("thu", naiveMyt("2026-10-22", "09:00:00")),
+      makeLink("tue", naiveMyt("2026-10-20", "09:00:00")),
+    ];
+    const labelsOf = (groups: ReturnType<typeof groupFeedLinksByDay>) =>
+      groups.map((group) => group.label);
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("labels the Kuala Lumpur day before as Yesterday, not Today (F377)", () => {
+      // The UTC date still says the 23rd, which would make Friday "Today" and move every label up.
+      expect(klDateKey()).toBe("2026-10-24");
+      expect(new Date().toISOString().slice(0, 10)).toBe("2026-10-23");
+
+      const groups = groupFeedLinksByDay(links);
+
+      expect(groups.map((group) => group.key)).toEqual(["2026-10-23", "2026-10-22", "2026-10-20"]);
+      expect(labelsOf(groups)).toEqual(["Yesterday", "Thu, 22 Oct", "Tue, 20 Oct"]);
+    });
+
+    it("turns Today over at 00:00 Kuala Lumpur, not at 08:00 (F377)", () => {
+      vi.setSystemTime(mytInstant("2026-10-23", "23:59:59"));
+      expect(labelsOf(groupFeedLinksByDay(links))).toEqual(["Today", "Yesterday", "Tue, 20 Oct"]);
+
+      vi.setSystemTime(mytInstant("2026-10-24", "00:00:00"));
+      expect(labelsOf(groupFeedLinksByDay(links))).toEqual([
+        "Yesterday",
+        "Thu, 22 Oct",
+        "Tue, 20 Oct",
+      ]);
+    });
+
+    it("measures from the Kuala Lumpur day it is handed, not from the clock", () => {
+      expect(labelsOf(groupFeedLinksByDay(links, "2026-10-23"))).toEqual([
+        "Today",
+        "Yesterday",
+        "Tue, 20 Oct",
+      ]);
+    });
+
+    it("keys a time that carries an offset by its Kuala Lumpur day", () => {
+      // 17:00 UTC on the 23rd is 01:00 MYT on the 24th.
+      const [group] = groupFeedLinksByDay([makeLink("z", "2026-10-23T17:00:00Z")]);
+
+      expect([group.key, group.label]).toEqual(["2026-10-24", "Today"]);
+    });
+  },
+);

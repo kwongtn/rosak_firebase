@@ -868,7 +868,7 @@ export class HomeStore {
   /** The "Showing N of M" denominator for the last-week section. */
   readonly lastWeekTotalCount = this.lastWeek.totalCount;
 
-  /** The last-week links bucketed into local calendar days (up to 7 groups, newest first). */
+  /** The last-week links bucketed into Kuala Lumpur calendar days (up to 7 groups, newest first). */
   readonly lastWeekDayGroups = computed<FeedDayGroup[]>(() =>
     groupFeedLinksByDay(this.lastWeekLinks()),
   );

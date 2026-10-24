@@ -1010,7 +1010,7 @@ describe("HomeStore", () => {
     expect(store.lastWeekLinks().map((l) => l.id)).toEqual(["w3"]);
   });
 
-  it("groups lastWeekLinks into local calendar days", async () => {
+  it("groups lastWeekLinks into Kuala Lumpur calendar days", async () => {
     const store = createStore();
     // Day grouping keys on the DISPLAYED instant, so these fixtures move `occurredAt` (what the
     // backend orders by) — and leave `created` on the fixture's own value, which would otherwise
