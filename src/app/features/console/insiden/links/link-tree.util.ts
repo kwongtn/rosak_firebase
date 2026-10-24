@@ -235,44 +235,76 @@ export function siblingsOf(runs: LinkRuns, link: SocialMediaLinkRow): SocialMedi
  *  key anyway (a stale cache, a host that stopped selecting it) — and
  *  `strictNullChecks` is off, so the compiler would never report it. The profile
  *  surface's identical check is load-bearing for real there, where the field is
- *  genuinely optional. */
+ *  genuinely optional.
+ *
+ *  This is the WRITE path's gate (`reorderSiblings`, once per click). The per-row
+ *  buttons read the same answer from `sequencePlacesOf`. */
 export function runOrderIsKnown(runs: LinkRuns, link: SocialMediaLinkRow): boolean {
   return siblingsOf(runs, link).every((row) => typeof row.position === "number");
 }
 
-/** The row's own index in its sibling run — in the STORED order, because that is
- *  what `siblingsOf` returns — or -1 if it is not in the run (a row re-fetched out
- *  from under a click). Every move decision below is an index test against this
- *  one array, which is what keeps a button's enabled state and the payload that
- *  button produces in agreement. */
-export function siblingIndexOf(runs: LinkRuns, link: SocialMediaLinkRow): number {
-  return siblingsOf(runs, link).findIndex((row) => row.id === link.id);
+/** Where one row sits in its sibling run: its index in the STORED order, the run's
+ *  length, and whether every sibling arrived with a `position` (`runOrderIsKnown`
+ *  for the whole run). */
+export interface SequencePlace {
+  index: number;
+  length: number;
+  orderKnown: boolean;
+}
+
+/** What a row that is in no loaded run answers: not in the run (index -1), so
+ *  neither move is offered and both ends read as "already first / last". */
+const NOT_IN_RUN: SequencePlace = { index: -1, length: 0, orderKnown: true };
+
+/** Every loaded row's `SequencePlace`, built in ONE pass over the runs.
+ *
+ *  WHY A MAP AND NOT A SCAN PER ROW. The template asks `canMoveUp`, `canMoveDown`
+ *  and `moveBlockedReason` (twice) for every row on every change-detection pass,
+ *  and each used to scan the row's whole sibling run (`every`, `findIndex`). Every
+ *  ungrouped link sits in the ONE root run, so a pass over N rows was O(N²): about
+ *  255 ms at 2,000 rows and 1.9 s at 5,000, in the "Show all links" state where the
+ *  buttons are drawn. Built once per change to the loaded rows (`useLinksTree` holds
+ *  it in a `computed`), each answer is a lookup.
+ *
+ *  Same source as everything else about a run: the index comes from the run array
+ *  `groupRunsByParentId` sorted, so a button's enabled state, the reason on its
+ *  tooltip and the payload `reorderSiblings` builds from `siblingsOf` cannot
+ *  disagree about where a row sits. */
+export function sequencePlacesOf(runs: LinkRuns): Map<string, SequencePlace> {
+  const places = new Map<string, SequencePlace>();
+  for (const run of runs.values()) {
+    const orderKnown = run.every((row) => typeof row.position === "number");
+    run.forEach((row, index) => places.set(row.id, { index, length: run.length, orderKnown }));
+  }
+  return places;
+}
+
+function placeOf(places: ReadonlyMap<string, SequencePlace>, link: SocialMediaLinkRow) {
+  return places.get(link.id) ?? NOT_IN_RUN;
 }
 
 /** Offered at every row except the head of its run. A one-row run disables both
  *  directions, which is the common case for an ungrouped link: there is no
  *  sequence to put it in. */
 export function canMoveUp(
-  runs: LinkRuns,
+  places: ReadonlyMap<string, SequencePlace>,
   link: SocialMediaLinkRow,
   queueIsComplete: boolean,
 ): boolean {
-  return queueIsComplete && runOrderIsKnown(runs, link) && siblingIndexOf(runs, link) > 0;
+  const place = placeOf(places, link);
+  return queueIsComplete && place.orderKnown && place.index > 0;
 }
 
 /** Offered at every row except the tail of its run — the mirror of `canMoveUp`,
  *  kept as its own function so the template never computes an index to decide a
  *  disabled state. */
 export function canMoveDown(
-  runs: LinkRuns,
+  places: ReadonlyMap<string, SequencePlace>,
   link: SocialMediaLinkRow,
   queueIsComplete: boolean,
 ): boolean {
-  if (!queueIsComplete || !runOrderIsKnown(runs, link)) {
-    return false;
-  }
-  const index = siblingIndexOf(runs, link);
-  return index >= 0 && index < siblingsOf(runs, link).length - 1;
+  const place = placeOf(places, link);
+  return queueIsComplete && place.orderKnown && place.index >= 0 && place.index < place.length - 1;
 }
 
 /** Why a sequence action is off, as copy for the disabled button's tooltip, or
@@ -286,7 +318,7 @@ export function canMoveDown(
  *  or a future template that wants to show a disabled button again gets the honest
  *  reason instead of a `null` title on a control that cannot work. */
 export function moveBlockedReason(
-  runs: LinkRuns,
+  places: ReadonlyMap<string, SequencePlace>,
   link: SocialMediaLinkRow,
   direction: "up" | "down",
   queueIsComplete: boolean,
@@ -294,15 +326,15 @@ export function moveBlockedReason(
   if (!queueIsComplete) {
     return "Reordering needs every link loaded — a filtered page may be missing siblings of this link, and a partial sequence would push the hidden ones to the end of the conversation. Use “Show all links”.";
   }
-  if (!runOrderIsKnown(runs, link)) {
+  const place = placeOf(places, link);
+  if (!place.orderKnown) {
     // Direction-agnostic on purpose: the whole run is unorderable, so neither of
     // its ends can honestly be named — "already first" would be a claim about an
     // order this queue cannot read.
     return "Can't reorder this conversation yet: one of these links arrived without its stored order (`position`), so the sequence they are in is unknown and reordering it would write a guess.";
   }
-  const index = siblingIndexOf(runs, link);
   const atEnd =
-    direction === "up" ? index <= 0 : index < 0 || index >= siblingsOf(runs, link).length - 1;
+    direction === "up" ? place.index <= 0 : place.index < 0 || place.index >= place.length - 1;
   if (!atEnd) {
     return null;
   }

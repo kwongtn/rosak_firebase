@@ -165,19 +165,24 @@ export function useLinksTree(
     linkTree.renderedLinksOf(links(), expandedIds(), _runsByParentId()),
   );
 
+  /** Each row's place in its sibling run, built once per change to the loaded rows. The three
+   *  per-row answers below are bound for every row on every change-detection pass, so they read
+   *  this instead of scanning the run (`sequencePlacesOf`). */
+  const _sequencePlaces = computed(() => linkTree.sequencePlacesOf(_runsByParentId()));
+
   /** Offered at every row except the head of its run (`canMoveUp`). */
   function canMoveUp(link: SocialMediaLinkRow): boolean {
-    return linkTree.canMoveUp(_runsByParentId(), link, queueIsComplete());
+    return linkTree.canMoveUp(_sequencePlaces(), link, queueIsComplete());
   }
 
   /** Offered at every row except the tail of its run (`canMoveDown`). */
   function canMoveDown(link: SocialMediaLinkRow): boolean {
-    return linkTree.canMoveDown(_runsByParentId(), link, queueIsComplete());
+    return linkTree.canMoveDown(_sequencePlaces(), link, queueIsComplete());
   }
 
   /** Why a sequence action is off, or `null` when it IS available (`moveBlockedReason`). */
   function moveBlockedReason(link: SocialMediaLinkRow, direction: "up" | "down"): string | null {
-    return linkTree.moveBlockedReason(_runsByParentId(), link, direction, queueIsComplete());
+    return linkTree.moveBlockedReason(_sequencePlaces(), link, direction, queueIsComplete());
   }
 
   /** May the ticked rows be nested under this row? ONE tick is enough (`canNestUnder`). */

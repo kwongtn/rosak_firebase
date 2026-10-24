@@ -13,7 +13,7 @@ import {
   nestBlockedReason,
   renderedLinksOf,
   runOrderIsKnown,
-  siblingIndexOf,
+  sequencePlacesOf,
   siblingsOf,
 } from "./link-tree.util";
 
@@ -140,9 +140,35 @@ describe("link-tree.util", () => {
       expect(childCountOf(runs, rows[0])).toBe(0);
     });
 
-    it("siblingIndexOf uses the stored run order", () => {
-      expect(siblingIndexOf(runs, rows[2])).toBe(2);
-      expect(siblingIndexOf(runs, makeRow({ id: "absent" }))).toBe(-1);
+    it("sequencePlacesOf places every row in its STORED run", () => {
+      const places = sequencePlacesOf(runs);
+      expect(places.get("a")).toEqual({ index: 0, length: 3, orderKnown: true });
+      expect(places.get("c")).toEqual({ index: 2, length: 3, orderKnown: true });
+      expect(places.has("absent")).toBe(false);
+    });
+
+    it("sequencePlacesOf answers exactly what a scan of the row's own run answers", () => {
+      // Three runs, one of them with an unreadable order, the root run unsorted on arrival.
+      const mixed = [
+        makeRow({ id: "r3", position: 30 }),
+        makeRow({ id: "r1", position: 10 }),
+        makeRow({ id: "r2", position: 20 }),
+        makeRow({ id: "c2", parentId: "r1", position: 20 }),
+        makeRow({ id: "c1", parentId: "r1", position: 10 }),
+        makeRow({ id: "g1", parentId: "r2", position: 10 }),
+        withoutPosition(makeRow({ id: "g2", parentId: "r2" })),
+      ];
+      const mixedRuns = groupRunsByParentId(mixed);
+      const places = sequencePlacesOf(mixedRuns);
+      expect(places.size).toBe(mixed.length);
+      for (const row of mixed) {
+        const run = siblingsOf(mixedRuns, row);
+        expect(places.get(row.id)).toEqual({
+          index: run.findIndex((sibling) => sibling.id === row.id),
+          length: run.length,
+          orderKnown: runOrderIsKnown(mixedRuns, row),
+        });
+      }
     });
 
     it("runOrderIsKnown is false when any sibling lacks position", () => {
@@ -151,20 +177,29 @@ describe("link-tree.util", () => {
     });
 
     it("canMoveUp/canMoveDown respect the run ends and the queue gate", () => {
-      expect(canMoveUp(runs, rows[0], true)).toBe(false);
-      expect(canMoveUp(runs, rows[1], true)).toBe(true);
-      expect(canMoveDown(runs, rows[1], true)).toBe(true);
-      expect(canMoveDown(runs, rows[2], true)).toBe(false);
-      expect(canMoveUp(runs, rows[1], false)).toBe(false);
-      expect(canMoveDown(runs, rows[1], false)).toBe(false);
+      const places = sequencePlacesOf(runs);
+      expect(canMoveUp(places, rows[0], true)).toBe(false);
+      expect(canMoveUp(places, rows[1], true)).toBe(true);
+      expect(canMoveDown(places, rows[1], true)).toBe(true);
+      expect(canMoveDown(places, rows[2], true)).toBe(false);
+      expect(canMoveUp(places, rows[1], false)).toBe(false);
+      expect(canMoveDown(places, rows[1], false)).toBe(false);
+    });
+
+    it("offers neither move for a row that is in no loaded run", () => {
+      const places = sequencePlacesOf(runs);
+      const absent = makeRow({ id: "absent" });
+      expect(canMoveUp(places, absent, true)).toBe(false);
+      expect(canMoveDown(places, absent, true)).toBe(false);
     });
 
     it("moveBlockedReason returns the reason or null when available", () => {
-      expect(moveBlockedReason(runs, rows[1], "up", true)).toBeNull();
-      expect(moveBlockedReason(runs, rows[0], "up", true)).toContain("Already first");
-      expect(moveBlockedReason(runs, rows[2], "down", true)).toContain("Already last");
-      expect(moveBlockedReason(runs, rows[1], "up", false)).toContain("Show all links");
-      const broken = groupRunsByParentId([rows[0], withoutPosition(rows[1])]);
+      const places = sequencePlacesOf(runs);
+      expect(moveBlockedReason(places, rows[1], "up", true)).toBeNull();
+      expect(moveBlockedReason(places, rows[0], "up", true)).toContain("Already first");
+      expect(moveBlockedReason(places, rows[2], "down", true)).toContain("Already last");
+      expect(moveBlockedReason(places, rows[1], "up", false)).toContain("Show all links");
+      const broken = sequencePlacesOf(groupRunsByParentId([rows[0], withoutPosition(rows[1])]));
       expect(moveBlockedReason(broken, rows[1], "up", true)).toContain("stored order");
     });
   });
