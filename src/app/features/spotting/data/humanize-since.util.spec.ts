@@ -120,15 +120,15 @@ describe("humanizeSince", () => {
   });
 });
 
-/**
- * The same inputs in the SSR server's zone (UTC) and a Malaysian browser's. The right answer is the
- * one a Malaysian rider expects in both. A case that is wrong in one zone today runs as `it.fails`
- * there, naming its open finding: fixing the finding makes it fail, so flip it to `it` then.
- */
-describe.each(SPEC_ZONES)("humanizeSince on API timestamps in TZ=%s", (zone) => {
-  /** F090/F438: `new Date()` reads a naive or date-only string in the process zone. */
-  const wrongInUtc = zone === "UTC" ? it.fails : it;
+/** The SSR server (UTC), a Malaysian browser, and a rider abroad in a zone with DST. */
+const ZONES = [...SPEC_ZONES, "America/New_York"] as const;
 
+/**
+ * The same inputs in each of those zones. The right answer is the one a Malaysian rider expects in
+ * all of them: everything is measured in Kuala Lumpur time (F090/F438), so no case depends on the
+ * zone.
+ */
+describe.each(ZONES)("humanizeSince on API timestamps in TZ=%s", (zone) => {
   beforeAll(() => {
     vi.stubEnv("TZ", zone);
   });
@@ -151,28 +151,63 @@ describe.each(SPEC_ZONES)("humanizeSince on API timestamps in TZ=%s", (zone) => 
     expect(humanizeSince("2026-10-01T05:23:15.833+08:00")).toBe("1 hour ago");
   });
 
-  wrongInUtc("reads a naive wall time as Kuala Lumpur time (F090)", () => {
+  it("reads a naive wall time as Kuala Lumpur time (F090)", () => {
     vi.setSystemTime(mytInstant("2026-10-01", "06:23:15.833490"));
 
     expect(humanizeSince("2026-10-01T05:23:15.833490")).toBe("1 hour ago");
   });
 
-  wrongInUtc("counts a minute across Kuala Lumpur midnight (F090)", () => {
+  it("counts a minute across Kuala Lumpur midnight (F090)", () => {
     vi.setSystemTime(mytInstant("2026-10-01", "00:00:59"));
 
     expect(humanizeSince("2026-09-30T23:59:59")).toBe("1 minute ago");
   });
 
-  wrongInUtc("counts calendar days from Kuala Lumpur midnight before 08:00 (F090)", () => {
+  it("counts calendar days from Kuala Lumpur midnight before 08:00 (F090)", () => {
     vi.setSystemTime(mytInstant("2026-10-02", "07:00:00"));
 
     expect(humanizeSince("2026-10-01T00:00:00")).toBe("1 Day ago");
   });
 
-  wrongInUtc("counts a date-only value in Kuala Lumpur days before 08:00 (F438)", () => {
+  it("counts a date-only value in Kuala Lumpur days before 08:00 (F438)", () => {
     vi.setSystemTime(mytInstant("2026-10-03", "07:00:00"));
 
     expect(humanizeSince("2026-10-01")).toBe("2 Days ago");
+  });
+
+  it("counts calendar days between Kuala Lumpur dates, not UTC dates (F090)", () => {
+    // 00:10 MYT on the 3rd is still the 2nd in UTC, so UTC dates would say 1 Day.
+    vi.setSystemTime(mytInstant("2026-10-03", "00:10:00"));
+
+    expect(humanizeSince("2026-10-01T23:30:00")).toBe("2 Days ago");
+  });
+
+  it("borrows the length of the previous Kuala Lumpur month across a month turn (F090)", () => {
+    // 05:00 MYT on 1 March is still 28 February in UTC, which would read 13 Days.
+    vi.setSystemTime(mytInstant("2026-03-01", "05:00:00"));
+
+    expect(humanizeSince("2026-02-15T10:00:00")).toBe("14 Days ago");
+  });
+
+  it("prints Today for a date-only value on the current Kuala Lumpur day, never hours (F438)", () => {
+    vi.setSystemTime(mytInstant("2026-10-03", "05:00:00"));
+    expect(humanizeSince("2026-10-03")).toBe("Today");
+
+    // A second short of a day after Kuala Lumpur midnight is the same day: not "23 hours ago".
+    vi.setSystemTime(mytInstant("2026-10-03", "23:59:59"));
+    expect(humanizeSince("2026-10-03")).toBe("Today");
+  });
+
+  it("turns a date-only value to 1 Day ago at 00:00 Kuala Lumpur (F438)", () => {
+    vi.setSystemTime(mytInstant("2026-10-04", "00:00:00"));
+
+    expect(humanizeSince("2026-10-03")).toBe("1 Day ago");
+  });
+
+  it("clamps a future date-only value to Today", () => {
+    vi.setSystemTime(mytInstant("2026-10-03", "12:00:00"));
+
+    expect(humanizeSince("2026-10-05")).toBe("Today");
   });
 
   it("counts a date-only value a month back the same way in every zone", () => {
