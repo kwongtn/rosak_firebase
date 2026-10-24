@@ -526,14 +526,15 @@ export class TrackerInfoPanelComponent {
   }
 
   /** `timestamp` is the one column GTFS-realtime feeds actually populate with something a raw
-   * number obscures (Unix seconds) — every other column is already human-readable as-is. */
+   * number obscures (Unix seconds) — every other column is already human-readable as-is. It is
+   * shown on the Kuala Lumpur clock like every other time in the app, in any viewer's zone. */
   protected formatCell(col: string, value: string | number): string {
     if (col === "timestamp") {
       const seconds = Number(value);
       if (Number.isFinite(seconds) && seconds > 0) {
         const date = new Date(seconds * 1000);
         if (!Number.isNaN(date.getTime())) {
-          return date.toLocaleString();
+          return date.toLocaleString("en-GB", { timeZone: "Asia/Kuala_Lumpur" });
         }
       }
     }
