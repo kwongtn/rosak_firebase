@@ -301,6 +301,27 @@ other components still use raw palette utilities.
     enough: it stops new registrations but leaves installed workers running. In an emergency,
     serve the emitted `safety-worker.js` as `ngsw-worker.js`: it unregisters itself and clears the
     caches.
+- **SSR server** (`src/server.ts` and `src/server-cache-control.ts`; no `core/` module): Express runs
+  `compression()`, the GTFS proxy, `express.static` and then the SSR handler, in that order
+  (`server.spec.ts` pins it from the source text). `compression()` picks brotli or gzip from the
+  request and leaves alone images and other types that are already compressed, a response with
+  `Cache-Control: no-transform` and a HEAD, so `curl -I` shows no `content-encoding`: read a GET with
+  `curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip'`. Measured on a local build, the home page's
+  HTML went from 112,548 B to 21,943 B over brotli, the main script from 190,313 B to 61,165 B (59,715 B
+  over gzip) and the tracker chunk from 3.71 MB to 920 kB. `ssrCacheControl()` stamps the edge-cache
+  policy on a 200 GET of a server-rendered route: `/` 20 s with 60 s stale; `/methodology` 600 s with
+  3600 s stale; `/gallery`, `/insiden`, `/spotting` (and any path below them) and `/station/:id` 30 s
+  with 300 s stale; `/about` and `/gdpr` 600 s. Nothing else is cached: not the client-rendered
+  `/profile`, `/console` and `/tracker`, not a redirect or an error, and not a response that names its
+  own `Cache-Control` or sets a cookie (Cloud CDN would not store a `Set-Cookie` response either). A new
+  server-rendered route goes into the table and its spec only if the page is the same for every
+  visitor: the server renders logged out, so anything that varies by viewer stays `RenderMode.Client`.
+  Not known: whether an App Hosting rollout purges the CDN (`MISTAKES.md` says it does). If it does
+  not, an edge copy can name pre-deploy chunks for up to its window, so check the `age` header of
+  `/methodology` right after the next rollout. The `ssr-smoke` CI job asks `/` and the main script for
+  gzip and expects a `cache-control` on `/` and `/methodology`. `runConfig` in `apphosting.yaml` (0 to 4
+  instances, concurrency 20, 1 CPU, 512 MiB) is unchanged: the Firebase tools expose request logs
+  but not Cloud Run's latency and memory-utilization metrics, which the change needs.
 - **Resource hints** (`src/index.html`): `preconnect` with a `dns-prefetch` fallback for the API origin
   (`crossorigin`, because the app reads it with fetch, which sends no cookies and so uses its own
   connection) and for `i.imgur.com` (a plain one: images use the credentialed connection; the
@@ -429,7 +450,7 @@ metafile) from `main-*.js` through its `import-statement` imports. The list belo
 metafile's per-input `bytesInOutput`, which overstates the emitted size by about a fifth; "Last
 measured" quotes the file sizes the build prints.
 
-**Eager, and why** (2026-11-13):
+**Eager, and why** (2026-11-14):
 
 - The framework, about 520 kB: Angular core, common, platform-browser, router and service worker,
   rxjs and Spartan Brain (the toaster), behind `App`, `app.config.ts` and its app initializers.
@@ -440,16 +461,16 @@ measured" quotes the file sizes the build prints.
   `@sentry/browser-utils` 39 kB, `@sentry/angular` 6 kB): `main.ts` calls `Sentry.init()` before
   bootstrap and `AppErrorHandler` wraps `Sentry.createErrorHandler()`. Replay and feedback are lazy
   (`core/sentry/`).
-- Firebase app, analytics, installations and their helpers, about 57 kB: `AnalyticsService`, which
-  `App` injects. It touches the SDK only after the first render, but imports it statically.
 - About 22 kB of app code: the services the app initializers start (new-version check, scroll
   memory), the analytics service, the route strategies, the toaster, the nav progress bar, theme,
   network state, the auth interceptor and the environment.
 
 Everything else is lazy, the front page included (`features/home/home.routes.ts`, see
 [home](components/home.md) → Route). So are the shell (the pages import it), `AuthService` with
-Firebase Auth (a shared chunk of about 91 kB), `GraphQLClient`, `PreferencesService`, the
-methodology registry and the report outbox. So are markdown (`ngx-markdown` and `marked`:
+Firebase Auth (a shared chunk of about 91 kB), the Firebase app and Analytics SDK
+(`AnalyticsService` fetches them with `import()` on idle; the app, installations and idb part is a
+29 kB chunk that Firebase Auth shares), `GraphQLClient`, `PreferencesService`, the methodology
+registry and the report outbox. So are markdown (`ngx-markdown` and `marked`:
 `IncidentCardComponent`, the only renderer, lists `provideMarkdown()` in its own `providers`) and
 reCAPTCHA with `@angular/forms` (the console's `spotting` route provides the ng-recaptcha-2
 services for `ConsolePage`). A static import of any of them from `main.ts`, `app.config.ts`,
@@ -457,9 +478,10 @@ services for `ConsolePage`). A static import of any of them from `main.ts`, `app
 `app.config.ts` is such an import. `app.routes.spec.ts` walks the static imports from `main.ts` and
 fails when it reaches `features/`, `shell/` or
 `core/{auth,graphql,preferences,methodology,offline,push}/`. A second test there fails when any file
-the walk reaches imports `ngx-markdown`, `marked`, `ng-recaptcha-2` or `@angular/forms`. Both read
-app source only, so they cannot see a package that another package imports: check the metafile
-after adding a dependency to the eager graph.
+the walk reaches imports `ngx-markdown`, `marked`, `ng-recaptcha-2` or `@angular/forms`, and a third
+when one imports a `firebase/*` package statically. All three read app source only, so they cannot
+see a package that another package imports: check the metafile after adding a dependency to the
+eager graph.
 
 **Last measured** (`npx ng build`, 2026-10-22, after the home route's providers moved out of
 `app.routes.ts`):
@@ -518,16 +540,23 @@ after adding a dependency to the eager graph.
 - The methodology registry (F425) is a lazy chunk of 28.24 kB (`methodology.content.ts` with its
   constants and renderer), imported only by the home route, `/insiden`, the line details page,
   `/profile`, `/methodology` and `/station/:id`. Nothing in the initial set reaches it.
+- At `ceae9172` (F555), `AnalyticsService` imports `firebase/app` and `firebase/analytics` with
+  `import()` on idle instead of at the top of the file: `Initial total | 842.69 kB | 225.20 kB` became
+  `Initial total | 795.21 kB | 211.19 kB`, which is 47.48 kB raw and 14.01 kB transferred less. `main`
+  went from 208.54 kB to 190.31 kB, the 29.20 kB shared chunk (Firebase app, installations and idb) left
+  the initial files and the router chunk went from 136.46 kB to 136.39 kB. The SDK now arrives as three
+  lazy chunks: that shared one (29.24 kB, which Firebase Auth also needs), analytics (10.34 kB) and
+  installations (8.02 kB). In headless Chromium (Pixel 7, local build) the first request to
+  `firebase.googleapis.com` went out 230 to 600 ms after navigation start, before the `load` event;
+  now it goes out after the page has rendered and gone idle, after `load` in most runs (1.0 to 5.3 s
+  on a machine at load average 16).
 
 **Next candidates**, smallest risk first:
 
-1. Analytics: `AnalyticsService` already waits for the first render and `isSupported()`. Load
-   `firebase/analytics` with a dynamic import inside its `start()` and the SDK leaves `main`, about
-   57 kB.
-2. Sentry: the largest, about 200 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
+1. Sentry: the largest, about 200 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
    that keeps errors thrown before it loads and flushes them into Sentry, an `ErrorHandler` that
    works before and after, and `scripts/check-sentry-lazy.mjs` kept green.
-3. One reCAPTCHA stack: `ConsolePage.markAsRead` runs on `ng-recaptcha-2`, while the profile's
+2. One reCAPTCHA stack: `ConsolePage.markAsRead` runs on `ng-recaptcha-2`, while the profile's
    `my-spottings` uses the root `core/recaptcha/recaptcha.service.ts` (`execute(action)`), and both
    ask for a v3 token for `environment.captcha.siteKey`. Moving the console to the root service
    drops the three providers on the `spotting` route and `ng-recaptcha-2` from the console routes
