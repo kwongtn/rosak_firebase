@@ -64,6 +64,12 @@ export function useLinksTree(
    *  with that reason on hover. Hidden-until-ticked is not hidden-forever-disabled. */
   const nestSelectionReady = computed(() => canNest(selectedIds()));
 
+  /** The ticked ids as a Set, rebuilt once per change to the selection. The row's checkbox and
+   *  its two nest answers test membership for every row on every change-detection pass, and
+   *  `includes` on the array made a pass O(rows x ticked): the whole queue squared once Select
+   *  all has ticked it. */
+  const selectedIdSet = computed<ReadonlySet<string>>(() => new Set(selectedIds()));
+
   /** The rows the ACCORDION is currently showing — `links()` minus every row
    *  whose loaded ancestors are all collapsed. This is what Select-all and the
    *  header's checked state read, so a closed conversation is never half-ticked
@@ -187,12 +193,12 @@ export function useLinksTree(
 
   /** May the ticked rows be nested under this row? ONE tick is enough (`canNestUnder`). */
   function canNestUnder(link: SocialMediaLinkRow): boolean {
-    return linkTree.canNestUnder(selectedIds(), link);
+    return linkTree.canNestUnder(nestSelectionReady(), selectedIdSet(), link);
   }
 
   /** Why Nest-under is off, or `null` when it is available (`nestBlockedReason`). */
   function nestBlockedReason(link: SocialMediaLinkRow): string | null {
-    return linkTree.nestBlockedReason(selectedIds(), link);
+    return linkTree.nestBlockedReason(nestSelectionReady(), selectedIdSet(), link);
   }
 
   /* ---- Multi-select + conversation grouping ---------------------------- */
@@ -243,6 +249,7 @@ export function useLinksTree(
 
   return {
     selectedIds,
+    selectedIdSet,
     visibleLinkIds,
     selectedCount,
     canGroupSelection,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { canNest } from "../../../insiden/data/link-thread-selection.util";
 import type { SocialMediaLinkRow } from "../data/insiden-console.queries";
 import {
   canMoveDown,
@@ -207,18 +208,29 @@ describe("link-tree.util", () => {
   });
 
   describe("nest helpers", () => {
+    // The host answers `canNest` once per change to the selection and hands the ticks in as a Set;
+    // these go through the same pair so the helpers are judged on what the host really passes.
+    const ticks = (ids: string[]) => [canNest(ids), new Set(ids)] as const;
+
     it("canNestUnder needs one tick and refuses the target itself", () => {
       const link = makeRow({ id: "target" });
-      expect(canNestUnder([], link)).toBe(false);
-      expect(canNestUnder(["a"], link)).toBe(true);
-      expect(canNestUnder(["target"], link)).toBe(false);
+      expect(canNestUnder(...ticks([]), link)).toBe(false);
+      expect(canNestUnder(...ticks(["a"]), link)).toBe(true);
+      expect(canNestUnder(...ticks(["target"]), link)).toBe(false);
+      expect(canNestUnder(...ticks(["a", "target"]), link)).toBe(false);
     });
 
     it("nestBlockedReason names the cycle then the empty tick", () => {
       const link = makeRow({ id: "target" });
-      expect(nestBlockedReason(["target"], link)).toContain("tick");
-      expect(nestBlockedReason([], link)).toContain("Tick a link first");
-      expect(nestBlockedReason(["a"], link)).toBeNull();
+      expect(nestBlockedReason(...ticks(["target"]), link)).toContain("tick");
+      expect(nestBlockedReason(...ticks([]), link)).toContain("Tick a link first");
+      expect(nestBlockedReason(...ticks(["a"]), link)).toBeNull();
+    });
+
+    it("answers the same for a duplicated tick as for a single one", () => {
+      const link = makeRow({ id: "target" });
+      expect(canNestUnder(...ticks(["a", "a"]), link)).toBe(true);
+      expect(nestBlockedReason(...ticks(["a", "a"]), link)).toBeNull();
     });
   });
 

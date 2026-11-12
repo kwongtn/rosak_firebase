@@ -135,7 +135,7 @@
                 [depth]="depthOf(link)"
                 [childCount]="childCountOf(link)"
                 [expanded]="isExpanded(link.id)"
-                [selected]="selectedIds().includes(link.id)"
+                [selected]="selectedIdSet().has(link.id)"
                 [queueIsComplete]="queueIsComplete()"
                 [nestSelectionReady]="nestSelectionReady()"
                 [isLoading]="isLoading()"

@@ -1,5 +1,4 @@
 import type { SocialMediaLinkRow } from "../data/insiden-console.queries";
-import { canNest } from "../../../insiden/data/link-thread-selection.util";
 
 /** Width in pixels of ONE depth rail — which is also, because the rail STACK is
  *  the indent, the pixels a row is pushed right per level of conversation depth
@@ -346,22 +345,34 @@ export function moveBlockedReason(
 /** May the ticked rows be nested under this row? ONE tick is enough — see `canNest`
  *  for why the target mode differs from the no-target grouping minimum. The target
  *  itself being ticked stays a cycle the server rejects wholesale, so it is refused
- *  here rather than sent. */
-export function canNestUnder(selectedIds: readonly string[], link: SocialMediaLinkRow): boolean {
-  return canNest(selectedIds) && !selectedIds.includes(link.id);
+ *  here rather than sent.
+ *
+ *  `nestReady` is `canNest(selection)`, answered once per change to the selection by the
+ *  host (`nestSelectionReady`), and `selected` is the same ticks as a Set: this runs for
+ *  every row on every change-detection pass, so the selection is not scanned (`includes`)
+ *  or copied (`canNest` builds a Set) per row — that made a pass O(rows x ticked), the
+ *  whole queue squared once Select all has ticked it. */
+export function canNestUnder(
+  nestReady: boolean,
+  selected: ReadonlySet<string>,
+  link: SocialMediaLinkRow,
+): boolean {
+  return nestReady && !selected.has(link.id);
 }
 
 /** Why Nest-under is off, or `null` when it is available. Both reasons are
  *  things the server would REJECT THE WHOLE CALL for, so the copy names them
- *  rather than showing a dead button. */
+ *  rather than showing a dead button. `nestReady` and `selected` are as for
+ *  `canNestUnder`. */
 export function nestBlockedReason(
-  selectedIds: readonly string[],
+  nestReady: boolean,
+  selected: ReadonlySet<string>,
   link: SocialMediaLinkRow,
 ): string | null {
-  if (selectedIds.includes(link.id)) {
+  if (selected.has(link.id)) {
     return "This link is ticked too — nesting a selection under one of its own links is a cycle, and the whole call is rejected.";
   }
-  if (!canNest(selectedIds)) {
+  if (!nestReady) {
     return "Tick a link first — the ticked links become the direct children of this one.";
   }
   return null;

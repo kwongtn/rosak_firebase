@@ -3132,6 +3132,22 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.nestBlockedReason(rows[2])).toContain("cycle");
     expect(nestButtons()[2].disabled).toBe(true);
     expect(nestButtons()[2].getAttribute("title")).toContain("cycle");
+
+    // The row checkboxes and the nest answers read the same ticks (one Set), both ways.
+    const checkboxes = (): boolean[] =>
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>(
+          'tbody [data-testid="link-select"]',
+        ),
+      ).map((box) => box.checked);
+    expect(checkboxes()).toEqual([false, true, true]);
+    component.toggleRowSelection("a");
+    component.toggleRowSelection("b");
+    fixture.detectChanges();
+    expect(checkboxes()).toEqual([false, false, false]);
+    expect(component.canNestUnder(rows[0])).toBe(false);
+    expect(component.nestBlockedReason(rows[2])).toContain("Tick a link");
+    expect(nestButtons()).toHaveLength(0);
   });
 
   /* ---- Icon-only row verbs ---------------------------------------------- */

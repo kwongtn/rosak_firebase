@@ -302,6 +302,7 @@ export class SocialMediaLinksComponent {
   protected readonly showAllLinks = this.queue.showAllLinks;
 
   protected readonly selectedIds = this.tree.selectedIds;
+  protected readonly selectedIdSet = this.tree.selectedIdSet;
   protected readonly visibleLinkIds = this.tree.visibleLinkIds;
   protected readonly selectedCount = this.tree.selectedCount;
   protected readonly canGroupSelection = this.tree.canGroupSelection;
