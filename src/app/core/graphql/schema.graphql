@@ -606,6 +606,14 @@ input MarkEventAsReadInput {
   eventIds: [ID!]!
 }
 
+input MediaFilter {
+  AND: MediaFilter
+  OR: MediaFilter
+  NOT: MediaFilter
+  DISTINCT: Boolean
+  createdYear: Int
+}
+
 input MediaOrder {
   created: Ordering
   modified: Ordering
@@ -777,6 +785,7 @@ type Query {
   vehicles(filters: VehicleFilter, order: VehicleOrder): [Vehicle!]!
   vehicleTypes(filters: VehicleTypeFilter): [VehicleType!]!
   medias(
+    filters: MediaFilter
     order: MediaOrder
 
     """Returns the items in the list that come before the specified cursor."""
@@ -806,7 +815,7 @@ type Query {
   calendarIncidentsBySeverityCount(startDate: Date, endDate: Date, groupBy: GroupByEnum! = DAY): [CalendarIncidentGroupByDateSeverityScalar!]!
   pendingCalendarIncidents(search: String): [CalendarIncidentScalar!]!
   socialMediaLinks(search: String, categoryId: ID, completed: Boolean, hidden: Boolean, lineId: ID, vehicleId: ID, stationId: ID, occurredAfter: DateTime, occurredBefore: DateTime): [SocialMediaLinkScalar!]!
-  publicSocialMediaLinks(incidentId: ID, lineId: ID, first: Int! = 20, after: String = null, mine: Boolean, status: SocialMediaLinkStatus, currentServiceDayOnly: Boolean! = false, lastWeekOnly: Boolean! = false, alignPageToDay: Boolean! = false, displayTodayInLastWeek: Boolean! = false, collapseThreads: Boolean! = false): SocialMediaLinkConnection!
+  publicSocialMediaLinks(incidentId: ID, lineId: ID, first: Int! = 20, after: String = null, mine: Boolean, status: SocialMediaLinkStatus, currentServiceDayOnly: Boolean! = false, lastWeekOnly: Boolean! = false, alignPageToDay: Boolean! = false, displayTodayInLastWeek: Boolean! = false, collapseThreads: Boolean! = false, automatedOnly: Boolean! = false): SocialMediaLinkConnection!
   calendarIncidentCategories: [CalendarIncidentCategoryScalar!]!
   calendarIncidentHistory(id: ID!, limit: Int! = 50): [CalendarIncidentHistoryEntryScalar!]!
   lineStatusHistory(lineId: ID!, dayStartHour: Int = 3, daysAgo: Int = 0): [LineStatusHourBucket!]!
@@ -1056,7 +1065,7 @@ type UserScalar {
   spottingDataPublic: Boolean!
   favouriteVehicles(count: Int = 1): [FavouriteVehicleData!]!
   withMostEntries(type: DateGroupings!): WithMostEntriesData
-  spottings: [EventScalar!]
+  spottings(limit: Int = null, offset: Int! = 0): [EventScalar!]
   spottingsCount: Int!
   mediaCount: Int!
   spottingTrends(start: Date, end: Date, dateGroup: DateGroupings = DAY, typeGroup: Boolean = false, freeRange: Boolean = false): [UserSpottingTrend!]!
