@@ -1,0 +1,76 @@
+import { CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from "@angular/core";
+import {
+  ComponentFixture,
+  DeferBlockBehavior,
+  DeferBlockState,
+  TestBed,
+} from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { NewVersionService } from "../../core/version/new-version.service";
+import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.component";
+import { GtfsRealtimeService } from "./data/gtfs-realtime.service";
+import { MobileLayerSheetComponent } from "./status-card/mobile-layer-sheet.component";
+import { StatusCardComponent } from "./status-card/status-card.component";
+import { TrackerShellPage } from "./tracker-shell.page";
+
+/**
+ * The map sits in an `@defer` block, so its chunk can fail to load on its own (a dropped
+ * connection, or a tab left open across a deploy). The page chrome and the data services are not
+ * under test: they are removed or stubbed, and the block stays unloaded until a test renders a state.
+ */
+describe("TrackerShellPage map load", () => {
+  const reloadForNewVersion = vi.fn();
+  let fixture: ComponentFixture<TrackerShellPage>;
+
+  const skeleton = () => fixture.debugElement.query(By.css("app-tracker-map-skeleton"));
+  const errorBox = () => fixture.debugElement.query(By.css("app-error-box"));
+
+  async function renderChunkFailure(): Promise<void> {
+    const [block] = await fixture.getDeferBlocks();
+    await block.render(DeferBlockState.Error);
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    reloadForNewVersion.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [TrackerShellPage],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: GtfsRealtimeService, useValue: { resumeAll: vi.fn(), pauseAll: vi.fn() } },
+        { provide: NewVersionService, useValue: { reloadForNewVersion } },
+      ],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    })
+      .overrideComponent(TrackerShellPage, {
+        remove: { imports: [CompactNavComponent, StatusCardComponent, MobileLayerSheetComponent] },
+        add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+      })
+      .compileComponents();
+    fixture = TestBed.createComponent(TrackerShellPage);
+    fixture.detectChanges();
+  });
+
+  it("shows the skeleton, and no error, while the map chunk loads", () => {
+    expect(skeleton()).not.toBeNull();
+    expect(errorBox()).toBeNull();
+  });
+
+  it("replaces the skeleton with an error when the chunk fails to load", async () => {
+    await renderChunkFailure();
+
+    expect(errorBox().nativeElement.textContent).toContain("The map didn't load");
+    expect(skeleton()).toBeNull();
+  });
+
+  it("reloads from the error's Retry button, as the update prompt does", async () => {
+    await renderChunkFailure();
+
+    (errorBox().query(By.css("button")).nativeElement as HTMLButtonElement).click();
+
+    expect(reloadForNewVersion).toHaveBeenCalledTimes(1);
+  });
+});
