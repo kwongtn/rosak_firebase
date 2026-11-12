@@ -6,15 +6,20 @@ import {
   signal,
 } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { GraphQLClient, GraphQLRequestError } from "../../core/graphql/graphql-client";
+import { RecaptchaService } from "../../core/recaptcha/recaptcha.service";
 import { SpottingActivityHeatmap } from "../../domain-ui/spotting-activity-heatmap/spotting-activity-heatmap";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { AdSlotComponent } from "../../ui/ad-slot/ad-slot.component";
+import { ToastService } from "../../ui/toast/toast.service";
+import { PUBLIC_SOCIAL_MEDIA_LINKS_QUERY } from "../insiden/data/social-links.queries";
 import {
+  GET_MY_EVENTS_QUERY,
   GET_PUBLIC_USER_QUERY,
   GET_USER_DATA_QUERY,
   type GetPublicUserData,
@@ -196,7 +201,7 @@ describe("ProfilePage", () => {
     });
   });
 
-  describe("the history under the profile", () => {
+  describe("the lists under the profile", () => {
     type ListHost = HTMLElement & {
       isOwnProfile?: boolean;
       profileId?: string;
@@ -204,6 +209,65 @@ describe("ProfilePage", () => {
     };
     const history = (): ListHost | null => fixture.nativeElement.querySelector("app-my-spottings");
     const links = (): ListHost | null => fixture.nativeElement.querySelector("app-my-links");
+    const retryBanner = (): HTMLElement | null =>
+      fixture.nativeElement.querySelector("app-retry-banner");
+
+    it("mount on the owner's page while the profile read is still in flight", async () => {
+      const profile = deferred<GetUserDataData>();
+      requestMock.mockReturnValueOnce(profile.promise);
+
+      await mount("me");
+      await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+      fixture.detectChanges();
+
+      // The profile has not arrived, yet both lists are there to fetch for themselves.
+      expect(cardNickname()).toBeUndefined();
+      expect(history()?.isOwnProfile).toBe(true);
+      expect(history()?.profileId).toBe("me");
+      expect(links()?.isOwnProfile).toBe(true);
+    });
+
+    it("stay the same two elements when the profile arrives", async () => {
+      const profile = deferred<GetUserDataData>();
+      requestMock.mockReturnValueOnce(profile.promise);
+      await mount("me");
+      await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+      fixture.detectChanges();
+      const [before, beforeLinks] = [history(), links()];
+
+      profile.resolve(ownResponse("Me"));
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(cardNickname()).toBe("Me");
+      });
+
+      expect(history()).toBe(before);
+      expect(links()).toBe(beforeLinks);
+    });
+
+    it("stay mounted, never re-created, through a failed profile read and its retry", async () => {
+      requestMock
+        .mockRejectedValueOnce(new GraphQLRequestError([{ message: "boom" }]))
+        .mockResolvedValueOnce(ownResponse("Me"));
+      await mount("me");
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(retryBanner()).not.toBeNull();
+      });
+      const [before, beforeLinks] = [history(), links()];
+      expect(before).not.toBeNull();
+      expect(beforeLinks).not.toBeNull();
+
+      retryBanner()?.querySelector("button")?.click();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(cardNickname()).toBe("Me");
+      });
+
+      expect(retryBanner()).toBeNull();
+      expect(history()).toBe(before);
+      expect(links()).toBe(beforeLinks);
+    });
 
     it("leave a visitor's page with the history only, once the profile says it is shared", async () => {
       const profile = deferred<GetPublicUserData>();
@@ -462,5 +526,108 @@ describe("ProfilePage", () => {
 
       expect(document.title).toBe("MLPTF | Profile");
     });
+  });
+});
+
+/**
+ * The page with its two real lists (only the heavier cards stay stubbed). The stubbed-list specs
+ * above show what is mounted when; only the requests show that the lists do not wait for the profile.
+ */
+describe("ProfilePage with its real lists", () => {
+  let fixture: ComponentFixture<ProfilePage>;
+  let requestMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    // The history's notes sheet reads matchMedia, and the test DOM doesn't provide it.
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    requestMock = vi.fn();
+
+    await TestBed.configureTestingModule({
+      imports: [ProfilePage],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {
+            whenReady: Promise.resolve(),
+            user: signal<{ uid: string } | null>({ uid: "me" }),
+          },
+        },
+        { provide: GraphQLClient, useValue: { request: requestMock } },
+        { provide: ErrorHandler, useValue: { handleError: vi.fn() } },
+        { provide: RecaptchaService, useValue: { execute: vi.fn() } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    })
+      .overrideComponent(ProfilePage, {
+        remove: {
+          imports: [
+            AdSlotComponent,
+            AppNavComponent,
+            AppFooterComponent,
+            UserCardComponent,
+            FleetProgressComponent,
+            SpottingActivityHeatmap,
+          ],
+        },
+        add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+      })
+      .compileComponents();
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for the profile, the history and the links in the same turn, and the profile arriving asks for nothing more", async () => {
+    const profile = deferred<GetUserDataData>();
+    requestMock.mockImplementation(async (query: string) => {
+      if (query === GET_USER_DATA_QUERY) {
+        return profile.promise;
+      }
+      if (query === GET_MY_EVENTS_QUERY) {
+        return { events: [] };
+      }
+      if (query === PUBLIC_SOCIAL_MEDIA_LINKS_QUERY) {
+        return {
+          publicSocialMediaLinks: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        };
+      }
+      throw new Error("an unexpected request");
+    });
+
+    fixture = TestBed.createComponent(ProfilePage);
+    fixture.componentRef.setInput("id", "me");
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // All three are on the wire while the profile is still unanswered.
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(3));
+    expect(requestMock.mock.calls.map(([query]) => query).sort()).toEqual(
+      [GET_MY_EVENTS_QUERY, GET_USER_DATA_QUERY, PUBLIC_SOCIAL_MEDIA_LINKS_QUERY].sort(),
+    );
+
+    profile.resolve(ownResponse("Me"));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector("app-profile-user-card")).not.toBeNull();
+    });
+    await fixture.whenStable();
+    expect(requestMock).toHaveBeenCalledTimes(3);
   });
 });

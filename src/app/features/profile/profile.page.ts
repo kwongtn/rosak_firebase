@@ -38,8 +38,9 @@ import {
 
 /**
  * /profile/:id — a user's profile, keyed by their Firebase uid. The owner (`:id` is the signed-in
- * uid) reads `user` and the history and links fetch themselves; a visitor reads `publicUser(id)`,
- * and the history is paged in only when the owner opted in to sharing it (`spottingDataPublic`).
+ * uid) reads `user`, and their two lists (history, submitted links) fetch themselves beside that
+ * read, so the page does not hold them back. A visitor reads `publicUser(id)`, and the history
+ * is paged in only when the owner opted in to sharing it (`spottingDataPublic`).
  */
 @Component({
   selector: "app-profile",
@@ -65,10 +66,10 @@ import {
             <div hlmSkeleton class="h-24 w-full"></div>
             <div hlmSkeleton class="h-72 w-full"></div>
           </div>
-        } @else if (_isError()) {
-          <app-retry-banner [resource]="retryResource" message="Couldn't load this profile." />
         } @else if (isOwnProfile()) {
-          @if (_isLoading()) {
+          @if (_isError()) {
+            <app-retry-banner [resource]="retryResource" message="Couldn't load this profile." />
+          } @else if (_isLoading()) {
             <div class="flex flex-col gap-3">
               <div hlmSkeleton class="h-24 w-full"></div>
               <div hlmSkeleton class="h-72 w-full"></div>
@@ -96,16 +97,20 @@ import {
               [minHeightPx]="250"
               [label]="'Advertisement'"
             />
-
-            <app-my-spottings [isOwnProfile]="true" [profileId]="id()" />
-            <app-my-links [isOwnProfile]="true" />
           } @else {
             <p class="text-destructive text-sm">
               Couldn't load your profile. Please try again shortly.
             </p>
           }
+
+          <!-- Outside the profile read's states: neither list needs it, so both start with it
+               instead of after it, and a failed read and its retry leave them mounted. -->
+          <app-my-spottings [isOwnProfile]="true" [profileId]="id()" />
+          <app-my-links [isOwnProfile]="true" />
         } @else {
-          @if (_isLoading()) {
+          @if (_isError()) {
+            <app-retry-banner [resource]="retryResource" message="Couldn't load this profile." />
+          } @else if (_isLoading()) {
             <div class="flex flex-col gap-3">
               <div hlmSkeleton class="h-24 w-full"></div>
               <div hlmSkeleton class="h-72 w-full"></div>
@@ -223,7 +228,8 @@ export class ProfilePage {
       let votesCast: number | null = null;
 
       // Neither read carries a history: <app-my-spottings> pages its own (the owner's from
-      // GET_MY_EVENTS_QUERY, a visitor's from GET_PUBLIC_SPOTTINGS_QUERY).
+      // GET_MY_EVENTS_QUERY, a visitor's from GET_PUBLIC_SPOTTINGS_QUERY), and the owner's list is
+      // already on its way by now.
       if (isOwn) {
         const data = await this.graphql.request<GetUserDataData, GetUserDataVars>(
           GET_USER_DATA_QUERY,

@@ -71,6 +71,32 @@ test("USER: /profile redirects to the own profile and reads the owner's data wit
   expect(calls.map((c) => c.operationName)).not.toContain("GetMyVotesCast");
 });
 
+test("USER: the history and the links are asked for while the profile read is still unanswered", async ({
+  page,
+}) => {
+  // The profile answer is held until both lists have been requested. A page that waited for the
+  // profile before mounting them would never ask, and the hold would time out.
+  const called = async () => (await recordedCalls()).map((call) => call.operationName);
+  await routeGraphQLToMock(page, async (body) => {
+    if (body.includes("query GetUserData")) {
+      await expect.poll(called).toContain("GetMyEvents");
+      await expect.poll(called).toContain("PublicSocialMediaLinks");
+    }
+  });
+  await configureMock({
+    GetUserData: { user: OWNER_PROFILE, myVotesCast: 7 },
+    GetMyEvents: { events: [historyRow(1)] },
+    GetFleetProgress: { user: { favouriteVehicles: [] } },
+    PublicSocialMediaLinks: NO_LINKS,
+  });
+  await loginAs(page);
+
+  await page.goto(`/profile/${E2E_UID}`);
+
+  await expect(page.getByText("Night Spotter").first()).toBeVisible();
+  await expect(page.getByTestId("history-vehicle-link")).toHaveCount(1);
+});
+
 test("VISITOR: a shared history is read 30 rows at a time", async ({ page }) => {
   await routeGraphQLToMock(page);
   const firstPage = Array.from({ length: 30 }, (_, index) => historyRow(index + 1));
