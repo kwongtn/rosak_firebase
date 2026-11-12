@@ -1,7 +1,9 @@
-import { HttpErrorResponse, httpResource } from "@angular/common/http";
+import { HttpContext, HttpErrorResponse, httpResource } from "@angular/common/http";
 import { computed } from "@angular/core";
 
 import { environment } from "../../../environments/environment";
+import { injectIsBrowser } from "../composables/is-browser";
+import { ANONYMOUS } from "../http/auth.interceptor";
 
 /** One field value in the Firestore REST API's typed JSON (`{ "stringValue": "…" }` and so on). */
 export type FirestoreValue = {
@@ -37,6 +39,11 @@ export function decodeFirestoreValue(value: FirestoreValue): unknown {
 
 const DOCUMENTS_URL = `https://firestore.googleapis.com/v1/projects/${environment.firebase.projectId}/databases/(default)/documents`;
 
+/** The server gives up on a stalled read fast, so it cannot hold the render. */
+const SERVER_TIMEOUT_MS = 5_000;
+/** The browser waits for a slow link, but still ends in the error state with its Retry button. */
+const BROWSER_TIMEOUT_MS = 20_000;
+
 /**
  * One read of the public CMS document `public/<name>` over the Firestore REST API, so a page needs
  * no Firestore SDK. It is an `httpResource` GET: the server renders the document and the SSR
@@ -45,14 +52,23 @@ const DOCUMENTS_URL = `https://firestore.googleapis.com/v1/projects/${environmen
  * referrers would fail on the server, which sends none).
  */
 export function publicDocResource<T>(name: string) {
-  // A stalled read must not hold the server render; after a timeout the browser reads again.
+  const timeout = injectIsBrowser() ? BROWSER_TIMEOUT_MS : SERVER_TIMEOUT_MS;
   const resource = httpResource(
-    () => ({ url: `${DOCUMENTS_URL}/public/${name}`, timeout: 5_000 }),
+    () => ({
+      url: `${DOCUMENTS_URL}/public/${name}`,
+      timeout,
+      context: new HttpContext().set(ANONYMOUS, true),
+    }),
     {
       parse: (raw) =>
         decodeFirestoreFields((raw as { fields?: Record<string, FirestoreValue> }).fields) as T,
     },
   );
+  const isError = computed(() => {
+    // A retry clears the error at once and shows the loading state until it answers.
+    const error = resource.isLoading() ? undefined : resource.error();
+    return error !== undefined && !(error instanceof HttpErrorResponse && error.status === 404);
+  });
   return {
     /** The document, or `undefined` while the first read runs, after an error, or when it does
      * not exist. */
@@ -61,11 +77,7 @@ export function publicDocResource<T>(name: string) {
     isLoading: computed(() => resource.isLoading() && !resource.hasValue()),
     /** A failed read, until a retry starts. A missing document answers 404 and reads as
      * `undefined`, not as an error. */
-    isError: computed(() => {
-      // A reload keeps the last error until it answers.
-      const error = resource.isLoading() ? undefined : resource.error();
-      return error !== undefined && !(error instanceof HttpErrorResponse && error.status === 404);
-    }),
+    isError,
     retry: () => resource.reload(),
     /** Shows a document this page has just written, without reading it back. */
     set: (doc: T) => resource.value.set(doc),

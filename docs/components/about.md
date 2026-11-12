@@ -32,9 +32,11 @@
   - The document comes from `publicDocResource<PublicAboutDocument>("about")`
     (`core/firestore/public-doc.ts`): one `httpResource` GET of the REST API, rendered on the server
     and handed to the browser by the SSR transfer cache, so the browser makes no Firestore request
-    on a first load. The read gives up after 5 s, so a stalled Firestore cannot hold the server
-    render: the server then renders the error state, nothing enters the transfer cache, and the
-    browser reads again. There is no live listener: a remote edit shows on the next visit.
+    on a first load. The read gives up after 5 s on the server, so a stalled Firestore cannot hold
+    the render, and after 20 s in the browser, so a slow link ends in the error state with its
+    Retry button. When the server read fails, the server renders the error state, nothing enters
+    the transfer cache, and the browser reads again. There is no live listener: a remote edit shows
+    on the next visit.
   - Page meta: the constructor sets `description`, `og:title`, `og:description` and `og:type` via
     `Meta.updateTag`. They are in the server HTML, so link-preview scrapers (WhatsApp, Telegram)
     see them beside the site-wide `og:site_name`, `og:image` (`share-card.png`), `og:image:alt` and
@@ -49,8 +51,8 @@
     `initialsOf` (icon fallback).
 - **Dependencies:**
   - `core/firestore/public-doc.ts`: `publicDocResource()` (the read) and its typed-JSON decoder.
-    The REST read carries no token and no API key; the security rules allow anyone to read
-    `public/**`.
+    The REST read carries no token and no API key (and is marked `ANONYMOUS`, as every public
+    cacheable read is); the security rules allow anyone to read `public/**`.
   - `SAVE_ABOUT_DOC` (exported from `about.page.ts`): an `InjectionToken` whose root factory does
     the write. It loads `firebase/firestore` with a dynamic `import()` on the first save, so only
     an admin who saves downloads the Firestore SDK chunk; `firebase/app` (`getApps`/`initializeApp`)

@@ -1,9 +1,16 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { Injector, provideZonelessChangeDetection, runInInjectionContext } from "@angular/core";
+import {
+  Injector,
+  PLATFORM_ID,
+  type StaticProvider,
+  provideZonelessChangeDetection,
+  runInInjectionContext,
+} from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { ANONYMOUS } from "../http/auth.interceptor";
 import { decodeFirestoreFields, publicDocResource } from "./public-doc";
 
 describe("decodeFirestoreFields", () => {
@@ -43,22 +50,17 @@ describe("decodeFirestoreFields", () => {
 describe("publicDocResource", () => {
   let httpMock: HttpTestingController;
 
-  beforeEach(() => {
+  /** Configures the test module (the test DOM is a browser platform) and creates the resource. */
+  function create(...extra: StaticProvider[]) {
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        ...extra,
       ],
     });
     httpMock = TestBed.inject(HttpTestingController);
-  });
-
-  afterEach(() => {
-    httpMock.verify();
-  });
-
-  function create() {
     const doc = runInInjectionContext(TestBed.inject(Injector), () =>
       publicDocResource<{ title: string }>("about"),
     );
@@ -69,13 +71,20 @@ describe("publicDocResource", () => {
     return { doc, request };
   }
 
+  afterEach(() => {
+    httpMock.verify();
+  });
+
   it("GETs the document from the REST API without a token or key, and decodes it", async () => {
     const { doc, request } = create();
     expect(request.request.method).toBe("GET");
     expect(request.request.url).toMatch(/^https:\/\/firestore\.googleapis\.com\/v1\/projects\//);
+    expect(request.request.url).not.toContain("key=");
     expect(request.request.headers.keys()).toEqual([]);
-    // A stalled read gives up instead of holding the server render.
-    expect(request.request.timeout).toBe(5_000);
+    // Public data: never signed, whatever the interceptor learns to sign later.
+    expect(request.request.context.get(ANONYMOUS)).toBe(true);
+    // A slow link gets time in the browser, but not forever: the Retry button stays reachable.
+    expect(request.request.timeout).toBe(20_000);
     expect(doc.isLoading()).toBe(true);
 
     request.flush({ name: "…/public/about", fields: { title: { stringValue: "Hello" } } });
@@ -83,6 +92,12 @@ describe("publicDocResource", () => {
     expect(doc.data()).toEqual({ title: "Hello" });
     expect(doc.isLoading()).toBe(false);
     expect(doc.isError()).toBe(false);
+  });
+
+  it("gives up on a stalled read after 5 s on the server, so it cannot hold the render", () => {
+    const { request } = create({ provide: PLATFORM_ID, useValue: "server" });
+
+    expect(request.request.timeout).toBe(5_000);
   });
 
   it("reads a missing document (404) as no document, not as an error", async () => {
