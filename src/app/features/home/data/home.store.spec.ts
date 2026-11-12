@@ -1,4 +1,4 @@
-import { provideZonelessChangeDetection, signal } from "@angular/core";
+import { PLATFORM_ID, TransferState, provideZonelessChangeDetection, signal } from "@angular/core";
 import type { HttpRequest } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
@@ -14,7 +14,7 @@ import { LineStatusHourBucket } from "./home-history.queries";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
 import { PRO_INCIDENT_LIMIT } from "./home-incidents.queries";
 import type { HomeIncidentItem } from "./home-incidents.queries";
-import { HISTORY_LINE_ID_CAP, HomeStore } from "./home.store";
+import { HISTORY_LINE_ID_CAP, HOME_SERVER_FETCHED_AT, HomeStore } from "./home.store";
 import { FEED_PAGE_SIZE, LAST_WEEK_PAGE_SIZE, OFFICIAL_NOTICES_PAGE_SIZE } from "./home-feed.util";
 
 /** The preferences service's own storage key, restated so a rename breaks this spec loudly rather
@@ -2971,5 +2971,141 @@ describe("HomeStore: the official-notices archive read", () => {
     expect(store.isLoading()).toBe(false);
     expect(store.isRefreshing()).toBe(false);
     expect(store.isLoadingLastWeek()).toBe(false);
+  });
+});
+
+describe("HomeStore: the server's fetch time in TransferState", () => {
+  let httpMock: HttpTestingController;
+  let transferState: TransferState;
+
+  function configureServer(): HomeStore {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        HomeStore,
+        { provide: PLATFORM_ID, useValue: "server" },
+        {
+          provide: AuthService,
+          useValue: {
+            isLoggedIn: signal(false),
+            isAdmin: () => false,
+            whenReady: Promise.resolve(),
+          },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    transferState = TestBed.inject(TransferState);
+    return TestBed.inject(HomeStore);
+  }
+
+  afterEach(() => {
+    httpMock.verify();
+    localStorage.clear();
+  });
+
+  function linesRead() {
+    return httpMock.expectOne(
+      (r) => r.method === "POST" && r.body.query.includes("FrontPageLines"),
+    );
+  }
+
+  function todayRead() {
+    return httpMock.expectOne(
+      (r) =>
+        r.method === "POST" &&
+        r.body.query.includes("query Feed") &&
+        r.body.variables?.lastWeekOnly !== true,
+    );
+  }
+
+  async function settle(): Promise<void> {
+    await Promise.resolve();
+    TestBed.tick();
+    await Promise.resolve();
+    TestBed.tick();
+  }
+
+  it("stamps its own clock when BOTH page-critical reads have come back, and not before", async () => {
+    configureServer();
+    TestBed.tick();
+
+    // One read back is not a page: a stamp now would date the other half of it.
+    linesRead().flush({ data: { lines: [makeLine("a")] } });
+    await settle();
+    expect(transferState.hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
+
+    const before = Date.now();
+    todayRead().flush({ data: feedData([makeFeedLink("x")], false, null) });
+    await settle();
+    const after = Date.now();
+
+    const stamp = transferState.get(HOME_SERVER_FETCHED_AT, null);
+    expect(stamp).not.toBeNull();
+    expect(stamp).toBeGreaterThanOrEqual(before);
+    expect(stamp).toBeLessThanOrEqual(after);
+  });
+
+  it("writes no stamp for a render whose reads failed", async () => {
+    configureServer();
+    TestBed.tick();
+
+    linesRead().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    todayRead().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await settle();
+
+    expect(transferState.hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
+  });
+
+  it("serializes the stamp with the responses it describes", async () => {
+    configureServer();
+    TestBed.tick();
+    linesRead().flush({ data: { lines: [] } });
+    todayRead().flush({ data: feedData([], false, null) });
+    await settle();
+
+    expect(JSON.parse(transferState.toJson())).toHaveProperty(HOME_SERVER_FETCHED_AT);
+  });
+
+  it("writes nothing in the browser: only the server knows when it fetched", async () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        HomeStore,
+        { provide: PLATFORM_ID, useValue: "browser" },
+        {
+          provide: AuthService,
+          useValue: {
+            isLoggedIn: signal(false),
+            isAdmin: () => false,
+            whenReady: Promise.resolve(),
+          },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    transferState = TestBed.inject(TransferState);
+    TestBed.inject(HomeStore);
+    TestBed.tick();
+
+    // The three reads of a browser-built store are still on the wire; answer them like a page would.
+    httpMock
+      .match(() => true)
+      .forEach((req) =>
+        req.request.body.query.includes("FrontPageLines")
+          ? req.flush({ data: { lines: [] } })
+          : req.flush({ data: feedData([], false, null) }),
+      );
+    await settle();
+
+    expect(transferState.hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
   });
 });

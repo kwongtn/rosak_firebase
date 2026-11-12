@@ -1,5 +1,6 @@
 import {
   Component,
+  TransferState,
   afterNextRender,
   computed,
   effect,
@@ -9,7 +10,7 @@ import {
 } from "@angular/core";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
-import { HomeStore } from "../data/home.store";
+import { HOME_SERVER_FETCHED_AT, HomeStore } from "../data/home.store";
 
 /**
  * How long the "Updated" confirmation stays up before the countdown takes over again. Short enough
@@ -144,8 +145,17 @@ const RING_CIRCUMFERENCE = Math.round(2 * Math.PI * RING_RADIUS * 100) / 100;
           Updated
         </span>
       } @else if (store.polling.intervalMs() !== null) {
-        <span class="text-muted-foreground text-xs">
-          Refreshing in {{ store.polling.secondsRemaining() }}s
+        <!-- 🔴 The countdown is a claim about a timer, and the SERVER's timer never runs: its
+             "Refreshing in 0s" read as a stalled refresh until the page hydrated. So the label is
+             INVISIBLE (not absent) until the browser has seeded the timer. It stays in the layout,
+             printing the whole interval, which is what the first browser paint reads: the headline
+             beside it is a wrapping flex item, and a label that appeared only after hydration would
+             re-wrap it (measured: the 8px between "0s" and "30s" was enough at some phone widths).
+             The server render and the browser's first render are the same DOM; only the class
+             changes once _timerSeeded flips, so there is nothing for hydration to mismatch.
+             (No backticks in this comment: inside an inline template literal they would close it.) -->
+        <span class="text-muted-foreground text-xs" [class.invisible]="!_timerSeeded()">
+          Refreshing in {{ _countdownSeconds() }}s
         </span>
       }
       <!-- ONE fixed glyph slot shared by ALL THREE states, and it comes AFTER the label chain on
@@ -252,8 +262,12 @@ const RING_CIRCUMFERENCE = Math.round(2 * Math.PI * RING_RADIUS * 100) / 100;
           >
             <path d="M20 6 9 17l-5-5" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-        } @else if (store.polling.intervalMs() !== null) {
-          <!-- 🔴 The countdown DRAWS ITSELF instead of spinning — the tracker side panel's ring
+        } @else if (_timerSeeded() && store.polling.intervalMs() !== null) {
+          <!-- Drawn only once the browser has seeded the timer: the server's ring would be an empty
+               circle, the same stalled-refresh reading as its "0s". The slot around it is a fixed
+               size, so adding the ring later moves nothing.
+
+               🔴 The countdown DRAWS ITSELF instead of spinning — the tracker side panel's ring
                (CountdownRingComponent) at its exact geometry: an EXPLICITLY 22px svg — this one
                used to carry no width/height at all, so its viewBox rendered at the CSS initial size
                and the "ring" came out a 112px blob — centered by the fixed size-7 slot, with r=9
@@ -365,6 +379,25 @@ export class HomeRefreshControlComponent implements OnDestroy {
 
   private readonly _isBrowser = injectIsBrowser();
 
+  /**
+   * Whether the browser has seeded the countdown. `false` on the server and through the browser's
+   * FIRST render (which has to match the server's HTML), `true` from the render pass after it: the
+   * label turns visible and the ring is drawn. The same shape as `_hoverCapable` and the row clock —
+   * browser-only state arrives in `afterNextRender`, never in the first render.
+   */
+  protected readonly _timerSeeded = signal(false);
+
+  /**
+   * The number the label prints. Once the timer is seeded it is the store's live `secondsRemaining()`;
+   * until then it is the whole interval, never the server's unseeded `0`, so the invisible label takes
+   * the width the visible one will have.
+   */
+  protected readonly _countdownSeconds = computed(() =>
+    this._timerSeeded()
+      ? this.store.polling.secondsRemaining()
+      : (this.store.polling.intervalMs() ?? 0) / 1000,
+  );
+
   /** The transient "Updated" confirmation, shown after ANY refresh settles clean. */
   protected readonly _showRefreshed = signal(false);
 
@@ -374,8 +407,19 @@ export class HomeRefreshControlComponent implements OnDestroy {
    * countdown. See the effect for how the exclusion is derived. */
   protected readonly _isUpdating = signal(false);
 
-  /** Epoch ms of the last clean settle, or null while the page has never completed a fetch. Backs
-   * the tooltip's relative stamp. */
+  /**
+   * The server's fetch time for this page's data (`HOME_SERVER_FETCHED_AT`), taken out of
+   * TransferState when the control is built in the browser, or null when the page was not
+   * server-rendered. Only the pristine first load uses it: every later settle is a request this
+   * browser made, and is stamped with its own clock. It is removed from TransferState so that a
+   * control mounted later (a client-side return to `/`, which hands the retained store to a fresh
+   * page) cannot inherit a time that was never about its data.
+   */
+  private _serverFetchedAt: number | null = null;
+
+  /** Epoch ms the page's data was last fetched: the last clean settle, or, for a server-rendered
+   * first load, the time the server fetched it. Null while the page has never completed a fetch.
+   * Backs the tooltip's relative stamp. */
   private readonly _lastUpdatedAt = signal<number | null>(null);
 
   /**
@@ -406,6 +450,17 @@ export class HomeRefreshControlComponent implements OnDestroy {
     return minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`;
   }
 
+  /**
+   * The "last updated" stamp for the pristine first load. A server-rendered page carries the time the
+   * SERVER fetched the data it was rendered from (`HOME_SERVER_FETCHED_AT`), and that is the
+   * honest answer here: the HTML may have been cached for a minute or more, and the browser reuses the
+   * server's responses without a request of its own, so "now" would be a lie about their age. A page
+   * the browser fetched itself (a client-side navigation) has no such time, and now is exact.
+   */
+  private _initialLoadStamp(): number {
+    return this._serverFetchedAt ?? Date.now();
+  }
+
   /** Latch: a refresh was actually observed IN FLIGHT, so the settle edge below has something to
    * confirm. Without it, a click whose request never started (nothing to fetch, an immediate no-op)
    * would flash "Updated" on the spot. Set by the effect, consumed on the settle edge, and read by
@@ -434,6 +489,12 @@ export class HomeRefreshControlComponent implements OnDestroy {
   private _tooltipCloseTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    if (this._isBrowser) {
+      const transferState = inject(TransferState);
+      this._serverFetchedAt = transferState.get(HOME_SERVER_FETCHED_AT, null);
+      transferState.remove(HOME_SERVER_FETCHED_AT);
+    }
+
     let firstRun = true;
 
     effect(() => {
@@ -452,13 +513,14 @@ export class HomeRefreshControlComponent implements OnDestroy {
       // stamps and the tooltip sits on "Last updated —" until the first 30s beat on a page whose
       // data is seconds old. The only evidence this component can have is "I am here, the store is
       // idle, and not mid-initial-load": that is the pristine load already over, and its data IS
-      // this page's, so "just now" is honest rather than a guess. Guarded on idle precisely so the
+      // this page's, so stamping it is honest rather than a guess. Guarded on idle precisely so the
       // loading-at-mount case keeps flowing through the branch below, and skipped on `hasError` so a
-      // first paint that FAILED never stamps itself as an update.
+      // first paint that FAILED never stamps itself as an update. The stamp is the server's fetch time
+      // when the page was server-rendered, else now (see `_initialLoadStamp`).
       if (firstRun) {
         firstRun = false;
         if (!isRefreshing && !pristineInitialLoad && !this.store.hasError()) {
-          this._lastUpdatedAt.set(Date.now());
+          this._lastUpdatedAt.set(this._initialLoadStamp());
         }
       }
 
@@ -521,13 +583,15 @@ export class HomeRefreshControlComponent implements OnDestroy {
         // here, so a later idle re-run of this effect cannot re-date it.
         this._sawPristineLoad = false;
         if (!this.store.hasError()) {
-          this._lastUpdatedAt.set(Date.now());
+          this._lastUpdatedAt.set(this._initialLoadStamp());
         }
       }
     });
 
     if (this._isBrowser) {
       afterNextRender(() => {
+        // The first render matched the server's HTML; from here the countdown is live.
+        this._timerSeeded.set(true);
         if (typeof window.matchMedia === "function") {
           this._hoverCapable.set(window.matchMedia("(hover: hover) and (pointer: fine)").matches);
         }

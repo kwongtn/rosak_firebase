@@ -1,4 +1,13 @@
-import { Injectable, computed, inject, signal } from "@angular/core";
+import {
+  Injectable,
+  TransferState,
+  computed,
+  effect,
+  inject,
+  makeStateKey,
+  signal,
+  untracked,
+} from "@angular/core";
 import type { OnDestroy } from "@angular/core";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
@@ -81,6 +90,20 @@ export const HIGHLIGHT_VISIBLE_MS = 2000;
 export const HISTORY_LINE_ID_CAP = 64;
 
 /**
+ * When the SERVER fetched the page-critical reads it rendered (epoch ms, the server's own clock),
+ * carried in TransferState next to the responses it describes. Written by the store on the server,
+ * read once (and removed) by the refresh control in the browser.
+ *
+ * The browser reuses those responses without asking again, so nothing else says how old they are:
+ * the HTML may come from the CDN up to 80 seconds after the render (`s-maxage=20` plus
+ * `stale-while-revalidate=60`), and the first beat only fires 30 seconds after hydration. The control
+ * stamps "Last updated" from this instead of from the moment it mounted. Both sides are assumed to
+ * keep their clocks within seconds of each other, as phones do; a client clock that runs behind the
+ * server reads "just now" (the control never shows a negative age).
+ */
+export const HOME_SERVER_FETCHED_AT = makeStateKey<number>("home-server-fetched-at");
+
+/**
  * The variables of the two feed windows, WITHOUT the line filter: the one place each window's shape is
  * written down. The first-page resource and its `loadMore` continuation both add the filter on top
  * (and `after`, for the continuation); the authenticated vote-overlay read sends them as they are —
@@ -135,6 +158,7 @@ export class HomeStore {
   private readonly graphql = inject(GraphQLClient);
   private readonly auth = inject(AuthService);
   private readonly isBrowser = injectIsBrowser();
+  private readonly transferState = inject(TransferState);
 
   /**
    * Reader-owned display state (which lines are pinned, which view the reader chose).
@@ -1067,6 +1091,22 @@ export class HomeStore {
     this._highlightedLineId.set(lineId);
   }
 
+  /**
+   * Server only: records when the two page-critical reads both came back, so it is the time of the
+   * data in TransferState (the HTTP transfer cache keeps the latest response per request, and so does
+   * this). An effect rather than `onSerialize`, so the stamp is the response time and not the end of
+   * whatever else the render waited for. The lazy reads are not part of it: they are opt-in and kept
+   * out of page state.
+   */
+  private stampServerFetch(): void {
+    effect(() => {
+      if (this.linesResource.data() === undefined || this.feedResource.data() === undefined) {
+        return;
+      }
+      untracked(() => this.transferState.set(HOME_SERVER_FETCHED_AT, Date.now()));
+    });
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this._highlightTimer);
     this._highlightTimer = undefined;
@@ -1087,6 +1127,8 @@ export class HomeStore {
     this.lastWeekLinks();
     if (this.isBrowser) {
       void this.loadVoteOverlay();
+    } else {
+      this.stampServerFetch();
     }
   }
 

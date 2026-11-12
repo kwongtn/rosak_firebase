@@ -349,6 +349,13 @@ The single source of truth for page data.
     `officialNoticesFailed` / `officialNoticesLoading`. Absent from `reloadAll()` and the beat (like
     incidents): a notice filed elsewhere invalidates nothing it draws. Mounting the widget re-reads it
     (per the store's own comment). Details under Pro dashboard.
+- **Server fetch time** (`HOME_SERVER_FETCHED_AT`, exported from `home.store.ts`): on the server an
+  effect writes the server clock's `Date.now()` into TransferState (key `home-server-fetched-at`) once
+  the lines and Today reads have BOTH answered — the response time, not the end of the render — and
+  nothing is written for a render whose reads failed. The store writes nothing in the browser. The
+  refresh control is the only reader: it takes the value out of TransferState (read and remove) when it
+  is built in the browser and stamps "Last updated" from it (see Refresh control). It assumes the two
+  clocks agree within seconds; a client clock behind the server reads "just now", never a negative age.
 - **Feed line filter** (`lineFilter` + `setLineFilter()`) derives from ONE signal, so a filtered list
   never sits beside an unfiltered denominator or a cursor from the wrong query: both resources and both
   `loadMore*` read it; the two overlay reads deliberately do NOT. `setLineFilter` **clears every
@@ -820,7 +827,17 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
      reader who watched the row change is owed what a clicker gets) — kept **500ms**
      (`REFRESHED_VISIBLE_MS`; a 2s flash on a 30s beat showed one time in fifteen, reading as a
      lingering status). The pristine first load confirms nothing: data never on screen cannot be stale.
-  3. **Countdown:** "Refreshing in {n}s" + the draining donut.
+  3. **Countdown:** "Refreshing in {n}s" + the draining donut. 🔴 **Shown only once the browser has
+     seeded the timer** (`_timerSeeded`, set in `afterNextRender`): the server's `PollingSource` never
+     starts, so its "Refreshing in 0s" and empty ring read as a stalled refresh until hydration. On the
+     server and through the browser's first render the label is **invisible, not absent** (`invisible`
+     class, `visibility: hidden`) and prints the whole interval (`_countdownSeconds()`: the interval
+     until seeded, then `secondsRemaining()`), and the ring is not drawn. The label keeps its width
+     because the headline beside it is a wrapping flex item: a label that appeared after hydration
+     re-wrapped it (the 8px between "0s" and "30s" was enough at some phone widths). The server DOM and
+     the first browser render are identical, so hydration has nothing to reconcile; the seeding flips a
+     class and draws the ring in the same `tick()`, before paint. The ring needs no space reserved (the
+     glyph slot is fixed-size).
 - **State machine.** One `_sawRefresh` latch (set when a NON-pristine refresh is seen in flight,
   consumed on the settle edge; keeps the conservative page-wide `hasError` suppression). A click still
   owns the label it raises **synchronously** (`refreshNow()` flips `isRefreshing` only once the request
@@ -856,7 +873,7 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
   otherwise; `z-50` (the app overlay layer, above the nav's `z-[45]`); closes **300ms** after the
   pointer leaves (`TOOLTIP_CLOSE_DELAY_MS`, the window `InfoPopover` and the nav use), cancelled on
   re-entry and destroy — do not simplify to an instant close.
-  - Age is `_lastUpdatedAt` (epoch ms, stamped on every clean settle): `—` before any fetch, `just now`
+  - Age is `_lastUpdatedAt` (epoch ms the data was fetched, stamped on every clean settle): `—` before any fetch, `just now`
     (<5s), `{n}s ago` (<60s), `{n}m ago` (<60m), `{n}h ago`; a backwards clock clamps to "just now". A
     plain **method**, not a `computed`, so the age keeps counting while the tooltip is open; known
     limit: a tooltip left open across a whole beat does not re-render on its own.
@@ -864,6 +881,18 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
     BEFORE the control's effect first runs (warm cache, local API, late hydration), leaving `—` until
     the first beat. Guarded on `!isRefreshing && !pristineInitialLoad && !hasError()` (a failed first
     paint is not an update); a loading-at-mount page stamps through the pristine settle.
+  - 🔴 **The first load's stamp is the SERVER's fetch time on a server-rendered page**
+    (`_initialLoadStamp()`: `_serverFetchedAt ?? Date.now()`, used at both of the stamps above).
+    `_serverFetchedAt` is `HOME_SERVER_FETCHED_AT` read out of TransferState, and removed, in the
+    browser constructor. Removing it matters: the route injector outlives the page, so a client-side
+    return to `/` builds a fresh control against the retained store, and that control must not inherit
+    a time that was never about its data. The HTML may be served from the CDN up to 80 seconds after its
+    render (`s-maxage=20` + `stale-while-revalidate=60`) and the browser reuses the server's responses
+    without a request, so "just now" at mount claimed a freshness the data did not have. Every later
+    clean settle (a real refresh replaced the data) stamps `Date.now()`. A client-side navigation to `/`
+    has no server time and stamps now, which is exact. The control never touches TransferState on the
+    server (the store writes it there). No post-hydration reload is added to refresh the data: the stamp
+    states the age rather than hiding it.
 
 ### Network board (`line-pulse/network-board.component.ts`)
 
