@@ -44,6 +44,10 @@ function publicResponse(nickname: string): GetPublicUserData {
   return { publicUser: { ...makeUser(nickname), spottings: [] } };
 }
 
+function ownResponse(nickname: string, myVotesCast = 4): GetUserDataData {
+  return { user: makeUser(nickname), myVotesCast };
+}
+
 /** A request the test resolves by hand, so two loads can be left in flight at once. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve!: (value: T) => void;
@@ -130,8 +134,7 @@ describe("ProfilePage", () => {
   });
 
   it("uses the owner query when :id is the signed-in uid", async () => {
-    const own: GetUserDataData = { user: makeUser("Me") };
-    requestMock.mockResolvedValue(own);
+    requestMock.mockResolvedValue(ownResponse("Me"));
 
     await mount("me");
     await vi.waitFor(() => expect(cardNickname()).toBe("Me"));
@@ -145,7 +148,7 @@ describe("ProfilePage", () => {
     }
 
     it("mounts the fleet card on the owner's own profile, once the profile has loaded", async () => {
-      requestMock.mockResolvedValue({ user: makeUser("Me") } satisfies GetUserDataData);
+      requestMock.mockResolvedValue(ownResponse("Me"));
 
       await mount("me");
       await vi.waitFor(() => {
@@ -155,7 +158,7 @@ describe("ProfilePage", () => {
     });
 
     it("leaves the card to read its own list, so the page's first read never waits for it", async () => {
-      requestMock.mockResolvedValue({ user: makeUser("Me") } satisfies GetUserDataData);
+      requestMock.mockResolvedValue(ownResponse("Me"));
 
       await mount("me");
       await vi.waitFor(() => {
@@ -175,6 +178,21 @@ describe("ProfilePage", () => {
       await vi.waitFor(() => expect(cardNickname()).toBe("Alice"));
 
       expect(fleetCard()).toBeNull();
+    });
+  });
+
+  describe("votes cast", () => {
+    it("comes with the owner's profile read and goes to the card, with no request of its own", async () => {
+      requestMock.mockResolvedValue(ownResponse("Me", 7));
+
+      await mount("me");
+      await vi.waitFor(() => expect(cardNickname()).toBe("Me"));
+
+      const card = fixture.nativeElement.querySelector("app-profile-user-card") as HTMLElement & {
+        votesCast?: number | null;
+      };
+      expect(card.votesCast).toBe(7);
+      expect(requestMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -348,7 +366,7 @@ describe("ProfilePage", () => {
     });
 
     it("follows a nickname edit", async () => {
-      requestMock.mockResolvedValue({ user: makeUser("Me") } satisfies GetUserDataData);
+      requestMock.mockResolvedValue(ownResponse("Me"));
       await mount("me");
       await vi.waitFor(() => {
         fixture.detectChanges();

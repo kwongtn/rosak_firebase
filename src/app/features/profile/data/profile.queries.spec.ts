@@ -15,7 +15,58 @@ function flat(query: string): string {
   return query.replace(/\s+/g, " ");
 }
 
+/** The `ProfileCore` fragment definition both profile reads carry, to the end of the document. */
+function fragmentOf(query: string): string {
+  return flat(query.slice(query.indexOf("fragment ProfileCore")));
+}
+
 describe("profile queries", () => {
+  describe("the ProfileCore fragment", () => {
+    it("is spread by both profile reads, which each carry one copy of it", () => {
+      for (const query of [GET_USER_DATA_QUERY, GET_PUBLIC_USER_QUERY]) {
+        expect(flat(query)).toContain("...ProfileCore");
+        expect(flat(query).match(/fragment ProfileCore on UserScalar/g)).toHaveLength(1);
+      }
+    });
+
+    it("is the same selection in the own and the public document, so the two cannot drift", () => {
+      expect(fragmentOf(GET_PUBLIC_USER_QUERY)).toBe(fragmentOf(GET_USER_DATA_QUERY));
+    });
+
+    it("selects the stats, the heatmap trend, the best month and day and the favourite train", () => {
+      const fragment = fragmentOf(GET_USER_DATA_QUERY);
+
+      expect(fragment).toMatch(/^fragment ProfileCore on UserScalar \{ nickname spottingsCount /);
+      expect(fragment).toContain("mediaCount spottingDataPublic");
+      expect(fragment).toContain(
+        "spottingTrends(typeGroup: $typeGroup, freeRange: $freeRange) { dateKey year month day eventType count }",
+      );
+      expect(fragment).toContain(
+        "withMostEntriesMonth: withMostEntries(type: MONTH) { dateKey year month day count }",
+      );
+      expect(fragment).toContain(
+        "withMostEntriesDay: withMostEntries(type: DAY) { dateKey year month day count }",
+      );
+      expect(fragment).toContain("favouriteVehicles {");
+    });
+
+    it("reads the two variables it uses, declared by both documents", () => {
+      for (const query of [GET_USER_DATA_QUERY, GET_PUBLIC_USER_QUERY]) {
+        expect(flat(query)).toMatch(/\$typeGroup: Boolean, \$freeRange: Boolean\)/);
+      }
+    });
+  });
+
+  describe("votes cast", () => {
+    it("rides the owner's profile read as a root field beside `user`", () => {
+      expect(flat(GET_USER_DATA_QUERY)).toMatch(/\{ user \{ \.\.\.ProfileCore \} myVotesCast \}/);
+    });
+
+    it("is never asked of a visitor's read: it is the caller's own total", () => {
+      expect(GET_PUBLIC_USER_QUERY).not.toContain("myVotesCast");
+    });
+  });
+
   describe("favouriteVehicles", () => {
     it("is requested with no count on a public profile, whatever else changes", () => {
       // 🔴 The resolver ignores spottingDataPublic. A count above the default here would publish every

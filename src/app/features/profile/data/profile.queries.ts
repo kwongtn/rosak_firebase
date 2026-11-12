@@ -5,53 +5,73 @@ import { SpottingType, SpottingVehicleStatus } from "../../../core/graphql/types
  * ---------------------------------------------------------------------- */
 
 /**
- * The own profile's first read, the one the page waits on. Its `favouriteVehicles` keeps the default
- * count of one: that is the favourite train, and nothing below the fold may make this request
- * slower. The whole list the Fleet progress card needs is its own, non-blocking read
- * ({@link GET_FLEET_PROGRESS_QUERY}).
+ * What both profile reads select about a user: the counts, the heatmap's trend, the best month and
+ * day, and the favourite train. One fragment, so the own and the public document cannot drift apart.
+ * It reads the operation variables `$typeGroup` and `$freeRange`, so each document declares both.
+ *
+ * `favouriteVehicles` keeps the default count of one: that is the favourite train, and nothing
+ * below the fold may make the first read slower. The whole list the Fleet progress card needs is
+ * its own, non-blocking read ({@link GET_FLEET_PROGRESS_QUERY}).
+ * 🔴 Never put a count on it here: the resolver ignores `spottingDataPublic`, so the public document
+ * would list every vehicle an opted-out user has spotted (see Public Profiles & Privacy in
+ * docs/components/profile.md).
+ */
+const PROFILE_CORE_FRAGMENT = /* GraphQL */ `
+  fragment ProfileCore on UserScalar {
+    nickname
+    spottingsCount
+    mediaCount
+    spottingDataPublic
+    spottingTrends(typeGroup: $typeGroup, freeRange: $freeRange) {
+      dateKey
+      year
+      month
+      day
+      eventType
+      count
+    }
+    withMostEntriesMonth: withMostEntries(type: MONTH) {
+      dateKey
+      year
+      month
+      day
+      count
+    }
+    withMostEntriesDay: withMostEntries(type: DAY) {
+      dateKey
+      year
+      month
+      day
+      count
+    }
+    favouriteVehicles {
+      vehicle {
+        id
+        identificationNo
+        lines {
+          id
+          code
+        }
+      }
+      count
+    }
+  }
+`;
+
+/**
+ * The own profile's first read, the one the page waits on. `myVotesCast` is a root field beside
+ * `user`, so the Votes Cast card rides this request instead of making one of its own (a failure
+ * there is the page's retry banner, not a toast on a page that looks fine). The history is not
+ * part of it: `MySpottingsComponent` fetches the owner's pages itself.
  */
 export const GET_USER_DATA_QUERY = /* GraphQL */ `
   query GetUserData($typeGroup: Boolean, $freeRange: Boolean) {
     user {
-      nickname
-      spottingsCount
-      mediaCount
-      spottingDataPublic
-      spottingTrends(typeGroup: $typeGroup, freeRange: $freeRange) {
-        dateKey
-        year
-        month
-        day
-        eventType
-        count
-      }
-      withMostEntriesMonth: withMostEntries(type: MONTH) {
-        dateKey
-        year
-        month
-        day
-        count
-      }
-      withMostEntriesDay: withMostEntries(type: DAY) {
-        dateKey
-        year
-        month
-        day
-        count
-      }
-      favouriteVehicles {
-        vehicle {
-          id
-          identificationNo
-          lines {
-            id
-            code
-          }
-        }
-        count
-      }
+      ...ProfileCore
     }
+    myVotesCast
   }
+  ${PROFILE_CORE_FRAGMENT}
 `;
 
 /* ---------------------------------------------------------------------- *
@@ -97,43 +117,7 @@ export const GET_FLEET_PROGRESS_QUERY = /* GraphQL */ `
 export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
   query GetPublicUser($id: ID!, $typeGroup: Boolean, $freeRange: Boolean) {
     publicUser(id: $id) {
-      nickname
-      spottingsCount
-      mediaCount
-      spottingDataPublic
-      spottingTrends(typeGroup: $typeGroup, freeRange: $freeRange) {
-        dateKey
-        year
-        month
-        day
-        eventType
-        count
-      }
-      withMostEntriesMonth: withMostEntries(type: MONTH) {
-        dateKey
-        year
-        month
-        day
-        count
-      }
-      withMostEntriesDay: withMostEntries(type: DAY) {
-        dateKey
-        year
-        month
-        day
-        count
-      }
-      favouriteVehicles {
-        vehicle {
-          id
-          identificationNo
-          lines {
-            id
-            code
-          }
-        }
-        count
-      }
+      ...ProfileCore
       spottings {
         id
         spottingDate
@@ -157,6 +141,7 @@ export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
       }
     }
   }
+  ${PROFILE_CORE_FRAGMENT}
 `;
 
 export interface GetUserDataVars {
@@ -217,6 +202,8 @@ export interface UserData {
 
 export interface GetUserDataData {
   user: UserData;
+  /** The caller's total votes cast. Only the total: what was voted on stays private. */
+  myVotesCast: number;
 }
 
 export interface PublicUserData extends UserData {
@@ -350,23 +337,6 @@ export interface MyEvent {
 
 export interface GetMyEventsData {
   events: MyEvent[];
-}
-
-/* ---------------------------------------------------------------------- *
- * myVotesCast — the caller's aggregate votes cast (Task 25, spec AC3).
- * Root-level query (NOT on `user`): spec shows only the total — what was
- * voted on stays private, so no per-content-type fields exist or are wanted.
- * Requires the firebase-auth-key header (IsLoggedIn).
- * ---------------------------------------------------------------------- */
-
-export const GET_MY_VOTES_CAST_QUERY = /* GraphQL */ `
-  query GetMyVotesCast {
-    myVotesCast
-  }
-`;
-
-export interface MyVotesCastData {
-  myVotesCast: number;
 }
 
 /* ---------------------------------------------------------------------- *

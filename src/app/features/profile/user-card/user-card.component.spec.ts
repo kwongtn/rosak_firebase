@@ -67,7 +67,7 @@ describe("UserCardComponent", () => {
 
     viewer = signal<typeof VIEWER | null>(null);
     toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
-    request = vi.fn().mockResolvedValue({ myVotesCast: 0 });
+    request = vi.fn();
     await TestBed.configureTestingModule({
       imports: [UserCardComponent],
       providers: [
@@ -91,15 +91,21 @@ describe("UserCardComponent", () => {
       isOwnProfile = false,
       nickname = "Alice",
       spottingDataPublic = true,
-    }: { isOwnProfile?: boolean; nickname?: string; spottingDataPublic?: boolean } = {},
+      votesCast = null,
+    }: {
+      isOwnProfile?: boolean;
+      nickname?: string;
+      spottingDataPublic?: boolean;
+      votesCast?: number | null;
+    } = {},
   ): Promise<string> {
     fixture = TestBed.createComponent(UserCardComponent);
     fixture.componentRef.setInput(
       "user",
       makeUser(favouriteVehicles, nickname, spottingDataPublic),
     );
-    // A non-owner view skips the votes-cast request, which is not under test here.
     fixture.componentRef.setInput("isOwnProfile", isOwnProfile);
+    fixture.componentRef.setInput("votesCast", votesCast);
     fixture.detectChanges();
     await fixture.whenStable();
     return fixture.nativeElement.textContent ?? "";
@@ -234,6 +240,45 @@ describe("UserCardComponent", () => {
     expect(fixture.nativeElement.querySelector("img")?.getAttribute("src")).toBe(VIEWER.photoURL);
   });
 
+  describe("votes cast", () => {
+    /** The number under the "Votes Cast" label, or `undefined` when the card is not rendered. */
+    const votesTotal = (): string | undefined =>
+      [...fixture.nativeElement.querySelectorAll("p.text-muted-foreground")]
+        .find((label) => (label as HTMLElement).textContent?.trim() === "Votes Cast")
+        ?.nextElementSibling?.textContent?.trim();
+
+    it("shows the owner the total the page passes in", async () => {
+      await render([], { isOwnProfile: true, votesCast: 1234 });
+
+      expect(votesTotal()).toBe("1,234");
+    });
+
+    it("shows a total of zero, which is a count and not a missing one", async () => {
+      await render([], { isOwnProfile: true, votesCast: 0 });
+
+      expect(votesTotal()).toBe("0");
+    });
+
+    it("hides the card while the page has no total", async () => {
+      await render([], { isOwnProfile: true, votesCast: null });
+
+      expect(votesTotal()).toBeUndefined();
+    });
+
+    it("never shows it on someone else's profile, whatever is passed", async () => {
+      await render([], { isOwnProfile: false, votesCast: 9 });
+
+      expect(votesTotal()).toBeUndefined();
+    });
+
+    it("makes no request of its own to find it", async () => {
+      await render([], { isOwnProfile: true, votesCast: 5 });
+
+      expect(request).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+  });
+
   describe("copy profile link", () => {
     function copyButton(): HTMLButtonElement | null {
       return fixture.nativeElement.querySelector('[data-testid="copy-profile-link"]');
@@ -343,9 +388,7 @@ describe("UserCardComponent", () => {
     });
 
     it("saves the draft, shows it at once and tells the parent", async () => {
-      request.mockImplementation(async (query: string) =>
-        query === UPDATE_USER_MUTATION ? { updateUser: { nickname: "Bob" } } : { myVotesCast: 0 },
-      );
+      request.mockResolvedValue({ updateUser: { nickname: "Bob" } });
       const saved = await typeNickname("Bob");
 
       buttonWithText("✓").click();
@@ -360,10 +403,7 @@ describe("UserCardComponent", () => {
     });
 
     it("keeps the editor open and says so when the save fails", async () => {
-      request.mockImplementation(async (query: string) => {
-        if (query === UPDATE_USER_MUTATION) throw new Error("Nickname taken");
-        return { myVotesCast: 0 };
-      });
+      request.mockRejectedValue(new Error("Nickname taken"));
       const saved = await typeNickname("Bob");
 
       buttonWithText("✓").click();
@@ -433,9 +473,7 @@ describe("UserCardComponent", () => {
     });
 
     it("asks first, then saves with the nickname and tells the parent", async () => {
-      request.mockImplementation(async (query: string) =>
-        query === UPDATE_USER_MUTATION ? { updateUser: { nickname: "Alice" } } : { myVotesCast: 0 },
-      );
+      request.mockResolvedValue({ updateUser: { nickname: "Alice" } });
       const saved = await openSheet(false);
 
       toggle(true);
@@ -465,10 +503,7 @@ describe("UserCardComponent", () => {
     });
 
     it("puts the checkbox back and says so when going public fails", async () => {
-      request.mockImplementation(async (query: string) => {
-        if (query === UPDATE_USER_MUTATION) throw new Error("Network down");
-        return { myVotesCast: 0 };
-      });
+      request.mockRejectedValue(new Error("Network down"));
       const saved = await openSheet(false);
 
       toggle(true);
@@ -483,10 +518,7 @@ describe("UserCardComponent", () => {
     });
 
     it("turns it off without asking, and puts it back on when that save fails", async () => {
-      request.mockImplementation(async (query: string) => {
-        if (query === UPDATE_USER_MUTATION) throw new Error("Network down");
-        return { myVotesCast: 0 };
-      });
+      request.mockRejectedValue(new Error("Network down"));
       const saved = await openSheet(true);
 
       toggle(false);

@@ -77,6 +77,7 @@ import {
           } @else if (_user(); as user) {
             <app-profile-user-card
               [user]="user"
+              [votesCast]="_votesCast()"
               (nicknameSaved)="onNicknameSaved($event)"
               (privacySaved)="onPrivacySaved($event)"
             />
@@ -163,6 +164,8 @@ export class ProfilePage {
 
   protected readonly _isLoading = signal(true);
   protected readonly _user = signal<PublicUserData | undefined>(undefined);
+  /** The owner's total votes cast, read with the profile; `null` on a public profile. */
+  protected readonly _votesCast = signal<number | null>(null);
   protected readonly _isError = signal(false);
 
   /** Banner adapter: a manual retry re-runs the load for whatever the page is showing now. */
@@ -214,6 +217,7 @@ export class ProfilePage {
     this._isError.set(false);
     try {
       let user: PublicUserData | undefined;
+      let votesCast: number | null = null;
 
       if (isOwn) {
         const data = await this.graphql.request<GetUserDataData, GetUserDataVars>(
@@ -224,6 +228,7 @@ export class ProfilePage {
         // and the owner's history is fetched by <app-my-spottings> itself (GET_MY_EVENTS_QUERY,
         // paginated) — only public profiles inherit a ready-made list here.
         user = { ...data.user, spottings: null };
+        votesCast = data.myVotesCast;
       } else {
         const data = await this.graphql.request<GetPublicUserData, GetPublicUserVars>(
           GET_PUBLIC_USER_QUERY,
@@ -233,10 +238,12 @@ export class ProfilePage {
       }
       if (seq === this._loadSeq) {
         this._user.set(user);
+        this._votesCast.set(votesCast);
       }
     } catch (err) {
       if (seq === this._loadSeq) {
         this._user.set(undefined);
+        this._votesCast.set(null);
         this._isError.set(true);
       }
       // A GraphQLRequestError is already toasted and reported by GraphQLClient. Anything else (a
