@@ -359,7 +359,7 @@ export class SpottingActivityHeatmap {
       ro.observe(el);
       this.destroyRef.onDestroy(() => ro.disconnect());
 
-      // Same "measure, then verify shortly after" idiom app-nav's own _brandFits uses:
+      // "Measure, then verify shortly after":
       // inside a CDK overlay (the vehicle-list hover preview's popover), this component can
       // mount before the overlay's own positioning pass has given it its final size — the
       // ResizeObserver's first callback then reports a too-small width, this falls back to

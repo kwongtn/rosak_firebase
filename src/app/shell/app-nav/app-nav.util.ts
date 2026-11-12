@@ -21,13 +21,6 @@ export function moduleLabelFor(segment: string): string {
   return "Menu";
 }
 
-/** The wordmark's classes: the shared base, plus the one-shot wipe-in animation when it's being
- * revealed for the first time this page load. */
-export function wordmarkClassFor(animate: boolean): string {
-  const base = "text-lg font-semibold whitespace-nowrap";
-  return animate ? `${base} animate-wordmark-wipe` : base;
-}
-
 /** The "new version" button's width classes — a fixed label means a concrete width per state. */
 export function newVersionButtonClassFor(expanded: boolean): string {
   return expanded ? "w-44 px-3" : "w-8 px-0 justify-center";

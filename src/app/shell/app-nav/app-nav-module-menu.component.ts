@@ -11,6 +11,12 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
  * permission gates are owned by `<app-nav>` and passed in; the trigger click / close / tracker
  * preload requests are emitted back.
  *
+ * It is always rendered, and its trigger and popover are `@5xl/nav:hidden`: from 64rem of bar width
+ * up (`<app-nav>` is the `nav` container) it shows the inline link row instead, so keep the two
+ * breakpoints equal. The touch sheet is left alone on purpose: it is a `fixed` overlay that holds
+ * the page's scroll lock while open, so a rotation past 64rem must not hide it from under the
+ * rider.
+ *
  * `class="contents"` keeps the host out of the layout box model, so the trigger and its panel
  * behave as the direct flex children of the nav-links row exactly as they did inline.
  */
@@ -21,8 +27,7 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
   template: `
     <button
       type="button"
-      class="hover:text-foreground flex min-w-0 items-center gap-1 text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-      [class.animate-nav-reveal]="reveal()"
+      class="hover:text-foreground flex min-w-0 items-center gap-1 text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50 @5xl/nav:hidden"
       [attr.aria-expanded]="open()"
       (click)="triggerClick.emit()"
     >
@@ -49,7 +54,7 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
                          stays a lightweight popover rather than taking over the screen. -->
       @if (open()) {
         <div
-          class="bg-popover text-popover-foreground border-border absolute top-full right-0 z-30 mt-2 flex min-w-56 flex-col rounded-lg border py-2 text-sm shadow-md"
+          class="bg-popover text-popover-foreground border-border absolute top-full right-0 z-30 mt-2 flex min-w-56 flex-col rounded-lg border py-2 text-sm shadow-md @5xl/nav:hidden"
           (keydown.escape)="openChange.emit(false)"
         >
           @for (link of links(); track link.path) {
@@ -189,8 +194,6 @@ export class AppNavModuleMenuComponent {
   readonly consoleLinks = input.required<ConsoleLink[]>();
   readonly isLoggedIn = input.required<boolean>();
   readonly isAdmin = input.required<boolean>();
-  /** Whether the nav-link row's one-shot reveal animation should play on this render. */
-  readonly reveal = input.required<boolean>();
   /** The collapsed trigger's own label (the current module's name). */
   readonly currentModuleLabel = input.required<string>();
 

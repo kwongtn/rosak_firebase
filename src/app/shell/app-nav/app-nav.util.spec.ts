@@ -7,7 +7,6 @@ import {
   newVersionButtonClassFor,
   routeSegmentOf,
   welcomeLabelText,
-  wordmarkClassFor,
 } from "./app-nav.util";
 
 describe("moduleLabelFor", () => {
@@ -51,13 +50,6 @@ describe("routeSegmentOf", () => {
 });
 
 describe("class helpers", () => {
-  it("wordmarkClassFor appends the wipe-in only when animating", () => {
-    expect(wordmarkClassFor(false)).toBe("text-lg font-semibold whitespace-nowrap");
-    expect(wordmarkClassFor(true)).toBe(
-      "text-lg font-semibold whitespace-nowrap animate-wordmark-wipe",
-    );
-  });
-
   it("newVersionButtonClassFor picks the expanded vs square width", () => {
     expect(newVersionButtonClassFor(true)).toBe("w-44 px-3");
     expect(newVersionButtonClassFor(false)).toBe("w-8 px-0 justify-center");
