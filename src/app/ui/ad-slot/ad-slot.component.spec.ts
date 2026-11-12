@@ -101,14 +101,20 @@ interface SlotInputs {
   placeholder?: boolean;
 }
 
-/** Renders the slot through one full client cycle: `afterNextRender` flips `render` only after
- * the first pass, so detect → settle → detect before any assertion. */
-async function renderSlot(inputs: SlotInputs = {}): Promise<ComponentFixture<AdSlotComponent>> {
+/** Creates the slot with its inputs, before any change detection. */
+function createSlot(inputs: SlotInputs = {}): ComponentFixture<AdSlotComponent> {
   const fixture = TestBed.createComponent(AdSlotComponent);
   fixture.componentRef.setInput("slotId", inputs.slotId);
   fixture.componentRef.setInput("label", inputs.label);
   fixture.componentRef.setInput("placeholder", inputs.placeholder ?? false);
   fixture.componentRef.setInput("minHeightPx", 250);
+  return fixture;
+}
+
+/** Renders the slot through one full client cycle: `afterNextRender` flips `render` only after
+ * the first pass, so detect → settle → detect before any assertion. */
+async function renderSlot(inputs: SlotInputs = {}): Promise<ComponentFixture<AdSlotComponent>> {
+  const fixture = createSlot(inputs);
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
@@ -162,12 +168,22 @@ describe("AdSlotComponent (client)", () => {
     expect(wrapper?.querySelector(".border-dashed")).not.toBeNull();
   });
 
-  it("shows the QA box for ?adpreview=1 once rendered, and pushes no ad", async () => {
+  it("shows the QA box for ?adpreview=1 only after the first render, and pushes no ad", async () => {
     const original = window.location.href;
     window.history.replaceState(null, "", "?adpreview=1");
     try {
-      const fixture = await renderSlot({ slotId: "3724291191" });
+      const fixture = createSlot({ slotId: "3724291191" });
+      const slot = fixture.componentInstance as unknown as { isPlaceholder(): boolean };
 
+      // The first pass is what the server rendered, and the server cannot see the query: hydrating
+      // the QA box into that block would fail (NG0500).
+      expect(slot.isPlaceholder()).toBe(false);
+
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(slot.isPlaceholder()).toBe(true);
       const wrapper = wrapperOf(fixture);
       expect(wrapper?.classList.contains("invisible")).toBe(false);
       expect(wrapper?.querySelector(".border-dashed")?.textContent?.trim()).toBe("3724291191");
