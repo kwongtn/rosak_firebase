@@ -14,6 +14,7 @@ import {
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { MediaNode } from "../data/gallery.queries";
+import { imgurFit, imgurSrcset } from "../data/imgur.util";
 import { mediaLabel } from "../data/media-label.util";
 
 /** A swipe has to travel at least this far sideways, and further sideways than up or down: a tap,
@@ -22,6 +23,12 @@ const SWIPE_MIN_PX = 50;
 /** `visualViewport.scale` is 1 at rest and above it once the visitor has pinch-zoomed the page. The
  * margin keeps a rounding error from reading as a zoom, which would switch swiping off for good. */
 const ZOOMED_SCALE = 1.01;
+/** What the browser is told about the photo's slot, to pick `l` or `h` from the srcset: the width
+ * of the stage, which is the page less the Details column (`w-72`) from `lg` up, and less the
+ * stage's own padding (`p-3`) either way. The slot is smaller when the photo is height-bound, and
+ * the pick is then a size too big at worst. */
+const IMAGE_SIZES = "(min-width: 1024px) calc(100vw - 19.5rem), calc(100vw - 1.5rem)";
+const NOT_FOUND = "/image-not-found.png";
 
 /**
  * Full-screen photo viewer opened from the justified grid — the old app just opened the raw
@@ -41,6 +48,13 @@ const ZOOMED_SCALE = 1.01;
  * drops it, and that would let focus out of the trap. A swipe stands aside while the page is
  * pinch-zoomed: spotters zoom in to read a vehicle number, and then a sideways drag has to pan the
  * photo. A `sharePath` adds a Share button.
+ *
+ * The photo is the `h` (1024 px) Imgur size, not the 0.3 to 1 MB original, with `l` (640 px) on
+ * a screen too small to need more, and an Open original link for anyone who wants every pixel. The
+ * `width` and `height` attributes reserve the photo's box before it arrives, and the `m`
+ * thumbnail (cached already when the grid took `m`, a small request when it took `l`) fills that
+ * box meanwhile, as a background that the photo then paints over: scaled up to the box it is the
+ * blurred preview.
  */
 @Component({
   selector: "app-media-viewer",
@@ -121,10 +135,18 @@ const ZOOMED_SCALE = 1.01;
           (pointerup)="onPointerUp($event)"
           (pointercancel)="onPointerCancel()"
         >
+          <!-- fetchpriority: this is what the visitor came for, and the LCP element of a shared link. -->
           <img
-            [src]="media().file?.url ?? '/image-not-found.png'"
+            [src]="image().src"
+            [attr.srcset]="image().srcset"
+            [attr.sizes]="image().srcset ? imageSizes : null"
+            [attr.width]="image().width"
+            [attr.height]="image().height"
+            fetchpriority="high"
             [alt]="label()"
-            class="max-h-[70vh] max-w-full rounded-lg object-contain lg:max-h-full"
+            [style.background-image]="image().placeholder"
+            class="max-h-[70vh] max-w-full rounded-lg bg-contain bg-center bg-no-repeat object-contain lg:max-h-full"
+            (error)="onImageError($event)"
           />
           @if (prev() || next()) {
             <button
@@ -186,6 +208,16 @@ const ZOOMED_SCALE = 1.01;
             <p class="text-xs text-white/50">Uploaded on</p>
             <p class="text-sm">{{ media().createdDate | date: "mediumDate" }}</p>
           </div>
+          @if (media().file; as file) {
+            <a
+              [href]="file.url"
+              target="_blank"
+              rel="noopener"
+              class="w-fit rounded text-sm underline underline-offset-4 outline-none hover:text-white/80 focus-visible:ring-2 focus-visible:ring-white/50"
+              data-testid="media-viewer-original"
+              >Open original<span class="sr-only"> (opens in a new tab)</span></a
+            >
+          }
         </div>
       </div>
     </div>
@@ -208,6 +240,24 @@ export class MediaViewerComponent implements OnDestroy {
   private readonly errorHandler = inject(ErrorHandler);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly label = computed(() => mediaLabel(this.media()));
+  protected readonly imageSizes = IMAGE_SIZES;
+  /** What the photo is shown from: `h` by default, `l` through the srcset where that is enough. A
+   * URL that is not Imgur's, or a photo smaller than a size, stays the file itself. */
+  protected readonly image = computed(() => {
+    const { file, width, height } = this.media();
+    if (!file) {
+      return { src: NOT_FOUND, srcset: null, width: null, height: null, placeholder: null };
+    }
+    const srcset = imgurSrcset(file.url, width, height, ["l", "h"]);
+    const sized = width > 0 && height > 0;
+    return {
+      src: imgurFit(file.url, width, height, "h"),
+      srcset,
+      width: sized ? width : null,
+      height: sized ? height : null,
+      placeholder: srcset ? `url("${imgurFit(file.url, width, height, "m")}")` : null,
+    };
+  });
   /** The page is pinch-zoomed. Browser only: nothing zooms on the server. */
   protected readonly zoomed = signal(false);
   private swipeStart: { x: number; y: number } | null = null;
@@ -234,6 +284,15 @@ export class MediaViewerComponent implements OnDestroy {
 
   protected onEscape(): void {
     this.close.emit();
+  }
+
+  /** A sized copy that will not load falls back to the file itself, and that to the placeholder.
+   * The srcset goes first: it outranks `src`, so a new `src` would be ignored while it is there. */
+  protected onImageError(event: Event): void {
+    const img = event.target as HTMLImageElement;
+    const original = this.media().file?.url;
+    img.removeAttribute("srcset");
+    img.src = original && img.getAttribute("src") !== original ? original : NOT_FOUND;
   }
 
   /** Does nothing at an end of the list, where there is no photo to go to. */

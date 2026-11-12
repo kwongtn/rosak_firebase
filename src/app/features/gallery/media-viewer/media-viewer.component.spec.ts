@@ -85,6 +85,141 @@ describe("MediaViewerComponent", () => {
     expect(viewer.textContent).toContain("spotter123");
   });
 
+  describe("the photo", () => {
+    const big = (id: string): MediaNode => ({ ...photo(id), width: 3000, height: 4000 });
+    const image = (viewer: HTMLElement) => viewer.querySelector("img")!;
+
+    it("is the h size by default, with l offered for a screen that needs no more", async () => {
+      const img = image(await open(big("a")));
+
+      expect(img.getAttribute("src")).toBe("https://i.imgur.com/ah.jpg");
+      // A 3:4 photo's l and h are 480 and 768 px wide (the size is the long side).
+      expect(img.getAttribute("srcset")).toBe(
+        "https://i.imgur.com/al.jpg 480w, https://i.imgur.com/ah.jpg 768w",
+      );
+      expect(img.getAttribute("sizes")).toBe(
+        "(min-width: 1024px) calc(100vw - 19.5rem), calc(100vw - 1.5rem)",
+      );
+    });
+
+    it("never asks for the original", async () => {
+      const viewer = await open(big("a"));
+
+      const urls = [image(viewer).getAttribute("src"), image(viewer).getAttribute("srcset")];
+      expect(urls.join(" ")).not.toContain("https://i.imgur.com/a.jpg");
+    });
+
+    it("reserves its box with the photo's width and height", async () => {
+      const img = image(await open(big("a")));
+
+      expect(img.getAttribute("width")).toBe("3000");
+      expect(img.getAttribute("height")).toBe("4000");
+    });
+
+    it("leaves the size out for a photo that has none, as the incident card can pass", async () => {
+      const img = image(await open({ ...big("a"), width: 0, height: 0 }));
+
+      expect(img.hasAttribute("width")).toBe(false);
+      expect(img.hasAttribute("height")).toBe(false);
+      // Taken for a big photo: the h size, with the nominal widths.
+      expect(img.getAttribute("src")).toBe("https://i.imgur.com/ah.jpg");
+      expect(img.getAttribute("srcset")).toBe(
+        "https://i.imgur.com/al.jpg 640w, https://i.imgur.com/ah.jpg 1024w",
+      );
+    });
+
+    it("is the file itself for a photo smaller than the h size, which Imgur would scale up", async () => {
+      const img = image(await open({ ...photo("a"), width: 800, height: 600 }));
+
+      expect(img.getAttribute("src")).toBe("https://i.imgur.com/a.jpg");
+      expect(img.getAttribute("srcset")).toBe(
+        "https://i.imgur.com/al.jpg 640w, https://i.imgur.com/a.jpg 800w",
+      );
+    });
+
+    it("loads at high priority, since the photo is what the visitor came for", async () => {
+      const img = image(await open(big("a")));
+
+      expect(img.getAttribute("fetchpriority")).toBe("high");
+    });
+
+    it("sits on the m thumbnail, which the grid has usually loaded, until it arrives", async () => {
+      const img = image(await open(big("a")));
+
+      expect(img.style.backgroundImage).toBe('url("https://i.imgur.com/am.jpg")');
+    });
+
+    it("follows the photo the host switches it to", async () => {
+      const viewer = await open(big("a"));
+
+      fixture.componentRef.setInput("media", big("b"));
+      fixture.detectChanges();
+
+      expect(image(viewer).getAttribute("src")).toBe("https://i.imgur.com/bh.jpg");
+      expect(image(viewer).getAttribute("srcset")).toContain("https://i.imgur.com/bl.jpg");
+      expect(image(viewer).style.backgroundImage).toBe('url("https://i.imgur.com/bm.jpg")');
+    });
+
+    it("is left as it is for a URL that is not Imgur's, with no placeholder", async () => {
+      const img = image(
+        await open({ ...big("a"), file: { url: "https://cdn.example.com/photos/a.jpg" } }),
+      );
+
+      expect(img.getAttribute("src")).toBe("https://cdn.example.com/photos/a.jpg");
+      expect(img.hasAttribute("srcset")).toBe(false);
+      expect(img.hasAttribute("sizes")).toBe(false);
+      expect(img.style.backgroundImage).toBe("");
+    });
+
+    it("is the placeholder picture, and has no Open original link, for a photo without a file", async () => {
+      const viewer = await open({ ...big("a"), file: null });
+
+      expect(image(viewer).getAttribute("src")).toBe("/image-not-found.png");
+      expect(image(viewer).hasAttribute("srcset")).toBe(false);
+      expect(image(viewer).hasAttribute("width")).toBe(false);
+      expect(viewer.querySelector('[data-testid="media-viewer-original"]')).toBeNull();
+    });
+
+    it("falls back to the file itself when the sized copy fails, then to the placeholder picture", async () => {
+      const img = image(await open(big("a")));
+
+      img.dispatchEvent(new Event("error"));
+      // The srcset goes first: the browser would keep choosing from it and ignore the new src.
+      expect(img.hasAttribute("srcset")).toBe(false);
+      expect(img.getAttribute("src")).toBe("https://i.imgur.com/a.jpg");
+
+      img.dispatchEvent(new Event("error"));
+      expect(img.getAttribute("src")).toBe("/image-not-found.png");
+    });
+
+    it("goes straight to the placeholder picture when the file itself fails", async () => {
+      const img = image(await open({ ...photo("a"), width: 800, height: 600 }));
+      expect(img.getAttribute("src")).toBe("https://i.imgur.com/a.jpg");
+
+      img.dispatchEvent(new Event("error"));
+
+      expect(img.getAttribute("src")).toBe("/image-not-found.png");
+    });
+
+    it("has an Open original link to the file, in a new tab, which does not close the viewer", async () => {
+      const viewer = await open(big("a"));
+      let closed = 0;
+      fixture.componentInstance.close.subscribe(() => closed++);
+
+      const link = viewer.querySelector<HTMLAnchorElement>(
+        '[data-testid="media-viewer-original"]',
+      )!;
+
+      expect(link.textContent).toContain("Open original");
+      expect(link.getAttribute("href")).toBe("https://i.imgur.com/a.jpg");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener");
+      link.addEventListener("click", (event) => event.preventDefault()); // jsdom would navigate
+      link.click();
+      expect(closed).toBe(0);
+    });
+  });
+
   it("closes on Escape", async () => {
     await open(photo("a"));
     let closed = 0;
@@ -141,20 +276,25 @@ describe("MediaViewerComponent", () => {
     opener.remove();
   });
 
-  it("keeps Tab inside: leaving either edge wraps back to the Close button", async () => {
+  it("keeps Tab inside: leaving either edge wraps to the other end (Close first, Open original last)", async () => {
     const viewer = await open(photo("a"));
     const close = viewer.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    const original = viewer.querySelector<HTMLAnchorElement>(
+      '[data-testid="media-viewer-original"]',
+    )!;
     const anchors = viewer.querySelectorAll<HTMLElement>(".cdk-focus-trap-anchor");
     expect(anchors).toHaveLength(2);
+    const [start, end] = Array.from(anchors);
 
     const outside = document.createElement("button");
     document.body.appendChild(outside);
-    for (const anchor of Array.from(anchors)) {
-      // What Tab / Shift+Tab does after the last / before the first tabbable element.
-      outside.focus();
-      anchor.focus();
-      expect(document.activeElement).toBe(close);
-    }
+    // What Shift+Tab / Tab does before the first / after the last tabbable element.
+    outside.focus();
+    start.focus();
+    expect(document.activeElement).toBe(original);
+    outside.focus();
+    end.focus();
+    expect(document.activeElement).toBe(close);
     outside.remove();
   });
 
@@ -563,7 +703,7 @@ describe("MediaViewerComponent navigation", () => {
       expect(document.activeElement).toBe(viewer.querySelector('button[aria-label="Close"]'));
     });
 
-    it("keeps Tab inside across the added buttons: Share is first, Next last", async () => {
+    it("keeps Tab inside across the added buttons: Share is first, Open original last", async () => {
       fixture = TestBed.createComponent(MediaViewerComponent);
       fixture.componentRef.setInput("media", b);
       fixture.componentRef.setInput("prev", a);
@@ -581,7 +721,7 @@ describe("MediaViewerComponent navigation", () => {
       // Shift+Tab off the first button, then Tab off the last one.
       outside.focus();
       start.focus();
-      expect(document.activeElement).toBe(control(viewer, "next"));
+      expect(document.activeElement).toBe(control(viewer, "original"));
       outside.focus();
       end.focus();
       expect(document.activeElement).toBe(control(viewer, "share"));

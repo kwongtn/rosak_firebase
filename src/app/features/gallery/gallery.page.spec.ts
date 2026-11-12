@@ -289,6 +289,27 @@ describe("GalleryPage deep link", () => {
     expect(viewerOf(fixture)).not.toBeNull();
   });
 
+  it("opens a big photo at the h size, on the server too", async () => {
+    const big: MediaNode = {
+      ...PHOTO,
+      id: "big",
+      width: 3000,
+      height: 4000,
+      file: { url: "https://i.imgur.com/big.jpeg" },
+    };
+    const fixture = createPage("server", big.id);
+    mediaByIdRequest().flush({ data: { media: big } });
+    feedRequest().flush(feedOf([big]));
+    await settle(fixture);
+
+    const photo = viewerOf(fixture)!.querySelector("img")!;
+    expect(photo.getAttribute("src")).toBe("https://i.imgur.com/bigh.jpeg");
+    expect(photo.getAttribute("srcset")).toBe(
+      "https://i.imgur.com/bigl.jpeg 480w, https://i.imgur.com/bigh.jpeg 768w",
+    );
+    expect(photo.getAttribute("fetchpriority")).toBe("high");
+  });
+
   it("shows the not-found toast and falls back to /gallery when there is no such photo", async () => {
     const toast = vi.spyOn(ToastService.prototype, "error").mockImplementation(() => {});
     const navigate = vi.spyOn(Router.prototype, "navigate").mockResolvedValue(true);
