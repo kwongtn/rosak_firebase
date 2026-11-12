@@ -655,9 +655,12 @@ export interface ChronologyDeletionRequestVars {
 }
 
 /* ---------------------------------------------------------------------- *
- * Reference data for the report form / link form: lines (with their vehicle
- * rosters) and stations, so users can tag an incident or a submitted link
- * with the assets it affects. Both fields are public on the backend.
+ * Reference data for the report form, the link form and the two console
+ * queues: lines (with their vehicle rosters), stations and incident
+ * categories, so users can tag an incident or a submitted link with the
+ * assets it affects. All three fields are public on the backend. Read once
+ * per page load through the root `InsidenReferenceStore`, never with a
+ * resource of its own.
  * ---------------------------------------------------------------------- */
 
 export const INSIDEN_REFERENCE_QUERY = /* GraphQL */ `
