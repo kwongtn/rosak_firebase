@@ -660,12 +660,13 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   lightbox, driven by a Relay-style GraphQL connection. A shared `/gallery/:mediaId` link opens from
   one `media(id)` fetch (on the server too) with per-photo share tags. The lightbox steps between
   photos (arrow keys, swipe, buttons; fetching the next page at the end of the feed) and shares a
-  photo's link.
+  photo's link. A year jump is one `medias(filters: { createdYear })` request that restarts the list
+  at that year. Thumbnails and the lightbox photo are served at Imgur sizes through `srcset`.
   - Deps: `graphqlResource`/`GraphQLClient`, `ToastService`, `Title`/`Meta`, Hlm button/skeleton.
   - Extend: reusable `JustifiedGridComponent` (CSS-only layout, so the server renders the photos)
     and `MediaViewerComponent` (modal dialog; input/output driven, no gallery coupling: optional
     `prev`/`next`/`sharePath` inputs and a `navigate` output, plain without them, as in insiden);
-    pure `getImgurThumbnail()`/`mediaLabel()`.
+    pure `getImgurThumbnail()`/`imgurFit()`/`imgurSrcset()`/`mediaLabel()`.
 - **gdpr** (`features/gdpr/` — single page; [doc](components/gdpr.md)) — Read-only GDPR compliance
   checklist rendered from a hand-edited Firestore doc.
   - Deps: `publicDocResource()` (`public/gdpr` over Firestore REST, server-rendered),
