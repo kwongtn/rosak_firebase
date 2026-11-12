@@ -194,16 +194,6 @@ function feedLevel(index: number): SelectionSet {
   return level;
 }
 
-/** `SUBMIT_FEED_LINK_MUTATION`'s `link { ... }` and its nested levels. The mutation's payload
- *  declares `link: FeedLink`, so this selection has to mirror FEED_QUERY's exactly. */
-function submittedLinkLevel(index: number): SelectionSet {
-  const level = linkChain(SUBMIT_FEED_LINK_MUTATION, "link")[index];
-  if (!level) {
-    throw new Error(`SUBMIT_FEED_LINK_MUTATION has no sublinks level ${index}`);
-  }
-  return level;
-}
-
 /** Root + FOUR `sublinks` blocks.
  *
  *  Written as a number rather than counted off the document so that DELETING a level fails
@@ -564,18 +554,22 @@ describe("HOME_RECENT_INCIDENTS_QUERY", () => {
 });
 
 describe("SUBMIT_FEED_LINK_MUTATION selection", () => {
-  it("mirrors FEED_QUERY's level depth", () => {
-    expect(linkChain(SUBMIT_FEED_LINK_MUTATION, "link")).toHaveLength(EXPECTED_LINK_LEVELS);
+  it("asks for the acknowledgement scalars and the link's id, in that order", () => {
+    // The submit box reads `isDuplicate`, `duplicateOfId`, `userVote` and `link.id` and nothing else;
+    // the new row reaches the page through `reloadAll()`, not through this payload.
+    const payload = selectionUnderArgs(SUBMIT_FEED_LINK_MUTATION, "submitFeedLink");
+    expect(payload.fields).toEqual(["ok", "isDuplicate", "duplicateOfId", "userVote", "link"]);
+    // `toEqual`, not `toContain`: a field added back here is the 9 kB regression this pins.
+    expect(payload.nested["link"]?.fields).toEqual(["id"]);
   });
 
-  it.each(EDIT_ROUND_TRIP_SELECTIONS)(
-    "selects $relation with the same identifying pair at every level, because the payload's declared type IS FeedLink",
-    ({ relation, fields }) => {
-      for (const level of LEVEL_INDEXES) {
-        expect(submittedLinkLevel(level).nested[relation]?.fields).toEqual(fields);
-      }
-    },
-  );
+  it("selects no conversation tree and no edit tags: nothing renders the payload's link", () => {
+    // The mirror it replaced existed because the payload type was `FeedLink`; the type is now
+    // `Pick<FeedLink, "id">`, so the document must not grow a tree behind its back.
+    expect(withoutComments(SUBMIT_FEED_LINK_MUTATION)).not.toMatch(
+      /\b(sublinks|vehicles|stations|categories|voteBreakdown)\b/,
+    );
+  });
 });
 
 /* ---------------------------------------------------------------------- *

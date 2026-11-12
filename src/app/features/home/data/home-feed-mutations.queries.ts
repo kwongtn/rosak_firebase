@@ -9,6 +9,17 @@ import type { VoteAcknowledgement } from "../../insiden/vote-button/vote-state.u
 import type { FeedLink } from "./home-feed-items";
 import type { PassengerStatus } from "./home.queries";
 
+/**
+ * The inline submit. It selects the link's `id` and nothing else, because the box reads nothing else:
+ * `link.id` is the duplicate indicator's anchor (and the vote it records), and the scalars beside it
+ * are the whole acknowledgement. The new row is not drawn from this payload either: the box emits
+ * "submitted" and the page calls `store.reloadAll()`, which re-reads the collapsed feed.
+ *
+ * It used to mirror `FEED_QUERY`'s node selection (five levels, edit tags and all) on the argument
+ * that the payload's type is `FeedLink`. That type is a hand-written mirror, so the document, not the
+ * schema, decides the shape; the tree cost 9.2 kB of query text on every submit (193 bytes now) for a
+ * value that was never read. A host that ever renders the payload must select what it renders.
+ */
 export const SUBMIT_FEED_LINK_MUTATION = /* GraphQL */ `
   mutation SubmitFeedLink($input: FeedLinkInput!) {
     submitFeedLink(input: $input) {
@@ -18,266 +29,6 @@ export const SUBMIT_FEED_LINK_MUTATION = /* GraphQL */ `
       userVote
       link {
         id
-        url
-        normalizedUrl
-        title
-        created
-        # The sub-select MIRRORS the FeedLink node selection, which is why it carries
-        # everything FeedLink declares: the payload's own type says the link IS a
-        # FeedLink, so a partial selection would make that type a lie, and any host
-        # that ever renders or optimistically patches this row (a link whose event
-        # time the user just chose, a thread wrapper reading counts) would find a hole
-        # in it. The feed is NOT prepended from here: the submit box emits "submitted"
-        # and the page calls store.reloadAll(), which re-reads the collapsed feed — so
-        # nothing renders this payload today and the shape is a contract, not a
-        # shortcut. A brand-new link is by definition a ROOT of its own: parentId
-        # null, isThreadRoot true, sublinkCount 0, sublinks []. The four-level
-        # nesting mirrors FEED_QUERY exactly, because the payload's declared type
-        # IS FeedLink and FeedLink.sublinks is a required four-level tree — a
-        # one-level mirror here would make the type a lie, and the day a host
-        # renders this payload through the recursive thread wrapper it would render
-        # a hole. The wire cost is one [] per level on a link that has no
-        # children yet.
-        #
-        # The three EDIT ROUND-TRIP relations are mirrored for the same reason and
-        # carry the same minimal identifying pairs: FeedLink declares all three as
-        # REQUIRED, so a payload without them describes a link the server never
-        # returned — and the tags are precisely what an edit round-trip reads (see the
-        # FeedLink doc comment; SocialMediaLinkInput is replace-not-patch, so an
-        # absent relation is a blanked one).
-        occurredAt
-        parentId
-        isThreadRoot
-        sublinkCount
-        sublinks {
-          id
-          url
-          title
-          created
-          occurredAt
-          parentId
-          isThreadRoot
-          sublinkCount
-          status
-          completed
-          isAutomated
-          voteScore
-          userVote
-          voteBreakdown {
-            upvotes
-            downvotes
-          }
-          lines {
-            id
-            code
-            displayName
-          }
-          # Edit round-trip tags — NOT rendered by the card, and selected ONLY so
-          # this row can hand its own tags back to the edit sheet. SocialMediaLinkInput
-          # is replace-not-patch, so a payload that omits a relation does not leave it
-          # alone, it BLANKS it — see the FeedLink doc comment. Minimal identifying pairs
-          # on purpose: the Vehicle scalar also carries vehicleType, incidents,
-          # spottings and spottingTrends(...), so selecting all of it would multiply
-          # payload and resolver fan-out on every row of every feed page.
-          vehicles {
-            id
-            identificationNo
-          }
-          stations {
-            id
-            displayName
-          }
-          categories {
-            id
-            name
-          }
-          user {
-            shortId
-            nickname
-          }
-          sublinks {
-            id
-            url
-            title
-            created
-            occurredAt
-            parentId
-            isThreadRoot
-            sublinkCount
-            status
-            completed
-            isAutomated
-            voteScore
-            userVote
-            voteBreakdown {
-              upvotes
-              downvotes
-            }
-            lines {
-              id
-              code
-              displayName
-            }
-            # Edit round-trip tags — NOT rendered by the card, and selected ONLY so
-            # this row can hand its own tags back to the edit sheet. SocialMediaLinkInput
-            # is replace-not-patch, so a payload that omits a relation does not leave it
-            # alone, it BLANKS it — see the FeedLink doc comment. Minimal identifying pairs
-            # on purpose: the Vehicle scalar also carries vehicleType, incidents,
-            # spottings and spottingTrends(...), so selecting all of it would multiply
-            # payload and resolver fan-out on every row of every feed page.
-            vehicles {
-              id
-              identificationNo
-            }
-            stations {
-              id
-              displayName
-            }
-            categories {
-              id
-              name
-            }
-            user {
-              shortId
-              nickname
-            }
-            sublinks {
-              id
-              url
-              title
-              created
-              occurredAt
-              parentId
-              isThreadRoot
-              sublinkCount
-              status
-              completed
-              isAutomated
-              voteScore
-              userVote
-              voteBreakdown {
-                upvotes
-                downvotes
-              }
-              lines {
-                id
-                code
-                displayName
-              }
-              # Edit round-trip tags — NOT rendered by the card, and selected ONLY so
-              # this row can hand its own tags back to the edit sheet. SocialMediaLinkInput
-              # is replace-not-patch, so a payload that omits a relation does not leave it
-              # alone, it BLANKS it — see the FeedLink doc comment. Minimal identifying pairs
-              # on purpose: the Vehicle scalar also carries vehicleType, incidents,
-              # spottings and spottingTrends(...), so selecting all of it would multiply
-              # payload and resolver fan-out on every row of every feed page.
-              vehicles {
-                id
-                identificationNo
-              }
-              stations {
-                id
-                displayName
-              }
-              categories {
-                id
-                name
-              }
-              user {
-                shortId
-                nickname
-              }
-              sublinks {
-                id
-                url
-                title
-                created
-                occurredAt
-                parentId
-                isThreadRoot
-                sublinkCount
-                status
-                completed
-                isAutomated
-                voteScore
-                userVote
-                voteBreakdown {
-                  upvotes
-                  downvotes
-                }
-                lines {
-                  id
-                  code
-                  displayName
-                }
-                # Edit round-trip tags — NOT rendered by the card, and selected ONLY so
-                # this row can hand its own tags back to the edit sheet. SocialMediaLinkInput
-                # is replace-not-patch, so a payload that omits a relation does not leave it
-                # alone, it BLANKS it — see the FeedLink doc comment. Minimal identifying pairs
-                # on purpose: the Vehicle scalar also carries vehicleType, incidents,
-                # spottings and spottingTrends(...), so selecting all of it would multiply
-                # payload and resolver fan-out on every row of every feed page.
-                vehicles {
-                  id
-                  identificationNo
-                }
-                stations {
-                  id
-                  displayName
-                }
-                categories {
-                  id
-                  name
-                }
-                user {
-                  shortId
-                  nickname
-                }
-              }
-            }
-          }
-        }
-        # Also the approval/provenance pair, which the card renders as its Pending
-        # pill and Official chip — a link submitted through the feed box lands
-        # PENDING_APPROVAL, so a payload that omitted these described a link that
-        # reads as already approved.
-        status
-        completed
-        isAutomated
-        voteScore
-        userVote
-        voteBreakdown {
-          upvotes
-          downvotes
-        }
-        lines {
-          id
-          code
-          displayName
-        }
-        # Edit round-trip tags — NOT rendered by the card, and selected ONLY so
-        # this row can hand its own tags back to the edit sheet. SocialMediaLinkInput
-        # is replace-not-patch, so a payload that omits a relation does not leave it
-        # alone, it BLANKS it — see the FeedLink doc comment. Minimal identifying pairs
-        # on purpose: the Vehicle scalar also carries vehicleType, incidents,
-        # spottings and spottingTrends(...), so selecting all of it would multiply
-        # payload and resolver fan-out on every row of every feed page.
-        vehicles {
-          id
-          identificationNo
-        }
-        stations {
-          id
-          displayName
-        }
-        categories {
-          id
-          name
-        }
-        user {
-          shortId
-          nickname
-        }
       }
     }
   }
@@ -311,7 +62,8 @@ export interface SubmitFeedLinkVars {
 export interface SubmitFeedLinkData {
   submitFeedLink: {
     ok: boolean;
-    link: FeedLink;
+    /** Only the id is selected (see the document), so only the id is typed. */
+    link: Pick<FeedLink, "id">;
     isDuplicate: boolean;
     duplicateOfId: number | null;
     userVote: number;

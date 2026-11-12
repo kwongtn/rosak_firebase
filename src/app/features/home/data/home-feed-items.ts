@@ -103,7 +103,7 @@ export interface FeedLink {
  * without inventing a value the server did not send. It is omitted from the TYPE rather than added
  * to the query on purpose: adding a field no consumer reads to make a type look tidy trades a
  * harmless inaccuracy for a permanent cost on the wire. The root keeps `normalizedUrl` because
- * `FEED_QUERY` and `SUBMIT_FEED_LINK_MUTATION` both select it.
+ * `FEED_QUERY` selects it at the root.
  *
  * `sublinks` is dropped here and re-added per level below, so each level's nesting depth is named
  * by a type rather than implied.

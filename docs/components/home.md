@@ -208,9 +208,13 @@
     - **`collapseThreads: true`** — only this surface collapses; a compile-time constant. `HIDDEN` rows
       never reach the query (the public-feed resolver excludes them after `status` narrowing).
   - `SUBMIT_FEED_LINK_MUTATION` (`home-feed-mutations.queries.ts`):
-    `submitFeedLink(input: FeedLinkInput!)` → `{ ok, isDuplicate, duplicateOfId, userVote, link }`; its
-    `link` sub-selection mirrors the node selection. The new link is **not** prepended: the box emits
-    `submitted` and the page calls `reloadAll()`, re-reading the collapsed feed.
+    `submitFeedLink(input: FeedLinkInput!)` → `{ ok, isDuplicate, duplicateOfId, userVote, link { id } }`.
+    The document selects only the link's id (the box reads nothing else), so
+    `SubmitFeedLinkData.submitFeedLink.link` is `Pick<FeedLink, "id">`: the document, not the schema,
+    decides the hand-written payload type. The new
+    link is **not** prepended or drawn from the payload: the box emits `submitted` and the page calls
+    `reloadAll()`, re-reading the collapsed feed. A host that ever renders the payload must select what
+    it renders. `home.queries.spec.ts` pins the selection (`link` is `["id"]`, no tree, no edit tags).
   - `UPVOTE_SOCIAL_MEDIA_LINK_MUTATION` / `DOWNVOTE_SOCIAL_MEDIA_LINK_MUTATION` /
     `REMOVE_SOCIAL_MEDIA_LINK_VOTE_MUTATION` (shared vote button): each selects
     `{ ok userVote voteScore upvotes downvotes }`; the button repaints from that acknowledgement rather
