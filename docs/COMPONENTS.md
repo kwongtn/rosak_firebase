@@ -67,6 +67,21 @@ overrides its defaults through `hlm()`. It needs `aria-label` or `aria-labelledb
 dropdown menu panels, segmented filter chips or dashed empty-state boxes: those stay hand-written class strings
 (and `media-viewer` still carries its own icon-button string).
 
+**Shell nav and footer.** `<app-nav>` always renders both its inline link row and its collapsed
+"current module" menu, and CSS picks one: the host is the named size container `@container/nav`, the
+row shows from `@5xl` (64rem of bar width), the long wordmark from `@7xl` (80rem), and the menu's
+trigger and popover are `@5xl/nav:hidden` (`app-nav-module-menu.component.ts` must keep the same
+breakpoint). The server HTML therefore carries every module link, the first paint is the final one,
+and nothing is measured with JavaScript. A size container applies style and inline-size containment
+only, so the fixed sheets inside the bar still anchor to the viewport. `TrackerPreloadService`
+(`shell/app-nav/`) imports `features/tracker/tracker-shell.page`, the chunk `tracker.routes.ts`
+lazy-loads (3.71 MB raw), when a pointer enters or focus reaches a Tracker link in the bar (a finger
+landing fires `pointerenter` too): once per page load, never while Data Saver is on
+(`navigator.connection.saveData`), through the `LOAD_TRACKER_SHELL` token so specs never load the
+map. The router has no preloading strategy. `<app-footer>` asks `{backendUrl}version/` in the
+browser only, so the server HTML has the frontend build line alone, and a failed request leaves the
+backend line out.
+
 `HlmCard`, `HlmCardContent`, `HlmSkeleton` and `HlmTr` merge a consumer `class`
 through `hlm()`, so a `gap-3 p-4` or `rounded-full` on them wins; the other card and table parts keep
 static host classes (known conflicts, handled by the consumer: `!text-end` on `hlmTh` in the incident
@@ -493,7 +508,7 @@ measured" quotes the file sizes the build prints.
   bootstrap and `AppErrorHandler` wraps `Sentry.createErrorHandler()`. Replay and feedback are lazy
   (`core/sentry/`).
 - About 22 kB of app code: the services the app initializers start (new-version check, scroll
-  memory), the analytics service, the route strategies, the toaster, the nav progress bar, theme,
+  memory), the analytics service, the route reuse strategy, the toaster, the nav progress bar, theme,
   network state, the auth interceptor and the environment.
 
 Everything else is lazy, the front page included (`features/home/home.routes.ts`, see
