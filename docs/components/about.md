@@ -151,6 +151,11 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
   tech icons live in `public/about-icons/` (`angular`, `antv`, `django`, `firebase`, `kubernetes`,
   `postgresql`, `sentry`, `spartanng`, `strawberry`; served with the one-year static cache, so a
   changed icon needs a new file name); an `iconUrl` of `/about-icons/<name>.webp` uses them.
+  Provenance: each file is the icon `public/about` linked at the time (the document was last edited on 2026-10-08), resized to
+  64x64 with alpha kept. `sharp` is not installed, so it was done by hand with ImageMagick 7 and
+  ffmpeg. The Firebase file is the last frame of its animated GIF, trimmed. The Sentry URL is dead
+  (HTTP 418), so its file is the `getsentry` GitHub organisation avatar. A new icon repeats those
+  steps.
 - **Accessibility:** the search input has an `aria-label`; the error box is `role="alert"`; the
   skeleton is `aria-busy` with sr-only status text. Avatars (`alt=""`, initials `aria-hidden`), icon
   fallbacks and the arrow are decorative; the person's name or link text is always rendered beside
@@ -196,7 +201,13 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
 - **Specs:** `about.page.spec.ts` answers the REST read with `HttpTestingController` through
   `flushPublicDoc()` (`src/testing/firestore-rest.ts`, which encodes a plain doc into the REST
   API's typed JSON, or answers 404 or an error status) and provides a spy for `SAVE_ABOUT_DOC`; no
-  module mocks. `afterEach` runs `httpMock.verify()`, so a second read fails the spec. Editor behaviour (draft
+  module mocks. `afterEach` runs `httpMock.verify()`, so a second read fails the spec.
+  `about.page.save.spec.ts` covers the real `SAVE_ABOUT_DOC` factory (the `public/about` path, the
+  payload, starting the app when none exists, a refused write reaching the caller) with the only
+  module mocks, `firebase/app` and `firebase/firestore`, inside the `vi.resetModules()` pair.
+  `core/firestore/public-doc.server.spec.ts` runs the real server render (`renderApplication`) and
+  pins one read, the text in the HTML, the answer in TransferState, and the 503 on a failed read.
+  Editor behaviour (draft
   from `initial`, emitted doc, Cancel, saving lock, per-person socials) is in
   `editor/about-editor.component.spec.ts`. Pure helpers, including `formatProjectStart`, are in
   `data/about-edit.util.spec.ts`. `ui/avatar/avatar.spec.ts` covers `initialsOf` and the fallback;
@@ -216,7 +227,8 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
   avatars are not mirrored (personal photos stay out of the repo, so removing one stays a one-field
   edit) and are hot-linked at full size: 3.18 MB for four 48 px circles, 2.4 MB of it one imgur
   photo. Each host serves a small variant: imgur's `b` suffix (160 px), GitHub's `&s=96`, Google's
-  `=s96`. Both are admin edits in the in-page editor.
+  `=s96`. Both are admin edits in the in-page editor. The document has no community projects
+  today (`communityProjects` is empty), so there are no community icons to mirror.
 - **Editor inputs rely on placeholders:** most editor fields (project name, description, date, person
   name, order, title, avatar URL, social name and link, tech-stack and community-project fields) have
   a `placeholder` but no `<label>` or `aria-label`. Only the About textarea, the Status select, the
