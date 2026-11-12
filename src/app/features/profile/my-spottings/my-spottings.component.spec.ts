@@ -8,7 +8,11 @@ import { RecaptchaService } from "../../../core/recaptcha/recaptcha.service";
 import { klDateTimeLocal } from "../../../core/time/kl-date";
 import { naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { ToastService } from "../../../ui/toast/toast.service";
-import { DELETE_EVENT_MUTATION, type MyEvent, type PublicUserData } from "../data/profile.queries";
+import {
+  DELETE_EVENT_MUTATION,
+  GET_PUBLIC_SPOTTINGS_QUERY,
+  type MyEvent,
+} from "../data/profile.queries";
 import { MySpottingsComponent } from "./my-spottings.component";
 
 function makeEvent(id: string, overrides: Partial<MyEvent> = {}): MyEvent {
@@ -31,18 +35,12 @@ function makeEvent(id: string, overrides: Partial<MyEvent> = {}): MyEvent {
   };
 }
 
-function makeUser(spottings: MyEvent[] | null): PublicUserData {
-  return {
-    nickname: "Alice",
-    spottingsCount: spottings?.length ?? 0,
-    mediaCount: 0,
-    spottingTrends: [],
-    withMostEntriesMonth: null,
-    withMostEntriesDay: null,
-    favouriteVehicles: [],
-    spottingDataPublic: spottings !== null,
-    spottings,
-  };
+/** The profile the visitor cases look at (the route's `:id`). */
+const PROFILE_ID = "alice-uid";
+
+/** One page of a visitor's history as `GET_PUBLIC_SPOTTINGS_QUERY` answers it; `null` is a private one. */
+function publicPage(spottings: MyEvent[] | null): { publicUser: { spottings: MyEvent[] | null } } {
+  return { publicUser: { spottings } };
 }
 
 /** `created` for an instant as the API writes it: Kuala Lumpur wall time, no zone, microseconds. */
@@ -114,13 +112,27 @@ describe("MySpottingsComponent", () => {
     vi.unstubAllGlobals();
   });
 
-  async function render(user: PublicUserData, isOwnProfile: boolean): Promise<void> {
+  /** Mounts the list as the owner's (`true`), or as a visitor's of a history that is shared or not. */
+  async function render(isOwnProfile: boolean, historyPublic = true): Promise<void> {
     fixture = TestBed.createComponent(MySpottingsComponent);
-    fixture.componentRef.setInput("user", user);
     fixture.componentRef.setInput("isOwnProfile", isOwnProfile);
+    fixture.componentRef.setInput("profileId", PROFILE_ID);
+    fixture.componentRef.setInput("historyPublic", historyPublic);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+  }
+
+  /** Mounts a visitor's view of a shared history whose first page is `firstPage`, and waits for its rows. */
+  async function renderVisitor(firstPage: MyEvent[]): Promise<void> {
+    requestMock.mockResolvedValueOnce(publicPage(firstPage));
+    await render(false);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelectorAll("li")).toHaveLength(
+        firstPage.length,
+      );
+    });
   }
 
   function vehicleLinks(): HTMLAnchorElement[] {
@@ -130,23 +142,20 @@ describe("MySpottingsComponent", () => {
 
   describe("vehicle links", () => {
     it("links each row's identification number to the vehicle page under its first line", async () => {
-      await render(
-        makeUser([
-          makeEvent("1"),
-          makeEvent("2", {
-            vehicle: {
-              id: "81",
-              identificationNo: "SCS 41",
-              vehicleType: { internalName: "SCS" },
-              lines: [
-                { id: "4", code: "KJL" },
-                { id: "5", code: "AGL" },
-              ],
-            },
-          }),
-        ]),
-        false,
-      );
+      await renderVisitor([
+        makeEvent("1"),
+        makeEvent("2", {
+          vehicle: {
+            id: "81",
+            identificationNo: "SCS 41",
+            vehicleType: { internalName: "SCS" },
+            lines: [
+              { id: "4", code: "KJL" },
+              { id: "5", code: "AGL" },
+            ],
+          },
+        }),
+      ]);
 
       expect(vehicleLinks().map((a) => a.textContent?.trim())).toEqual(["105", "SCS 41"]);
       expect(vehicleLinks().map((a) => a.getAttribute("href"))).toEqual([
@@ -156,7 +165,7 @@ describe("MySpottingsComponent", () => {
     });
 
     it("underlines the link at rest and shows where keyboard focus is", async () => {
-      await render(makeUser([makeEvent("1")]), false);
+      await renderVisitor([makeEvent("1")]);
 
       const classes = vehicleLinks()[0].classList;
       expect(classes.contains("underline")).toBe(true);
@@ -164,26 +173,23 @@ describe("MySpottingsComponent", () => {
     });
 
     it("keeps the type and line label beside the link", async () => {
-      await render(makeUser([makeEvent("1")]), false);
+      await renderVisitor([makeEvent("1")]);
 
       const label = fixture.nativeElement.querySelector("li span.text-muted-foreground");
       expect(label?.textContent?.replace(/\s+/g, " ").trim()).toBe("105 (SCS) — MRT KGL");
     });
 
     it("renders a vehicle on no line as plain text, not a dead link", async () => {
-      await render(
-        makeUser([
-          makeEvent("1", {
-            vehicle: {
-              id: "7",
-              identificationNo: "X 7",
-              vehicleType: { internalName: "SCS" },
-              lines: [],
-            },
-          }),
-        ]),
-        false,
-      );
+      await renderVisitor([
+        makeEvent("1", {
+          vehicle: {
+            id: "7",
+            identificationNo: "X 7",
+            vehicleType: { internalName: "SCS" },
+            lines: [],
+          },
+        }),
+      ]);
 
       expect(vehicleLinks()).toHaveLength(0);
       expect(fixture.nativeElement.textContent).toContain("X 7");
@@ -192,7 +198,7 @@ describe("MySpottingsComponent", () => {
     it("links the owner's own fetched history the same way", async () => {
       requestMock.mockResolvedValueOnce({ events: [makeEvent("1")] });
 
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(vehicleLinks()).toHaveLength(1);
@@ -211,7 +217,7 @@ describe("MySpottingsComponent", () => {
 
     it("loads the next page of 30 from where the list stopped, and drops the button on a short page", async () => {
       requestMock.mockResolvedValueOnce({ events: makeEvents(30) });
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(loadMoreButton()).toBeDefined();
@@ -235,7 +241,7 @@ describe("MySpottingsComponent", () => {
     it("says so and keeps the list when a page fails", async () => {
       requestMock.mockRejectedValueOnce(new Error("Network down"));
 
-      await render(makeUser(null), true);
+      await render(true);
 
       await vi.waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith("Couldn't load spottings", "Network down"),
@@ -244,7 +250,7 @@ describe("MySpottingsComponent", () => {
 
     it("offers a Retry, not the empty message, when the first page fails, and loads it on press", async () => {
       requestMock.mockRejectedValueOnce(new Error("Network down"));
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
@@ -267,7 +273,7 @@ describe("MySpottingsComponent", () => {
 
     it("asks for the same page again when Load more is pressed after a failed page", async () => {
       requestMock.mockResolvedValueOnce({ events: makeEvents(30) });
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(loadMoreButton()).toBeDefined();
@@ -292,6 +298,185 @@ describe("MySpottingsComponent", () => {
         { limit: 30, offset: 30 },
         { limit: 30, offset: 30 },
       ]);
+    });
+  });
+
+  describe("a visitor's history", () => {
+    const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
+    const rowCount = (): number => root().querySelectorAll("li").length;
+    const loadMoreButton = (): HTMLButtonElement | undefined =>
+      [...root().querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Load more",
+      );
+
+    it("reads the first page of 30 for the profile's uid", async () => {
+      await renderVisitor(makeEvents(30));
+
+      expect(requestMock).toHaveBeenCalledTimes(1);
+      const [query, vars] = requestMock.mock.calls[0];
+      expect(query).toBe(GET_PUBLIC_SPOTTINGS_QUERY);
+      expect(vars).toEqual({ id: PROFILE_ID, limit: 30, offset: 0 });
+    });
+
+    it("shows one page of a long history and offers Load more, not every row", async () => {
+      await renderVisitor(makeEvents(30));
+
+      expect(rowCount()).toBe(30);
+      expect(loadMoreButton()).toBeDefined();
+    });
+
+    it("loads the next page from where the list stopped, and drops the button on a short page", async () => {
+      await renderVisitor(makeEvents(30));
+      requestMock.mockResolvedValueOnce(publicPage(makeEvents(5, 31)));
+
+      loadMoreButton()?.click();
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(rowCount()).toBe(35);
+      });
+      expect(loadMoreButton()).toBeUndefined();
+      expect(requestMock.mock.calls.map(([, vars]) => vars)).toEqual([
+        { id: PROFILE_ID, limit: 30, offset: 0 },
+        { id: PROFILE_ID, limit: 30, offset: 30 },
+      ]);
+    });
+
+    it("offers no Load more when the whole history fits one page", async () => {
+      await renderVisitor(makeEvents(3));
+
+      expect(loadMoreButton()).toBeUndefined();
+    });
+
+    it("says there is nothing yet for a shared history with no spottings", async () => {
+      requestMock.mockResolvedValueOnce(publicPage([]));
+
+      await render(false);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(root().textContent).toContain("No spottings logged yet.");
+      });
+    });
+
+    it("makes no request and shows the privacy message for a history the owner keeps private", async () => {
+      await render(false, false);
+
+      expect(requestMock).not.toHaveBeenCalled();
+      expect(root().textContent).toContain("Private Spotting History");
+      expect(root().textContent).not.toContain("No spottings logged yet.");
+    });
+
+    it("shows the privacy message, not an empty history, when the server refuses the page", async () => {
+      // The owner made it private after the profile that said "shared" was read.
+      requestMock.mockResolvedValueOnce(publicPage(null));
+
+      await render(false);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(root().textContent).toContain("Private Spotting History");
+      });
+
+      expect(root().textContent).not.toContain("No spottings logged yet.");
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("hides the rows it already shows when a later page is refused", async () => {
+      await renderVisitor(makeEvents(30));
+      requestMock.mockResolvedValueOnce(publicPage(null));
+
+      loadMoreButton()?.click();
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(root().textContent).toContain("Private Spotting History");
+      });
+      expect(rowCount()).toBe(0);
+    });
+
+    it("says so and offers Retry, not the empty message, when the first page fails", async () => {
+      requestMock.mockRejectedValueOnce(new Error("Network down"));
+
+      await render(false);
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("Couldn't load spottings", "Network down"),
+      );
+      fixture.detectChanges();
+
+      expect(root().textContent).toContain("Couldn't load these spottings.");
+      expect(root().textContent).not.toContain("No spottings logged yet.");
+
+      requestMock.mockResolvedValueOnce(publicPage(makeEvents(2)));
+      root().querySelector<HTMLButtonElement>('[data-testid="retry-spottings"]')?.click();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(rowCount()).toBe(2);
+      });
+      // The failure did not move the offset on.
+      expect(requestMock.mock.calls.map(([, vars]) => vars)).toEqual([
+        { id: PROFILE_ID, limit: 30, offset: 0 },
+        { id: PROFILE_ID, limit: 30, offset: 0 },
+      ]);
+    });
+
+    it("asks for the same page again when Load more is pressed after a failed page", async () => {
+      await renderVisitor(makeEvents(30));
+      requestMock.mockRejectedValueOnce(new Error("Network down"));
+      loadMoreButton()?.click();
+      await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(loadMoreButton()?.disabled).toBe(false);
+      });
+
+      requestMock.mockResolvedValueOnce(publicPage(makeEvents(5, 31)));
+      loadMoreButton()?.click();
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(rowCount()).toBe(35);
+      });
+      expect(requestMock.mock.calls.map(([, vars]) => vars)).toEqual([
+        { id: PROFILE_ID, limit: 30, offset: 0 },
+        { id: PROFILE_ID, limit: 30, offset: 30 },
+        { id: PROFILE_ID, limit: 30, offset: 30 },
+      ]);
+    });
+
+    it("groups rows by spotting date across the pages it has loaded", async () => {
+      // `created DESC` puts a catch-up entry for an earlier day beside later ones, so a date can recur on the next page.
+      const page = (from: number, dates: string[]): MyEvent[] =>
+        dates.map((spottingDate, i) => makeEvent(String(from + i), { spottingDate }));
+      requestMock.mockResolvedValueOnce(
+        publicPage([...page(1, ["2026-09-18", "2026-09-17"]), ...makeEvents(28, 100)]),
+      );
+      await render(false);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(rowCount()).toBe(30);
+      });
+      requestMock.mockResolvedValueOnce(publicPage(page(50, ["2026-09-17"])));
+
+      loadMoreButton()?.click();
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(rowCount()).toBe(31);
+      });
+      const headings = [...root().querySelectorAll("span.text-sm.font-medium")].map((span) =>
+        span.textContent?.trim(),
+      );
+      // 17 September appears once, holding both of its rows.
+      expect(headings.filter((heading) => heading === "Sep 17, 2026")).toHaveLength(1);
+    });
+
+    it("offers a visitor neither delete nor export, even on a full page of recent rows", async () => {
+      await renderVisitor(
+        makeEvents(30).map((event) => ({ ...event, created: createdAt(Date.now()) })),
+      );
+
+      expect(root().querySelector('[data-testid="delete-spotting"]')).toBeNull();
+      expect(root().querySelector('[data-testid="export-csv"]')).toBeNull();
+      expect(root().querySelector('[data-testid="export-json"]')).toBeNull();
     });
   });
 
@@ -322,7 +507,7 @@ describe("MySpottingsComponent", () => {
     /** Renders the owner's history with `events` as the first page, and waits for the rows. */
     async function renderOwner(events: MyEvent[]): Promise<void> {
       requestMock.mockResolvedValueOnce({ events });
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(vehicleLinks()).toHaveLength(events.length);
@@ -459,7 +644,7 @@ describe("MySpottingsComponent", () => {
     });
 
     it("never offers delete on another user's recent entry", async () => {
-      await render(makeUser([eventAged("1", HOUR_MS)]), false);
+      await renderVisitor([eventAged("1", HOUR_MS)]);
 
       expect(vehicleLinks()).toHaveLength(1);
       expect(deleteButtons()).toHaveLength(0);
@@ -532,7 +717,7 @@ describe("MySpottingsComponent", () => {
     /** Renders the owner's history with `firstPage` as the list's first page, and waits for it. */
     async function renderOwner(firstPage: MyEvent[]): Promise<void> {
       requestMock.mockResolvedValueOnce({ events: firstPage });
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(byTestId("export-csv")).not.toBeNull();
@@ -549,7 +734,7 @@ describe("MySpottingsComponent", () => {
     it("offers nothing on an empty history", async () => {
       requestMock.mockResolvedValueOnce({ events: [] });
 
-      await render(makeUser(null), true);
+      await render(true);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect((fixture.nativeElement as HTMLElement).textContent).toContain(
@@ -562,7 +747,7 @@ describe("MySpottingsComponent", () => {
     });
 
     it("never offers it on someone else's profile", async () => {
-      await render(makeUser([makeEvent("1")]), false);
+      await renderVisitor([makeEvent("1")]);
 
       expect(byTestId("export-csv")).toBeNull();
       expect(byTestId("export-json")).toBeNull();

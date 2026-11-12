@@ -5,6 +5,7 @@ import {
   FLEET_FAVOURITES_COUNT,
   GET_FLEET_PROGRESS_QUERY,
   GET_MY_EVENTS_QUERY,
+  GET_PUBLIC_SPOTTINGS_QUERY,
   GET_PUBLIC_USER_QUERY,
   GET_USER_DATA_QUERY,
   LINE_FLEET_QUERY,
@@ -115,7 +116,7 @@ describe("profile queries", () => {
     const row = /vehicle \{ id identificationNo vehicleType \{ internalName \} lines \{ id code/;
 
     expect(flat(GET_MY_EVENTS_QUERY)).toMatch(row);
-    expect(flat(GET_PUBLIC_USER_QUERY)).toMatch(row);
+    expect(flat(GET_PUBLIC_SPOTTINGS_QUERY)).toMatch(row);
   });
 
   it("asks for nothing a history row and the export do not read: no isMine, no vehicle status", () => {
@@ -130,14 +131,14 @@ describe("profile queries", () => {
       "destinationStation",
       "vehicle",
     ]);
-    expect(selectedUnder(GET_PUBLIC_USER_QUERY, "publicUser", "spottings")).toEqual([
+    expect(selectedUnder(GET_PUBLIC_SPOTTINGS_QUERY, "publicUser", "spottings")).toEqual([
       ...row,
       "mediaCount",
       "vehicle",
     ]);
     const vehicle = ["id", "identificationNo", "vehicleType", "lines"];
     expect(selectedUnder(GET_MY_EVENTS_QUERY, "events", "vehicle")).toEqual(vehicle);
-    expect(selectedUnder(GET_PUBLIC_USER_QUERY, "publicUser", "spottings", "vehicle")).toEqual(
+    expect(selectedUnder(GET_PUBLIC_SPOTTINGS_QUERY, "publicUser", "spottings", "vehicle")).toEqual(
       vehicle,
     );
   });
@@ -145,7 +146,20 @@ describe("profile queries", () => {
   it("selects the origin and destination stations the export writes, on the owner's history only", () => {
     expect(flat(GET_MY_EVENTS_QUERY)).toMatch(/originStation \{ displayName \}/);
     expect(flat(GET_MY_EVENTS_QUERY)).toMatch(/destinationStation \{ displayName \}/);
-    expect(GET_PUBLIC_USER_QUERY).not.toContain("originStation");
+    expect(GET_PUBLIC_SPOTTINGS_QUERY).not.toContain("originStation");
+  });
+
+  describe("a visitor's history", () => {
+    it("is not part of the public profile read, which would send every row of a long history", () => {
+      // `\bspottings\b` does not match `spottingsCount`.
+      expect(flat(GET_PUBLIC_USER_QUERY)).not.toMatch(/\bspottings\b/);
+    });
+
+    it("is read one page at a time, by the profile's uid", () => {
+      expect(flat(GET_PUBLIC_SPOTTINGS_QUERY)).toContain(
+        "query GetPublicSpottings($id: ID!, $limit: Int!, $offset: Int!) { publicUser(id: $id) { spottings(limit: $limit, offset: $offset) {",
+      );
+    });
   });
 
   it("reads a line's roster by line id", () => {

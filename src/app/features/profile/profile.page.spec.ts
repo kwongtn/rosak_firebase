@@ -27,7 +27,7 @@ import { MySpottingsComponent } from "./my-spottings/my-spottings.component";
 import { ProfilePage } from "./profile.page";
 import { UserCardComponent } from "./user-card/user-card.component";
 
-function makeUser(nickname: string): UserData {
+function makeUser(nickname: string, spottingDataPublic = true): UserData {
   return {
     nickname,
     spottingsCount: 3,
@@ -36,12 +36,12 @@ function makeUser(nickname: string): UserData {
     withMostEntriesMonth: null,
     withMostEntriesDay: null,
     favouriteVehicles: [],
-    spottingDataPublic: true,
+    spottingDataPublic,
   };
 }
 
-function publicResponse(nickname: string): GetPublicUserData {
-  return { publicUser: { ...makeUser(nickname), spottings: [] } };
+function publicResponse(nickname: string, spottingDataPublic = true): GetPublicUserData {
+  return { publicUser: makeUser(nickname, spottingDataPublic) };
 }
 
 function ownResponse(nickname: string, myVotesCast = 4): GetUserDataData {
@@ -193,6 +193,49 @@ describe("ProfilePage", () => {
       };
       expect(card.votesCast).toBe(7);
       expect(requestMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("the history under the profile", () => {
+    type ListHost = HTMLElement & {
+      isOwnProfile?: boolean;
+      profileId?: string;
+      historyPublic?: boolean;
+    };
+    const history = (): ListHost | null => fixture.nativeElement.querySelector("app-my-spottings");
+    const links = (): ListHost | null => fixture.nativeElement.querySelector("app-my-links");
+
+    it("leave a visitor's page with the history only, once the profile says it is shared", async () => {
+      const profile = deferred<GetPublicUserData>();
+      requestMock.mockReturnValueOnce(profile.promise);
+      await mount("alice");
+      await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+      fixture.detectChanges();
+      // A visitor's history needs the profile's sharing flag, so it waits for it.
+      expect(history()).toBeNull();
+
+      profile.resolve(publicResponse("Alice", true));
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(history()).not.toBeNull();
+      });
+
+      expect(history()?.isOwnProfile).toBe(false);
+      expect(history()?.profileId).toBe("alice");
+      expect(history()?.historyPublic).toBe(true);
+      expect(links()).toBeNull();
+    });
+
+    it("tell a visitor's history when the owner keeps it private", async () => {
+      requestMock.mockResolvedValue(publicResponse("Alice", false));
+
+      await mount("alice");
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(history()).not.toBeNull();
+      });
+
+      expect(history()?.historyPublic).toBe(false);
     });
   });
 

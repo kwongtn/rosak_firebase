@@ -29,10 +29,12 @@ import {
   DeleteEventData,
   DeleteEventVars,
   GET_MY_EVENTS_QUERY,
+  GET_PUBLIC_SPOTTINGS_QUERY,
   GetMyEventsData,
   GetMyEventsVars,
+  GetPublicSpottingsData,
+  GetPublicSpottingsVars,
   MyEvent,
-  PublicUserData,
 } from "../data/profile.queries";
 import { vehicleLinesLabel } from "../../../core/util/lines-label.util";
 import {
@@ -59,9 +61,12 @@ interface EventDayGroup {
 }
 
 /**
- * The user's own spotting history ("Historical Spottings"), ported from spottings.component.ts.
- * Uses a "Load more" button rather than the old scroll-listener-on-internal-table-DOM approach
- * (same simplification as the vehicle-detail spotting history). The delete window is computed
+ * A user's spotting history ("Historical Spottings"), ported from spottings.component.ts. The owner
+ * reads their own through `events(onlyMine)` and a visitor reads a shared one through
+ * `publicUser.spottings`, both 30 rows at a time, so a long history costs one page and not every
+ * row. The component fetches its own pages, so a host can mount it beside the profile read instead
+ * of after it. Uses a "Load more" button rather than the old scroll-listener-on-internal-table-DOM
+ * approach (same simplification as the vehicle-detail spotting history). The delete window is computed
  * as the real 3 days the backend enforces (spotting/schema/schema.py), not the old app's 10-day
  * (`864e6` ms) client-side constant that let a false "delete" affordance show for 3–10-day-old
  * entries and then fail — see Known Quirks in profile.md.
@@ -154,12 +159,16 @@ interface EventDayGroup {
               This user has opted to hide their historical spotting data.
             </p>
           </div>
-        } @else if (canViewSpottings()) {
+        } @else {
           @if (_events().length === 0 && _isLoading()) {
-            <p class="text-muted-foreground text-sm">Loading your spottings…</p>
+            <p class="text-muted-foreground text-sm">
+              Loading {{ isOwnProfile() ? "your" : "the" }} spottings…
+            </p>
           } @else if (_events().length === 0 && _loadFailed()) {
             <div class="flex items-center gap-3">
-              <p class="text-muted-foreground text-sm">Couldn't load your spottings.</p>
+              <p class="text-muted-foreground text-sm">
+                Couldn't load {{ isOwnProfile() ? "your" : "these" }} spottings.
+              </p>
               <button
                 hlmBtn
                 variant="outline"
@@ -257,7 +266,7 @@ interface EventDayGroup {
               }
             </div>
 
-            @if (isOwnProfile() && _hasMore()) {
+            @if (_hasMore()) {
               <button
                 hlmBtn
                 variant="outline"
@@ -291,31 +300,32 @@ interface EventDayGroup {
   `,
 })
 export class MySpottingsComponent {
-  readonly user = input.required<PublicUserData>();
   readonly isOwnProfile = input.required<boolean>();
+  /**
+   * The viewed profile's Firebase uid (the route's `:id`). A visitor's pages are read for it; the
+   * owner's are read as the caller. The page creates this component again for every profile, so it
+   * is read once per instance and never re-pointed.
+   */
+  readonly profileId = input.required<string>();
+  /**
+   * Whether the viewed profile shares its history (`spottingDataPublic`). Only a visitor's view
+   * depends on it: the owner always has theirs. A visitor to a private history makes no request.
+   */
+  readonly historyPublic = input(false);
   protected readonly vehicleLinesLabel = vehicleLinesLabel;
   /** The vehicle page under the row's first line, `null` (plain text) for a vehicle on no line. */
   protected readonly vehiclePath = firstLineVehiclePath;
 
+  /** The server answered `null` for a visitor's page: the owner made the history private (or the
+   * user is gone) after the profile that said "shared" was read. */
+  private readonly _hiddenSince = signal(false);
+
   protected readonly showPrivacyMessage = computed(
-    () => !this.isOwnProfile() && this.user().spottings === null,
+    () => !this.isOwnProfile() && (!this.historyPublic() || this._hiddenSince()),
   );
 
-  protected readonly canViewSpottings = computed(
-    () => this.isOwnProfile() || this.user().spottings !== null,
-  );
-
-  protected readonly spottingsData = computed<MyEvent[]>(() => {
-    if (this.canViewSpottings() && this.user().spottings) {
-      return this.user().spottings!;
-    }
-    return [];
-  });
-
-  /** The owner's history, fetched here page by page. The parent deliberately passes
-   * `spottings: null` for the owner (GET_USER_DATA_QUERY doesn't return them), so unlike the
-   * public path below there is nothing to inherit — this component is the fetcher. */
-  private readonly _ownEvents = signal<MyEvent[]>([]);
+  /** The history on screen, fetched here page by page: the owner's own, or a visitor's shared one. */
+  protected readonly _events = signal<MyEvent[]>([]);
   protected readonly _isLoading = signal(false);
   protected readonly _hasMore = signal(false);
   /** The last page request failed. With rows on screen "Load more" is the retry; with none, the
@@ -342,9 +352,6 @@ export class MySpottingsComponent {
     () => this._exportRows() !== null || this._isLoading() || this._deletingId() !== null,
   );
 
-  protected readonly _events = computed<MyEvent[]>(() =>
-    this.isOwnProfile() ? this._ownEvents() : this.spottingsData(),
-  );
   protected readonly _deletingId = signal<string | null>(null);
 
   protected readonly _groups = computed<EventDayGroup[]>(() => {
@@ -379,12 +386,12 @@ export class MySpottingsComponent {
     });
     this.destroyRef.onDestroy(() => (this.isDestroyed = true));
 
-    // Own profiles self-fetch their history here. The effect's only dependency is
-    // isOwnProfile(), so loadMore() runs untracked — reading/writing _ownEvents reactively
-    // would re-trigger this effect on every appended page (same trap as the vehicle-detail
-    // spotting history).
+    // The owner, and a visitor to a shared history, self-fetch it here. The effect's only
+    // dependencies are the two inputs, so loadMore() runs untracked — reading/writing _events
+    // reactively would re-trigger this effect on every appended page (same trap as the
+    // vehicle-detail spotting history).
     effect(() => {
-      if (this.isOwnProfile()) {
+      if (this.isOwnProfile() || this.historyPublic()) {
         untracked(() => void this.loadMore());
       }
     });
@@ -398,14 +405,14 @@ export class MySpottingsComponent {
     this._loadFailed.set(false);
     try {
       const events = await this.fetchEventsPage(
-        untracked(() => this._ownEvents().length),
+        untracked(() => this._events().length),
         PAGE_SIZE,
       );
       if (events === null) {
         return;
       }
       this._hasMore.set(events.length === PAGE_SIZE);
-      this._ownEvents.update((list) => [...list, ...events]);
+      this._events.update((list) => [...list, ...events]);
     } catch (err) {
       this._loadFailed.set(true);
       this.toast.error(
@@ -418,13 +425,16 @@ export class MySpottingsComponent {
   }
 
   /**
-   * One page of the caller's own history, newest first, from `offset`. `null` means the component
-   * was destroyed on the way, so the caller must not write the page anywhere (and no request is made
-   * once it is).
+   * One page of the viewed history, newest first, from `offset`: the caller's own, or a visitor's
+   * (see {@link fetchPublicPage}). `null` means the component was destroyed on the way, so the
+   * caller must not write the page anywhere (and no request is made once it is).
    */
   private async fetchEventsPage(offset: number, limit: number): Promise<MyEvent[] | null> {
     if (this.isDestroyed) {
       return null;
+    }
+    if (!this.isOwnProfile()) {
+      return this.fetchPublicPage(offset, limit);
     }
     const data = await this.graphql.request<GetMyEventsData, GetMyEventsVars>(GET_MY_EVENTS_QUERY, {
       limit,
@@ -434,11 +444,33 @@ export class MySpottingsComponent {
   }
 
   /**
-   * Downloads the caller's whole history. `_ownEvents` is only the pages the list has loaded, so a
+   * One page of a visitor's view of the history. The server answers `null` when the history is
+   * private to this viewer, so a page can be refused after the profile said it was shared. That is
+   * shown as the privacy message and yields an empty page: reading it as an empty history would say
+   * "No spottings logged yet." about a spotter who has them.
+   */
+  private async fetchPublicPage(offset: number, limit: number): Promise<MyEvent[] | null> {
+    const data = await this.graphql.request<GetPublicSpottingsData, GetPublicSpottingsVars>(
+      GET_PUBLIC_SPOTTINGS_QUERY,
+      { id: this.profileId(), limit, offset },
+    );
+    if (this.isDestroyed) {
+      return null;
+    }
+    const events = data.publicUser?.spottings ?? null;
+    if (events === null) {
+      this._hiddenSince.set(true);
+      return [];
+    }
+    return events;
+  }
+
+  /**
+   * Downloads the caller's whole history. `_events` is only the pages the list has loaded, so a
    * naive export would silently stop where "Load more" did: this continues from there, page after
    * page, until one comes back short.
    *
-   * It gathers into its own array rather than `_ownEvents`: appending thousands of rows would make
+   * It gathers into its own array rather than `_events`: appending thousands of rows would make
    * the list render all of them, which is the cost the paging exists to avoid. A failure is shown in
    * a toast and nothing is downloaded, because a file holding only the first pages would look
    * complete and not be.
@@ -447,7 +479,7 @@ export class MySpottingsComponent {
     if (!this.isBrowser || !this.isOwnProfile() || this._exportRows() !== null) {
       return;
     }
-    this._exportRows.set(this._ownEvents().length);
+    this._exportRows.set(this._events().length);
     try {
       const events = await this.fetchWholeHistory();
       if (events === null) {
@@ -479,7 +511,7 @@ export class MySpottingsComponent {
    * if the component is destroyed first.
    */
   private async fetchWholeHistory(): Promise<MyEvent[] | null> {
-    const events = [...this._ownEvents()];
+    const events = [...this._events()];
     let more = this._hasMore();
     while (more) {
       const page = await this.fetchEventsPage(events.length, EXPORT_PAGE_SIZE);
@@ -525,10 +557,10 @@ export class MySpottingsComponent {
         { "g-recaptcha-response": captchaToken },
       );
       if (data.deleteEvent.ok) {
-        this._ownEvents.update((list) => list.filter((event) => event.id !== eventId));
+        this._events.update((list) => list.filter((event) => event.id !== eventId));
         this.toast.success(`Deletion of spotting entry #${eventId} successful.`);
         // Deleting a whole page of a longer history must not read as "no spottings": fetch the older ones.
-        if (this._ownEvents().length === 0 && this._hasMore()) {
+        if (this._events().length === 0 && this._hasMore()) {
           void this.loadMore();
         }
       } else {

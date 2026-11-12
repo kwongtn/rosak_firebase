@@ -27,6 +27,26 @@ const NO_LINKS = {
   publicSocialMediaLinks: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
 };
 
+/** A history row as the public and own event reads return it, with a vehicle number of its own. */
+function historyRow(id: number): Record<string, unknown> {
+  return {
+    id: String(id),
+    spottingDate: "2026-09-18",
+    notes: null,
+    created: "2026-09-18T08:00:00",
+    status: "IN_SERVICE",
+    type: "AT_STATION",
+    runNumber: null,
+    mediaCount: 0,
+    vehicle: {
+      id: String(id),
+      identificationNo: `SCS ${id}`,
+      vehicleType: { internalName: "SCS" },
+      lines: [{ id: "2", code: "KJL" }],
+    },
+  };
+}
+
 test("USER: /profile redirects to the own profile and reads the owner's data with the token", async ({
   page,
 }) => {
@@ -49,4 +69,48 @@ test("USER: /profile redirects to the own profile and reads the owner's data wit
   const ownerRead = calls.find((c) => c.operationName === "GetUserData");
   expect(ownerRead?.authKey).toBe(token);
   expect(calls.map((c) => c.operationName)).not.toContain("GetMyVotesCast");
+});
+
+test("VISITOR: a shared history is read 30 rows at a time", async ({ page }) => {
+  await routeGraphQLToMock(page);
+  const firstPage = Array.from({ length: 30 }, (_, index) => historyRow(index + 1));
+  const stubs = {
+    GetPublicUser: { publicUser: OWNER_PROFILE },
+    GetPublicSpottings: { publicUser: { spottings: firstPage } },
+  };
+  await configureMock(stubs);
+
+  await page.goto("/profile/someone-else");
+
+  await expect(page.getByTestId("history-vehicle-link")).toHaveCount(30);
+  const loadMore = page.getByRole("button", { name: "Load more" });
+  await expect(loadMore).toBeVisible();
+
+  await configureMock({
+    ...stubs,
+    GetPublicSpottings: {
+      publicUser: { spottings: [31, 32, 33, 34, 35].map((id) => historyRow(id)) },
+    },
+  });
+  await loadMore.click();
+
+  await expect(page.getByTestId("history-vehicle-link")).toHaveCount(35);
+  await expect(loadMore).toBeHidden();
+  const pages = (await recordedCalls()).filter((c) => c.operationName === "GetPublicSpottings");
+  expect(pages.map((c) => c.variables)).toEqual([
+    { id: "someone-else", limit: 30, offset: 0 },
+    { id: "someone-else", limit: 30, offset: 30 },
+  ]);
+});
+
+test("VISITOR: a private history is not asked for at all", async ({ page }) => {
+  await routeGraphQLToMock(page);
+  await configureMock({
+    GetPublicUser: { publicUser: { ...OWNER_PROFILE, spottingDataPublic: false } },
+  });
+
+  await page.goto("/profile/someone-else");
+
+  await expect(page.getByText("Private Spotting History")).toBeVisible();
+  expect((await recordedCalls()).map((c) => c.operationName)).not.toContain("GetPublicSpottings");
 });

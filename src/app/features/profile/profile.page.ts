@@ -34,13 +34,12 @@ import {
   GetPublicUserData,
   GetPublicUserVars,
   UserData,
-  PublicUserData,
 } from "./data/profile.queries";
 
 /**
  * /profile/:id — a user's profile, keyed by their Firebase uid. The owner (`:id` is the signed-in
- * uid) reads `user` and self-fetches their history; a visitor reads `publicUser(id)`, whose
- * `spottings` is null unless the owner opted in to sharing their history.
+ * uid) reads `user` and the history and links fetch themselves; a visitor reads `publicUser(id)`,
+ * and the history is paged in only when the owner opted in to sharing it (`spottingDataPublic`).
  */
 @Component({
   selector: "app-profile",
@@ -98,7 +97,7 @@ import {
               [label]="'Advertisement'"
             />
 
-            <app-my-spottings [user]="user" [isOwnProfile]="true" />
+            <app-my-spottings [isOwnProfile]="true" [profileId]="id()" />
             <app-my-links [isOwnProfile]="true" />
           } @else {
             <p class="text-destructive text-sm">
@@ -125,7 +124,11 @@ import {
               [label]="'Advertisement'"
             />
 
-            <app-my-spottings [user]="user" [isOwnProfile]="false" />
+            <app-my-spottings
+              [isOwnProfile]="false"
+              [profileId]="id()"
+              [historyPublic]="user.spottingDataPublic"
+            />
           } @else {
             <p class="text-destructive text-sm">User not found or profile unavailable.</p>
           }
@@ -163,7 +166,7 @@ export class ProfilePage {
   protected readonly isOwnProfile = computed(() => this.auth.user()?.uid === this.id());
 
   protected readonly _isLoading = signal(true);
-  protected readonly _user = signal<PublicUserData | undefined>(undefined);
+  protected readonly _user = signal<UserData | undefined>(undefined);
   /** The owner's total votes cast, read with the profile; `null` on a public profile. */
   protected readonly _votesCast = signal<number | null>(null);
   protected readonly _isError = signal(false);
@@ -216,18 +219,17 @@ export class ProfilePage {
     this._isLoading.set(true);
     this._isError.set(false);
     try {
-      let user: PublicUserData | undefined;
+      let user: UserData | undefined;
       let votesCast: number | null = null;
 
+      // Neither read carries a history: <app-my-spottings> pages its own (the owner's from
+      // GET_MY_EVENTS_QUERY, a visitor's from GET_PUBLIC_SPOTTINGS_QUERY).
       if (isOwn) {
         const data = await this.graphql.request<GetUserDataData, GetUserDataVars>(
           GET_USER_DATA_QUERY,
           { typeGroup: true, freeRange: true },
         );
-        // `spottings` stays null on the owner branch: GET_USER_DATA_QUERY doesn't return them,
-        // and the owner's history is fetched by <app-my-spottings> itself (GET_MY_EVENTS_QUERY,
-        // paginated) — only public profiles inherit a ready-made list here.
-        user = { ...data.user, spottings: null };
+        user = data.user;
         votesCast = data.myVotesCast;
       } else {
         const data = await this.graphql.request<GetPublicUserData, GetPublicUserVars>(

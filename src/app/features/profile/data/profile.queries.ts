@@ -61,8 +61,8 @@ const PROFILE_CORE_FRAGMENT = /* GraphQL */ `
 /**
  * The own profile's first read, the one the page waits on. `myVotesCast` is a root field beside
  * `user`, so the Votes Cast card rides this request instead of making one of its own (a failure
- * there is the page's retry banner, not a toast on a page that looks fine). The history is not
- * part of it: `MySpottingsComponent` fetches the owner's pages itself.
+ * there is the page's retry banner, not a toast on a page that looks fine). Nothing here is the
+ * history: `MySpottingsComponent` and `MyLinksComponent` read their lists themselves, beside this.
  */
 export const GET_USER_DATA_QUERY = /* GraphQL */ `
   query GetUserData($typeGroup: Boolean, $freeRange: Boolean) {
@@ -114,11 +114,31 @@ export const GET_FLEET_PROGRESS_QUERY = /* GraphQL */ `
   }
 `;
 
+/**
+ * A visitor's first read: the same stats as the owner's, and no history. The history is paged
+ * ({@link GET_PUBLIC_SPOTTINGS_QUERY}) and read only when `spottingDataPublic` says it is shared,
+ * so a profile with a long history costs one page, and a private one costs nothing.
+ */
 export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
   query GetPublicUser($id: ID!, $typeGroup: Boolean, $freeRange: Boolean) {
     publicUser(id: $id) {
       ...ProfileCore
-      spottings {
+    }
+  }
+  ${PROFILE_CORE_FRAGMENT}
+`;
+
+/**
+ * One page of a visitor's spotting history, newest submission first (`created DESC, id DESC`).
+ * `spottings` is `null` when the owner keeps the history private, and `publicUser` is `null` when
+ * the user is gone, so a page can come back empty-handed after the profile said otherwise. The
+ * backend takes a `limit` of 1 to 200, and an `offset` needs a limit. A row is the owner list's
+ * ({@link GET_MY_EVENTS_QUERY}) without the two stations the export writes.
+ */
+export const GET_PUBLIC_SPOTTINGS_QUERY = /* GraphQL */ `
+  query GetPublicSpottings($id: ID!, $limit: Int!, $offset: Int!) {
+    publicUser(id: $id) {
+      spottings(limit: $limit, offset: $offset) {
         id
         spottingDate
         notes
@@ -141,7 +161,6 @@ export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
       }
     }
   }
-  ${PROFILE_CORE_FRAGMENT}
 `;
 
 export interface GetUserDataVars {
@@ -153,6 +172,12 @@ export interface GetPublicUserVars {
   id: string;
   typeGroup: boolean;
   freeRange: boolean;
+}
+
+export interface GetPublicSpottingsVars {
+  id: string;
+  limit: number;
+  offset: number;
 }
 
 interface DateTrend {
@@ -206,12 +231,13 @@ export interface GetUserDataData {
   myVotesCast: number;
 }
 
-export interface PublicUserData extends UserData {
-  spottings: MyEvent[] | null; // Can be null if private
+export interface GetPublicUserData {
+  publicUser: UserData | null; // Can be null if user not found
 }
 
-export interface GetPublicUserData {
-  publicUser: PublicUserData | null; // Can be null if user not found
+export interface GetPublicSpottingsData {
+  /** `null` when the user is gone; its `spottings` is `null` when the history is private. */
+  publicUser: { spottings: MyEvent[] | null } | null;
 }
 
 /* ---------------------------------------------------------------------- *
