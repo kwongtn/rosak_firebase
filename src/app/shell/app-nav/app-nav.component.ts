@@ -17,9 +17,9 @@ import { HlmIconButton } from "../../ui/icon-button/icon-button";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../ui/sheet/sheet";
 import { ToastService } from "../../ui/toast/toast.service";
 import { AccountPanelComponent } from "../account-panel/account-panel.component";
-import { HoverPreloadStrategy } from "../../core/routing/hover-preload.strategy";
 import { AppNavIconTrayComponent } from "./app-nav-icon-tray.component";
 import { AppNavModuleMenuComponent } from "./app-nav-module-menu.component";
+import { TrackerPreloadService } from "./tracker-preload.service";
 import { BrandLogoComponent } from "../brand-logo/brand-logo.component";
 import { ConsoleMenuComponent } from "../console-menu/console-menu.component";
 import { NavMenuState } from "./app-nav-menu-state";
@@ -127,8 +127,8 @@ import { GENERIC_TITLE, moduleLabelFor, routeSegmentOf } from "./app-nav.util";
                 routerLinkActive="text-foreground font-medium"
                 [routerLinkActiveOptions]="{ exact: link.exact }"
                 class="hover:text-foreground shrink-0 whitespace-nowrap"
-                (mouseenter)="link.path === '/tracker' && preloadTracker()"
-                (focus)="link.path === '/tracker' && preloadTracker()"
+                (pointerenter)="link.path === '/tracker' && trackerPreload.preload()"
+                (focus)="link.path === '/tracker' && trackerPreload.preload()"
               >
                 {{ link.label }}
               </a>
@@ -156,7 +156,7 @@ import { GENERIC_TITLE, moduleLabelFor, routeSegmentOf } from "./app-nav.util";
             [isAdmin]="auth.isAdmin()"
             [currentModuleLabel]="currentModuleLabel()"
             (triggerClick)="menu.onModuleMenuTriggerClick()"
-            (preloadTracker)="preloadTracker()"
+            (preloadTracker)="trackerPreload.preload()"
           />
         </div>
       </div>
@@ -204,12 +204,8 @@ export class AppNavComponent {
   protected readonly GENERIC_TITLE = GENERIC_TITLE;
   protected readonly navLinks = NAV_LINKS;
   protected readonly consoleLinks = CONSOLE_LINKS;
-  private readonly hoverPreload = inject(HoverPreloadStrategy);
-
-  /** Triggers preloading of the tracker route module on hover/focus. */
-  protected preloadTracker(): void {
-    this.hoverPreload.preloadRoute("tracker");
-  }
+  /** Fetches the tracker chunk on intent (hover, touch start, focus) over a Tracker link. */
+  protected readonly trackerPreload = inject(TrackerPreloadService);
 
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);

@@ -64,7 +64,7 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
               [routerLinkActiveOptions]="{ exact: link.exact }"
               class="hover:bg-muted px-5 py-3"
               (click)="openChange.emit(false)"
-              (mouseenter)="link.path === '/tracker' && preloadTracker.emit()"
+              (pointerenter)="link.path === '/tracker' && preloadTracker.emit()"
               (focus)="link.path === '/tracker' && preloadTracker.emit()"
             >
               {{ link.label }}
@@ -141,7 +141,7 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
                 [routerLinkActiveOptions]="{ exact: link.exact }"
                 class="hover:bg-muted rounded-lg px-3 py-2"
                 (click)="openChange.emit(false)"
-                (mouseenter)="link.path === '/tracker' && preloadTracker.emit()"
+                (pointerenter)="link.path === '/tracker' && preloadTracker.emit()"
                 (focus)="link.path === '/tracker' && preloadTracker.emit()"
               >
                 {{ link.label }}

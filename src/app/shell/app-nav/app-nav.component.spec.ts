@@ -7,7 +7,7 @@ import {
 } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router, provideRouter } from "@angular/router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { ImageUploadService } from "../../core/upload/image-upload.service";
@@ -17,12 +17,13 @@ import { NAV_LINKS } from "../nav-config";
 import { AppNavIconTrayComponent } from "./app-nav-icon-tray.component";
 import { GENERIC_TITLE } from "./app-nav.util";
 import { AppNavComponent } from "./app-nav.component";
+import { LOAD_TRACKER_SHELL } from "./tracker-preload.service";
 
 @Component({ template: "" })
 class TestPage {}
 
 // The account sheet's panel and the icon tray pull in half the app (GraphQL, Firebase, theme,
-// Sentry feedback) and have specs of their own; the nav's links need neither.
+// Sentry feedback) and have specs of their own; the nav's links and preload wiring need neither.
 @Component({ selector: "app-account-panel", template: "" })
 class StubAccountPanel {
   readonly loggedOut = output<void>();
@@ -43,6 +44,13 @@ interface RenderOptions {
 }
 
 describe("AppNavComponent", () => {
+  const load = vi.fn<() => Promise<unknown>>();
+
+  beforeEach(() => {
+    load.mockReset();
+    load.mockResolvedValue({});
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -71,6 +79,7 @@ describe("AppNavComponent", () => {
           { provide: AuthService, useValue: { isLoggedIn: signal(admin), isAdmin: signal(admin) } },
           { provide: ImageUploadService, useValue: { pendingCount: signal(0) } },
           { provide: ToastService, useValue: { success: vi.fn() } },
+          { provide: LOAD_TRACKER_SHELL, useValue: load },
         ],
       })
       .overrideComponent(AppNavComponent, {
@@ -196,5 +205,42 @@ describe("AppNavComponent", () => {
       expect(types).not.toContain("resize");
       expect(observed).not.toHaveBeenCalled();
     });
+  });
+
+  describe("starting the tracker download", () => {
+    it.each(["pointerenter", "focus"])(
+      "does so once on %s over the inline Tracker link and not for another link",
+      async (type) => {
+        const fixture = await renderNav();
+
+        anchorsTo(fixture, "/gallery")[0].dispatchEvent(new Event(type));
+        anchorsTo(fixture, "/about")[0].dispatchEvent(new Event(type));
+        expect(load).not.toHaveBeenCalled();
+
+        const [tracker] = anchorsTo(fixture, "/tracker");
+        tracker.dispatchEvent(new Event(type));
+        tracker.dispatchEvent(new Event(type));
+
+        expect(load).toHaveBeenCalledOnce();
+      },
+    );
+
+    it.each([
+      ["a hover-capable device's popover", true],
+      ["a touch device's sheet", false],
+    ])(
+      "does so from the collapsed menu's Tracker entry too, on %s",
+      async (_name, hoverCapable) => {
+        const fixture = await renderNav({ hoverCapable });
+
+        trigger(fixture).click();
+        await settle(fixture);
+        const [, menuTracker] = anchorsTo(fixture, "/tracker");
+        expect(menuTracker).toBeDefined();
+        menuTracker.dispatchEvent(new Event("pointerenter"));
+
+        expect(load).toHaveBeenCalledOnce();
+      },
+    );
   });
 });

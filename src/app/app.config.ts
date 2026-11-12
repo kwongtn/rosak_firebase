@@ -12,7 +12,6 @@ import {
   RouteReuseStrategy,
   withComponentInputBinding,
   withInMemoryScrolling,
-  withPreloading,
 } from "@angular/router";
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { provideServiceWorker } from "@angular/service-worker";
@@ -23,7 +22,6 @@ import { authInterceptor } from "./core/http/auth.interceptor";
 import { provideClientHydration, withHttpTransferCacheOptions } from "@angular/platform-browser";
 import { NewVersionService } from "./core/version/new-version.service";
 import { isChunkLoadError } from "./core/version/chunk-load-error.util";
-import { HoverPreloadStrategy } from "./core/routing/hover-preload.strategy";
 import { ReusableRouteStrategy } from "./core/routing/reusable-route.strategy";
 import { RouteScrollMemoryService } from "./core/routing/route-scroll-memory.service";
 
@@ -148,7 +146,6 @@ export const appConfig: ApplicationConfig = {
       routes,
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: "enabled", anchorScrolling: "enabled" }),
-      withPreloading(HoverPreloadStrategy),
     ),
     // GraphQL-over-HTTP sends reads as POST too — without includePostRequests, Angular's
     // transfer cache (GET-only by default) would refetch every query again after hydration.
