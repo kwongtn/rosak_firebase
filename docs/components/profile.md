@@ -20,8 +20,9 @@ Directory map:
 
 - `profile.page.ts`: route container (`ProfilePage`, `app-profile`), inline template. Hosts
   `<app-profile-user-card>`, `<app-fleet-progress>` and `<app-profile-alerts>` (both own profile
-  only), `<app-my-spottings>` and `<app-my-links>`. Also names the document once a profile has
-  loaded (see Internal State).
+  only), `<app-my-spottings>` and `<app-my-links>` (the latter own profile only). On the own profile
+  the two lists sit outside the profile read's loading, error and loaded states, so they load beside it
+  (see Internal State). Also names the document once a profile has loaded.
 - `profile.routes.ts`: `""` (guarded redirect) and `":id"`, both lazy `loadComponent` entries for `ProfilePage`.
 - `data/profile.queries.ts`: every GraphQL document, variable and response type for this feature (no components).
 - `data/vehicle-link.util.ts`: `vehiclePagePath(lineId, vehicleId)` and `firstLineVehiclePath(vehicle)`,
@@ -39,8 +40,9 @@ Directory map:
     `app-fleet-progress-line`): the bar, "N of M spotted", and the lazily loaded list of vehicles not yet spotted.
 - `alerts/profile-alerts.component.ts`: the "Alerts" card (`ProfileAlertsComponent`,
   `app-profile-alerts`): this browser's line alerts as removable chips, and "Turn off all alerts".
-- `my-spottings/my-spottings.component.ts`: "Historical Spottings", a paginated list with delete, a
-  notes popover and an owner-only CSV/JSON export (`MySpottingsComponent`, `app-my-spottings`).
+- `my-spottings/my-spottings.component.ts`: "Historical Spottings", a paginated list of the owner's own
+  history or of a visitor's shared one, with delete, a notes popover and an owner-only CSV/JSON export
+  (`MySpottingsComponent`, `app-my-spottings`).
 - `my-links/my-links.component.ts`: "My Submitted Links" (`MyLinksComponent`, `app-my-links`). The
   caller's social-link submissions, keyset-paginated, with status badges. On the own profile only, it
   shows the conversation hierarchy: multi-select grouping, per-row Nest under / Ungroup / Move up /
@@ -55,11 +57,14 @@ Directory map:
 
 - **Inputs / Signals:**
   - `ProfilePage.id`: `input.required<string>()`, the `:id` route param (Firebase uid).
-  - `UserCardComponent`: `user` (`input.required<UserData>()`) and `isOwnProfile` (`input<boolean>(true)`).
-    `isOwnProfile` gates the edit, privacy and votes controls.
-  - `MySpottingsComponent`: `user` (`input.required<PublicUserData>()`) and `isOwnProfile`
-    (`input.required<boolean>()`). The owner's history is fetched by the component itself. A
-    non-owner sees `user().spottings` (`null` means private).
+  - `UserCardComponent`: `user` (`input.required<UserData>()`), `isOwnProfile` (`input<boolean>(true)`)
+    and `votesCast` (`input<number | null>(null)`, the caller's total, read with the profile).
+    `isOwnProfile` gates the edit, privacy and votes controls; `null` votes hide the card.
+  - `MySpottingsComponent`: `isOwnProfile` (`input.required<boolean>()`), `profileId`
+    (`input.required<string>()`, the route's `:id`) and `historyPublic` (`input<boolean>(false)`, the
+    profile's `spottingDataPublic`, read for a visitor only). It fetches its own pages, so it needs no
+    profile data to mount: the owner's list is mounted with `isOwnProfile` alone, and a visitor's
+    waits for `spottingDataPublic`.
   - `FleetProgressComponent` has no inputs: it reads its own data (see Internal State). `ProfilePage`
     mounts `<app-fleet-progress />` in the own-profile branch only.
     `FleetProgressLineComponent.row`: `input.required<LineProgress>()`.
@@ -69,7 +74,8 @@ Directory map:
   - `MyLinksComponent.isOwnProfile`: `input.required<boolean>()`, passed as `true`. A constructor
     `effect` calls `loadMore()` (untracked) when it becomes true.
   - `ProfilePage` internal state: `isAuthReady`, `isOwnProfile` (`auth.user()?.uid === id()`),
-    `_isLoading`, `_isError`, `_user` (`PublicUserData | undefined`), `retryResource`.
+    `_isLoading`, `_isError`, `_user` (`UserData | undefined`), `_votesCast` (`number | null`, the owner's
+    total from the same read), `retryResource`.
 - **Outputs / Events:**
   - `UserCardComponent.nicknameSaved` (`output<string>`) and `privacySaved` (`output<boolean>`).
     `ProfilePage.onNicknameSaved` and `onPrivacySaved` merge the value into `_user`, so no re-fetch is needed.
@@ -77,12 +83,14 @@ Directory map:
     banner (`ProfilePage`, `FleetProgressComponent`, `FleetProgressLineComponent`) or an inline error or
     empty state.
 - **GraphQL** (`data/profile.queries.ts` unless noted):
-  - `GET_USER_DATA_QUERY`: owner only, the one read `ProfilePage` waits on. It selects the stats, the
-    heatmap's `spottingTrends`, `withMostEntriesMonth`/`withMostEntriesDay` and `favouriteVehicles`, with
-    vars `{ typeGroup, freeRange }`. `ProfilePage` sets the owner's `spottings` to `null`. Its
-    `favouriteVehicles` keeps the **default count of one** (the favourite train),
+  - `GET_USER_DATA_QUERY`: owner only, the one read `ProfilePage` waits on. It spreads
+    `fragment ProfileCore on UserScalar` under `user` and selects `myVotesCast` (the Votes Cast total, a
+    root field) beside it, with vars `{ typeGroup, freeRange }`. `ProfileCore` is the selection both profile
+    reads share (the stats, the heatmap's `spottingTrends`, `withMostEntriesMonth`/`withMostEntriesDay`
+    and `favouriteVehicles`), defined once in `profile.queries.ts` so the own and the public document cannot
+    drift. Its `favouriteVehicles` keeps the **default count of one** (the favourite train),
     `{ vehicle { id, identificationNo, lines { id, code } }, count }`, so the first paint never waits on
-    the whole list.
+    the whole list. It carries no history: the lists fetch their own, beside this read.
   - `GET_FLEET_PROGRESS_QUERY`: owner only, read by `FleetProgressComponent` after its first render, with
     no variables. It selects `user.favouriteVehicles(count: FLEET_FAVOURITES_COUNT)`, each entry reduced to
     `vehicle { id, lines { id, code, totalVehicleCount } }`. The list is the whole set of distinct vehicles
@@ -92,20 +100,25 @@ Directory map:
     `totalVehicleCount` is the fleet-progress denominator. It is `Line.totalVehicleCount` (one count per
     vehicle assigned to that line) rather than `vehicleTypes.vehicleTotalCount`, which counts every
     vehicle of a type across all lines and would overstate a line whose vehicles are shared.
-  - `GET_PUBLIC_USER_QUERY`: non-owners. `publicUser(id: $id)` with the same stats, plus `spottings`
-    (the history list, `null` when private). Its `favouriteVehicles` keeps the **default count of one**
-    and selects `lines { id code }` only. See Public Profiles & Privacy for why that must not grow.
+  - `GET_PUBLIC_USER_QUERY`: non-owners. `publicUser(id: $id)` with the same `ProfileCore` stats and no
+    history; `spottingDataPublic` says whether the history is shared. Its `favouriteVehicles` keeps the
+    **default count of one** and selects `lines { id code }` only. See Public Profiles & Privacy for why
+    that must not grow.
+  - `GET_PUBLIC_SPOTTINGS_QUERY`: non-owners, one page of a shared history, as `publicUser(id: $id)` then
+    `spottings(limit: $limit, offset: $offset)`. Newest submission first (`created DESC, id DESC`, so a
+    row that ties never skips or repeats between pages). Read by `MySpottingsComponent` with its
+    `PAGE_SIZE` of 30, and only when `historyPublic` is true. `spottings` is `null` when the history is
+    private to the viewer and `publicUser` is `null` when the user is gone; both read as "private". The
+    backend takes a `limit` of 1 to 200, and an `offset` needs a `limit`.
   - `LINE_FLEET_QUERY`: `lines(filters: {id: $lineId}) { id vehicles { id identificationNo } }`, a public
     read of one line's roster. `FleetProgressLineComponent` makes it on the first expand. The roster is
     the same set `Line.totalVehicleCount` counts (one row per vehicle assigned to the line, whatever its
     status) and arrives unordered.
   - `UPDATE_USER_MUTATION`: `updateUser(input: UserInput!) { nickname }`. Used for nickname edits and
     for privacy saves (`{ nickname, spottingDataPublic }`).
-  - `GET_MY_VOTES_CAST_QUERY`: own profile only. Returns the total votes cast (`myVotesCast`). Only the
-    total is shown, never what was voted on.
   - `GET_MY_EVENTS_QUERY`: `events(filters: {onlyMine: true}, order: {created: DESC}, pagination:
 {limit, offset})`, returns `MyEvent[]`. It selects `originStation` and `destinationStation`
-    (`displayName`) for the export, which a public profile's `spottings` list does not, so those two
+    (`displayName`) for the export, which a visitor's page (`GET_PUBLIC_SPOTTINGS_QUERY`) does not, so those two
     `MyEvent` fields are optional. Both history documents select only what a row or the export reads:
     no `isMine` (always true on the owner's list, false on a public one) and no vehicle `status` (the row
     shows the spotting's own status).
@@ -167,8 +180,16 @@ Directory map:
   Those two reads are the effect's only dependencies, so `/profile/A` -> `/profile/B` (the page stays
   mounted, `withComponentInputBinding` only updates `id`) and a login, logout or account switch each
   re-load. `load()` reads no signal after its first `await`. It picks `GET_USER_DATA_QUERY` for the
-  owner and `GET_PUBLIC_USER_QUERY` for everyone else, with one imperative request and no polling.
-  `onPrivacySaved` and `onNicknameSaved` update `_user` in place.
+  owner (keeping `myVotesCast` in `_votesCast`) and `GET_PUBLIC_USER_QUERY` for everyone else, with one
+  imperative request and no polling. `onPrivacySaved` and `onNicknameSaved` update `_user` in place.
+  - **The owner's lists do not wait for the profile.** `<app-my-spottings>` and `<app-my-links>` are
+    mounted as soon as auth is ready and `isOwnProfile()` is true, below the profile region and outside
+    its `@if` chain. Neither needs profile data, so their first pages go out in the same turn as
+    `GET_USER_DATA_QUERY` instead of after it, and a failed read and its retry (the banner, the skeleton,
+    the loaded cards) leave both mounted and untouched. The profile region is only a skeleton until its
+    read lands, so the lists sit under it and move down when it does. A visitor's `<app-my-spottings>` is
+    the exception: it needs `spottingDataPublic`, so it is created in the loaded branch, and a profile
+    reload creates it again.
   - **Document title:** an `effect` sets the title to `<nickname> | MLPTF` once a profile has loaded, the
     same `Title` mechanism the gallery uses for a photo. It reads `_user` and `_isLoading` (and nothing
     else), so it follows a nickname edit. A reload keeps the previous `_user` in place while the next one
@@ -179,8 +200,10 @@ Directory map:
     nickname keeps the route title.
   - **Stale responses:** every `load()` bumps `_loadSeq`, and a response (or failure) whose number is
     no longer current is dropped. Without it a slow A can land after B and show the wrong user.
-  - **Failure:** `_isError` swaps the page body for `app-retry-banner` ("Couldn't load this
-    profile.", Try Now re-runs the load for the current id), and `_user` is cleared. A
+  - **Failure:** `_isError` swaps the profile region (the whole body for a visitor, the cards above the
+    lists for the owner) for `app-retry-banner` ("Couldn't load this profile.", Try Now re-runs the load
+    for the current id), and `_user` and `_votesCast` are cleared. A failed `myVotesCast` fails the whole
+    read, because it travels in the same request. A
     `GraphQLRequestError` is already toasted and reported by `GraphQLClient`, so the page adds
     nothing. Any other error goes to the injected `ErrorHandler` (Sentry) as well. A `publicUser` of
     `null` is not an error: it shows "User not found or profile unavailable."
@@ -200,13 +223,23 @@ Directory map:
     (`id="privacy-toggle"`, disabled while `_isSavingPrivacy`). Enabling asks `window.confirm`, and
     declining reverts the draft. Disabling is instant with no confirmation. Both persist through
     `UPDATE_USER_MUTATION` with the current nickname. On failure the draft reverts and a toast shows.
-  - **Votes card** (own profile only): loaded from an `effect` through an untracked call. Hidden while
-    `_votesCast` is `null`.
+  - **Votes card** (own profile only): the `votesCast` input, which the page reads with the profile
+    (`myVotesCast`), so the card makes no request of its own. Hidden while it is `null`; `0` is shown.
   - Stat cards are guarded `@if` blocks over `UserData`: Total Spottings, Media Uploaded, Votes Cast
     (own profile only), Best month, Best day, Favourite Train.
 - **`MySpottingsComponent`:**
-  - `_ownEvents` accumulates pages. `loadMore()` appends, and the offset is the current length. It is a
-    forward-only cursor behind a "load more" button, not infinite scroll.
+  - `_events` accumulates pages, for the owner and for a visitor alike. `loadMore()` appends, and the offset
+    is the current length. It is a forward-only cursor behind a "load more" button, not infinite scroll.
+    A full page (`PAGE_SIZE` rows) means there may be more.
+  - **Two sources, one list.** The owner's pages come from `GET_MY_EVENTS_QUERY` and a visitor's from
+    `GET_PUBLIC_SPOTTINGS_QUERY` (`fetchPublicPage`). An `effect` loads the first page when
+    `isOwnProfile() || historyPublic()`, so a visitor to a private history makes no request and sees the
+    privacy message. The component reads its profile once per instance: the page creates it again for every
+    profile, so `profileId` is never re-pointed under loaded rows.
+  - **A page can be refused after the profile said "shared".** The owner may switch the history to private
+    in between, and the server then answers `null`. `fetchPublicPage` sets `_hiddenSince`, which shows the
+    privacy message and hides the rows already loaded. Reading it as an empty page would say "No spottings
+    logged yet." about a spotter who has them.
   - `_groups` is a `computed()` that buckets events by `spottingDate` over the **whole** accumulated list.
     Ordering is `created DESC`, so rows with the same `spottingDate` are not guaranteed adjacent, and a single linear pass would split groups.
   - `_hoverCapable` is set once in `afterNextRender` from `matchMedia("(hover: hover) and (pointer: fine)")`.
@@ -215,11 +248,11 @@ Directory map:
   - Each row's identification number links to its vehicle page under the vehicle's first line
     (`vehiclePath`, `data-testid="history-vehicle-link"`), and is plain text for a vehicle on no line.
   - **Export** (owner only, with at least one row): "Export CSV" and "Export JSON"
-    (`data-testid` `export-csv` and `export-json`). `_ownEvents` is only the pages the list has loaded,
+    (`data-testid` `export-csv` and `export-json`). `_events` is only the pages the list has loaded,
     so `exportHistory()` seeds its own array from them and fetches on from `offset = rows so far` until a
     page comes back short. A page is `EXPORT_PAGE_SIZE` (200) rows, not the list's `PAGE_SIZE` (30): the
     request count is what costs, and a very large page is rejected by the backend (a 5000-row page failed
-    with "target lists can have at most 1664 entries"). It gathers into that array, **not** `_ownEvents`,
+    with "target lists can have at most 1664 entries"). It gathers into that array, **not** `_events`,
     so a long export does not make the list render thousands of rows. `_exportRows` holds the running
     count ("Preparing N rows…", `role="status"`) and disables both buttons, as does the list's own first
     page. A failed page toasts "Couldn't export spottings" and downloads nothing, because a file of only
@@ -238,7 +271,7 @@ Directory map:
     The window is 3 days (matching the server); never a 10-day constant. It also requires
     `isOwnProfile()`, so a visitor never sees a delete button on another user's entry.
   - `deleteEvent(id)` asks `confirm()` first (cancel does nothing). On `ok: true` it drops the row from
-    `_ownEvents` (the next page's offset is the new length) and toasts success; if that emptied the list
+    `_events` (the next page's offset is the new length) and toasts success; if that emptied the list
     while `_hasMore()` is true, it fetches the next page so older history is not hidden. `ok: false` and a
     thrown request keep the row and toast the error.
   - `_loadFailed` is set when a page request throws. With rows on screen "Load more" stays and retries the
@@ -423,8 +456,10 @@ Directory map:
 ## 🌐 Public Profiles & Privacy
 
 - **Backend:** `publicUser(id: ID!)` looks up a profile by Firebase uid. Public stats (nickname, counts,
-  heatmap, favourite vehicle, `withMostEntries*`) are always visible. `spottings` (the history list)
-  returns `null` for non-owners when `spotting_data_public` is false. The owner always sees their own history. For everyone but the owner and admins the backend leaves anonymous spottings out of that list and out of the counts, trends and favourites.
+  heatmap, favourite vehicle, `withMostEntries*`) are always visible. `spottings(limit: Int, offset: Int! = 0)`
+  (the history list) returns `null` for non-owners when `spotting_data_public` is false. The owner always
+  sees their own history. With no `limit` it returns every row in one batch (unordered); this page always
+  passes one (1 to 200), which returns that page newest submission first. For everyone but the owner and admins the backend leaves anonymous spottings out of that list and out of the counts, trends and favourites.
 - **🔴 `favouriteVehicles` ignores `spottingDataPublic`.** The resolver (`UserScalar.favourite_vehicles`) has
   no privacy check, which is why the count is public (the favourite train is "always public"). It is also why
   a count above the default must **never** be requested on the public path: `favouriteVehicles(count: 1000)`
@@ -433,8 +468,10 @@ Directory map:
   `ProfilePage` mounts that card. Showing it publicly needs a backend guard first (honour
   `spottingDataPublic` for counts above a small cap).
 - **Frontend:** `ProfilePage` uses `GET_PUBLIC_USER_QUERY` for non-owners and the owner query otherwise.
-  `MySpottingsComponent` shows a privacy message when `user().spottings === null`. `UserCardComponent`
-  hides the edit, privacy and votes controls for non-owners.
+  The visitor's history is never part of the profile read: `MySpottingsComponent` pages it with
+  `GET_PUBLIC_SPOTTINGS_QUERY`, and shows a privacy message when `historyPublic` is false (the profile's
+  `spottingDataPublic`) or when the server answers a page with `null`. `UserCardComponent` hides the edit,
+  privacy and votes controls for non-owners.
 - **Privacy control:** a sheet inside `UserCardComponent`, not a separate page. There is no `/profile/:id/settings` route.
 - **Contract:** `spotting_data_public` defaults to `false` (strictly opt-in). Always public: nickname,
   counts, heatmap, `withMostEntries*`, favourite vehicles. Opt-in only: the historical spottings list with
