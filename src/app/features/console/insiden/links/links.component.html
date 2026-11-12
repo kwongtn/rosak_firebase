@@ -397,7 +397,13 @@
         }
         <button hlmBtn variant="outline" (click)="closeLinkPanel()">Close</button>
         @if (isEditing() && selectedLink(); as link) {
-          <button hlmBtn [disabled]="isSaving() || !canSave()" (click)="saveLinkEdit()">
+          <!-- Off while a status write on this row is in flight: a save patches the row from the
+               sheet's copy, and would write that copy over the status write's own patch. -->
+          <button
+            hlmBtn
+            [disabled]="isSaving() || !canSave() || busyIds().has(link.id)"
+            (click)="saveLinkEdit()"
+          >
             Save changes
           </button>
           <!--

@@ -1171,12 +1171,19 @@ describe("SocialMediaLinksComponent", () => {
     component.openLinkDetail(row);
     await fixture.whenStable();
     fixture.detectChanges();
+    // Save is held too: its patch is built from the sheet's copy and would overwrite the write's.
+    const saveButton = () =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Save changes",
+      );
     expect((byTestId("panel-hide") as HTMLButtonElement).disabled).toBe(false);
+    expect(saveButton()?.disabled).toBe(false);
 
     const hiding = component.hideFromPanel();
     await vi.waitFor(() => expect(releases).toHaveLength(1));
     fixture.detectChanges();
     expect((byTestId("panel-hide") as HTMLButtonElement).disabled).toBe(true);
+    expect(saveButton()?.disabled).toBe(true);
 
     releases[0]();
     await hiding;
