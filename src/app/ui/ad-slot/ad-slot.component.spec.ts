@@ -229,6 +229,23 @@ describe("AdSlotComponent (client)", () => {
     expect(wrapperOf(fixture)?.classList.contains("hidden")).toBe(true);
   });
 
+  it("shows a collapsed unit again if AdSense reports it filled afterwards", async () => {
+    vi.stubGlobal("MutationObserver", CapturingMutationObserver);
+    const fixture = await renderSlot({ slotId: "3724291191" });
+    const host = fixture.nativeElement as HTMLElement;
+    const rect = vi
+      .spyOn(host, "getBoundingClientRect")
+      .mockReturnValue({ top: window.innerHeight + 1 } as DOMRect);
+    reportStatus(fixture, "unfilled");
+    rect.mockRestore();
+    expect(wrapperOf(fixture)?.classList.contains("hidden")).toBe(true);
+
+    reportStatus(fixture, "filled");
+
+    expect(wrapperOf(fixture)?.classList.contains("hidden")).toBe(false);
+    expect(wrapperOf(fixture)?.classList.contains("invisible")).toBe(false);
+  });
+
   it("caps the reserved block at minHeightPx with overflow-hidden regardless of fill state", async () => {
     const fixture = await renderSlot({ slotId: "3724291191" });
     const states: AdFillState[] = ["pending", "filled", "unfilled"];

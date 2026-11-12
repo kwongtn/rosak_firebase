@@ -276,6 +276,9 @@ export class AdSlotComponent implements OnDestroy {
     const top = this.elementRef.nativeElement.getBoundingClientRect().top;
     if (state === "unfilled" && top >= window.innerHeight) {
       this.collapsed.set(true);
+    } else if (state === "filled") {
+      // A creative must never sit inside a collapsed block.
+      this.collapsed.set(false);
     }
   }
 
