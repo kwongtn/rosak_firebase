@@ -2,19 +2,18 @@ import { Component, computed, inject } from "@angular/core";
 
 import { humanizeSince } from "../../spotting/data/humanize-since.util";
 import { HlmBadge } from "../../../ui/badge/badge";
-import type { FeedLink } from "../data/home-feed-items";
+import type { OfficialNotice } from "../data/home-feed.queries";
 import { HomeStore } from "../data/home.store";
 
 /**
  * The Pro dashboard's OFFICIAL NOTICES archive: what the operator has actually said, newest first.
  *
- * 🔴 **It is the surfacing half of the "official lane", not a data project.** The backend has ingested
- * official operator posts into `SocialMediaLink(is_automated = True)` for some time and `FEED_QUERY`
- * already selects `isAutomated`, so this panel is a filter and a list over a read that already exists
- * — the store's archive read (`OFFICIAL_NOTICES_VARS`) is the feed's own document with a bigger page
- * and no service-day window, and the `isAutomated === true` filter is client-side. That was the plan's
- * own condition for adding a backend `isAutomated` argument ("only if client-side filtering proves
- * insufficient"), and it is not needed: the page is small and the flag is already on the wire.
+ * 🔴 **It is the surfacing half of the "official lane".** The backend has ingested official operator
+ * posts into `SocialMediaLink(is_automated = True)` for some time, and the store's archive read asks
+ * for exactly those: `publicSocialMediaLinks(automatedOnly: true)` through the widget's own slim
+ * document (`OFFICIAL_NOTICES_QUERY`, the fields drawn below and nothing else). There is no
+ * `isAutomated` filter in the browser, because the backend decides who is official; the widget
+ * draws every row it is given.
  *
  * **Read-only, and that is deliberate — it is what keeps this widget outside the vote-overlay
  * invariant.** The six page-critical feed reads share variables and page shape because the feed renders
@@ -33,15 +32,13 @@ import { HomeStore } from "../data/home.store";
  * not load cannot put the page's retry banner over a working board. Same asymmetry as the incidents
  * widget and the history widgets; see the store's block for why the gate has to come from here.
  *
- * **NO WINDOW CLAIM.** The read sends no window flags, so this is the newest public links of all time
- * filtered to the official ones, and the sub-label says "newest first · showing N" rather than
- * "today" or "this week". An operator statement from last month is still one, and inventing a
- * client-side window would need a `new Date()` in query variables — which breaks SSR's variable
- * equality. The honest alternative to a computed window was a backend argument, which would be a
- * contract change for a panel that reads newest-first anyway.
+ * **NO WINDOW CLAIM.** The read sends no window flags, so this is the newest official posts of all
+ * time (twenty at most), and the sub-label says "newest first · showing N" rather than "today" or
+ * "this week". An operator statement from last month is still one, and inventing a client-side window
+ * would need a `new Date()` in query variables — which breaks SSR's variable equality.
  *
- * The empty state is a sentence rather than a blank panel: "no official post in the newest public
- * links" is a real, answerable claim about what was read, and a Pro reader can tell that apart from a
+ * The empty state is a sentence rather than a blank panel: "no official post yet" is a real,
+ * answerable claim about what the backend returned, and a Pro reader can tell that apart from a
  * failure — which renders nothing at all.
  */
 @Component({
@@ -61,11 +58,11 @@ import { HomeStore } from "../data/home.store";
         </div>
 
         @if (_notices().length === 0) {
-          <!-- A real answer, not a placeholder: the read SUCCEEDED and the newest public page holds
-               no official post. Saying which is what keeps it distinguishable from a failed read,
-               which renders nothing at all. -->
+          <!-- A real answer, not a placeholder: the read SUCCEEDED and the operator has no official
+               post. Saying which is what keeps it distinguishable from a failed read, which renders
+               nothing at all. -->
           <p class="text-muted-foreground text-sm" data-testid="official-notice-empty">
-            No official post in the newest public links.
+            No official post yet.
           </p>
         } @else {
           <ul class="flex flex-col gap-1.5" data-testid="official-notice-list">
@@ -122,16 +119,16 @@ import { HomeStore } from "../data/home.store";
 export class ProOfficialWidgetComponent {
   private readonly store = inject(HomeStore);
 
-  /** The store's already-filtered official rows — the `isAutomated === true` filter lives in the
-   *  store, so this widget has no second copy of the definition to drift from. */
-  protected readonly _notices = computed<FeedLink[]>(() => this.store.officialNotices());
+  /** The store's official rows, as the backend narrowed them (`automatedOnly`) — the widget has no
+   *  copy of the definition of "official" to drift from. */
+  protected readonly _notices = computed<OfficialNotice[]>(() => this.store.officialNotices());
 
   /** The resource's OWN flags. Never `HomeStore.hasError()` / `isLoading()`. */
   protected readonly _failed = this.store.officialNoticesFailed;
   protected readonly _loading = this.store.officialNoticesLoading;
 
   /** "3 hours ago" — the shared relative stamp, not a second spelling of it. */
-  protected _since(notice: FeedLink): string {
+  protected _since(notice: OfficialNotice): string {
     return humanizeSince(notice.occurredAt);
   }
 

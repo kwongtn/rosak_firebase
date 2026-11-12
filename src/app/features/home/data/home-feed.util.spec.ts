@@ -131,7 +131,7 @@ describe("home-feed.util: request constants", () => {
   it("pins the page sizes and the collapse flag every feed read shares", () => {
     expect(FEED_PAGE_SIZE).toBe(8);
     expect(LAST_WEEK_PAGE_SIZE).toBe(20);
-    expect(OFFICIAL_NOTICES_PAGE_SIZE).toBe(50);
+    expect(OFFICIAL_NOTICES_PAGE_SIZE).toBe(20);
     expect(HOME_FEED_COLLAPSE_VARS).toEqual({ collapseThreads: true });
   });
 
@@ -140,6 +140,16 @@ describe("home-feed.util: request constants", () => {
       first: OFFICIAL_NOTICES_PAGE_SIZE,
       status: "LIVE",
       collapseThreads: true,
+      automatedOnly: true,
     });
+    expect(OFFICIAL_NOTICES_VARS).not.toHaveProperty("currentServiceDayOnly");
+    expect(OFFICIAL_NOTICES_VARS).not.toHaveProperty("lastWeekOnly");
+  });
+
+  it("lets the BACKEND decide who is official, and freezes the one object the read is sent with", () => {
+    expect(OFFICIAL_NOTICES_VARS.automatedOnly).toBe(true);
+    expect(Object.isFrozen(OFFICIAL_NOTICES_VARS)).toBe(true);
+    // A compile-time constant: no clock anywhere in it (SSR's variable equality).
+    expect(JSON.stringify(OFFICIAL_NOTICES_VARS)).not.toMatch(/20\d\d-\d\d-\d\d/);
   });
 });

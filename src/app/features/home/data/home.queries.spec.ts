@@ -24,7 +24,7 @@ import {
   SUBMIT_FEED_LINK_MUTATION,
   UPVOTE_SOCIAL_MEDIA_LINK_MUTATION,
 } from "./home-feed-mutations.queries";
-import { FEED_QUERY } from "./home-feed.queries";
+import { FEED_QUERY, OFFICIAL_NOTICES_QUERY } from "./home-feed.queries";
 import {
   LINES_STATUS_HISTORY_QUERY,
   LINE_STATUS_WEEK_PROFILE_QUERY,
@@ -362,6 +362,55 @@ describe("FEED_QUERY line filter", () => {
       "pageInfo",
       "totalCount",
     ]);
+  });
+});
+
+/* ---------------------------------------------------------------------- *
+ * The Pro dashboard's official-notices read
+ *
+ * Its own slim document, not `FEED_QUERY` with other variables. Two things are invisible in the type
+ * and only the document knows them: that the backend narrowing really is passed on (a declared but
+ * unused variable is a validation error, but an argument that is simply never sent is a silent
+ * fall-back to "the newest 50 public links", which is the bug this document exists to end), and that
+ * the selection stayed what the widget draws.
+ * ---------------------------------------------------------------------- */
+
+describe("OFFICIAL_NOTICES_QUERY", () => {
+  it("declares AND passes automatedOnly, so the backend decides who is official", () => {
+    const bare = withoutComments(OFFICIAL_NOTICES_QUERY);
+    expect(bare).toMatch(/\$automatedOnly:\s*Boolean\b/);
+    expect(bare).toMatch(/publicSocialMediaLinks\([\s\S]*?automatedOnly:\s*\$automatedOnly/);
+  });
+
+  it("keeps the status and collapse flags, and sends no window argument", () => {
+    const bare = withoutComments(OFFICIAL_NOTICES_QUERY);
+    expect(bare).toMatch(/publicSocialMediaLinks\([\s\S]*?status:\s*\$status/);
+    expect(bare).toMatch(/publicSocialMediaLinks\([\s\S]*?collapseThreads:\s*\$collapseThreads/);
+    // The archive is all-time: a window argument here would make it a day or a week.
+    expect(bare).not.toMatch(/currentServiceDayOnly|lastWeekOnly|alignPageToDay/);
+  });
+
+  it("selects the edges only: the widget has no pager and shows no total", () => {
+    expect(selectionUnderArgs(OFFICIAL_NOTICES_QUERY, "publicSocialMediaLinks").fields).toEqual([
+      "edges",
+    ]);
+  });
+
+  it("selects exactly what the widget draws, and no conversation tree or edit tags", () => {
+    // `toEqual`, not `toContain`: a field added back is the 41 kB payload this document replaced
+    // (the feed node's five-level tree, votes and edit tags, for a panel of titles and links).
+    const node = selectionUnder(OFFICIAL_NOTICES_QUERY, "node");
+    expect(node.fields).toEqual(["id", "url", "title", "occurredAt", "lines"]);
+    expect(node.nested["lines"]?.fields).toEqual(["id", "code"]);
+    expect(withoutComments(OFFICIAL_NOTICES_QUERY)).not.toMatch(
+      /\b(sublinks|vehicles|stations|categories|voteBreakdown|isAutomated)\b/,
+    );
+  });
+
+  it("selects occurredAt, never created: the row says when the post HAPPENED", () => {
+    const node = selectionUnder(OFFICIAL_NOTICES_QUERY, "node");
+    expect(node.fields).toContain("occurredAt");
+    expect(node.fields).not.toContain("created");
   });
 });
 

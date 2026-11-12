@@ -171,7 +171,8 @@
     `lineId`. Returns `edges { node, cursor }`, `pageInfo { hasNextPage, endCursor }` and a
     cursor-independent `totalCount`. Node: `status` (approval; the card's Pending pill), `completed`
     (console's "mark handled" flag), `isAutomated` (Official chip), `occurredAt`, conversation fields.
-    One document backs **three** resources (Today, Last Week, official archive).
+    One document backs **two** resources (Today, Last Week); the Pro official-notices archive has its own
+    slim document (`OFFICIAL_NOTICES_QUERY`, below).
     - **`occurredAt`** is the displayed AND ordering instant ("when did this happen"): leading key of
       `-occurredAt, -id`, of day windows and of the keyset cursor. Naive local wall time, no offset
       (backend `USE_TZ = False`) — never re-format through UTC.
@@ -207,6 +208,15 @@
       never `null`; the overlay reads never send it.
     - **`collapseThreads: true`** — only this surface collapses; a compile-time constant. `HIDDEN` rows
       never reach the query (the public-feed resolver excludes them after `status` narrowing).
+  - `OFFICIAL_NOTICES_QUERY` (`home-feed.queries.ts`): the Pro official-notices widget's own document,
+    `publicSocialMediaLinks(first, status, collapseThreads, automatedOnly)` →
+    `edges { node { id url title occurredAt lines { id code } } }` and nothing else (no `pageInfo` or
+    `totalCount`, no conversation tree, votes or edit tags). `automatedOnly: Boolean! = false` is a
+    backend argument: it narrows to `is_automated` rows after the moderation gates and before the
+    collapse, the count and the cursor, so the browser no longer fetches the newest public links to keep
+    the official few. Typed by `OfficialNotice` / `OfficialNoticesQueryData` / `OfficialNoticesQueryVars`;
+    `home.queries.spec.ts` pins the selection and that `automatedOnly` is declared and passed. Not part
+    of the feed's six-read vote-overlay invariant: it is a different document that draws no votes.
   - `SUBMIT_FEED_LINK_MUTATION` (`home-feed-mutations.queries.ts`):
     `submitFeedLink(input: FeedLinkInput!)` → `{ ok, isDuplicate, duplicateOfId, userVote, link { id } }`.
     The document selects only the link's id (the box reads nothing else), so
@@ -333,8 +343,9 @@ The single source of truth for page data.
     from `reloadAll()` (a submit, an edit or a report changes no approved incident; a failed read retries
     on `graphqlResource`'s own backoff), and from `isRefreshing`, so "Updating" tracks the three
     page-critical reads only. One request per list per beat, shared by the board and the Pro widget.
-  - **Official-notices archive:** `officialNoticesResource` re-issues `FEED_QUERY` with frozen
-    `OFFICIAL_NOTICES_VARS`; gated on `requestOfficialNotices()`; `officialNotices` /
+  - **Official-notices archive:** `officialNoticesResource` sends `OFFICIAL_NOTICES_QUERY` with frozen
+    `OFFICIAL_NOTICES_VARS` (the backend filters; the store keeps no `isAutomated` check); gated on
+    `requestOfficialNotices()`; `officialNotices` /
     `officialNoticesFailed` / `officialNoticesLoading`. Absent from `reloadAll()` and the beat (like
     incidents): a notice filed elsewhere invalidates nothing it draws. Mounting the widget re-reads it
     (per the store's own comment). Details under Pro dashboard.
@@ -1557,35 +1568,36 @@ shows **ongoing incidents, newest first** and says so (`Ongoing · newest first 
 **Official-notices widget** (`app-pro-official-widget`; `pro-official-widget`, `pro-official-count`,
 `official-notice-list`, `official-notice`, `-title`, `-since`, `-line`, `-link`, `-empty`) — an archive
 of the newest **official** statements an operator filed, so a Pro reader can check what the operator
-said without scrolling the rider feed. Built on the **existing** `FEED_QUERY` (`FeedLink.isAutomated` is
-already selected; a second document would be a second thing to keep in sync with
-`home.queries.spec.ts`'s pinned selection).
+said without scrolling the rider feed. Reads its own slim document, `OFFICIAL_NOTICES_QUERY` (title, link,
+`occurredAt` and line chips; no tree, votes or edit tags), pinned by `home.queries.spec.ts`.
 
-- 🔴 **Official = `isAutomated === true`, filtered CLIENT-SIDE** over an archive bounded at 50 rows and
-  never paged (no extra bytes, no backend argument). Staying composable with `HOME_FEED_COLLAPSE_VARS`
-  matters — an official notice is usually a conversation root, and collapsing makes each row one
-  statement.
+- 🔴 **Official = the backend's `automatedOnly: true`** (`is_automated`), with NO client-side filter: the
+  document does not even select `isAutomated`. A busy week of community links can no longer push every
+  official post out of a newest-N window, and the page carries only the rows it draws. The archive is
+  never paged. `collapseThreads` stays (an official notice is a conversation root, one row per
+  statement), and the backend then narrows the ROOTS: an official reply inside a conversation a
+  community link started is not listed.
 - **Variables are compile-time constants:** `OFFICIAL_NOTICES_VARS` (frozen) =
-  `{ first: OFFICIAL_NOTICES_PAGE_SIZE (50), status: "LIVE", collapseThreads: true }` with **no window**
-  (`currentServiceDayOnly` / `lastWeekOnly` omitted; the backend defaults both `false`) — an all-time,
-  newest-first archive. No `new Date()` (same SSR rule). 50 is a deliberate ceiling, not a reader-driven
-  tunable (an official statement is worth a scroll, not a page control; 50 roots is one payload) — raise
-  it when the archive is server-paged.
+  `{ first: OFFICIAL_NOTICES_PAGE_SIZE (20), status: "LIVE", collapseThreads: true, automatedOnly: true }`
+  with **no window** (`currentServiceDayOnly` / `lastWeekOnly` omitted; the backend defaults both
+  `false`) — an all-time, newest-first archive. No `new Date()` (same SSR rule). 20 is a deliberate
+  ceiling, not a reader-driven tunable (the widget renders every row it is given, about 0.6 kB each) —
+  raise it when the archive is server-paged.
 - 🔴 **Opted in, absent from `reloadAll()`**: a submit/report/retry does not re-issue it. 🔴 **It feeds
   NONE of `hasError`, `isLoading`, `isRefreshing`, `isLoadingLastWeek` or the retry banner**: those are
   page chrome, and a failed archive must not replace a working board with "Something went wrong".
 - **Three states, not two** (`officialNoticesLoading` beside `officialNoticesFailed`): with only a
   failure flag, "no data yet and not failed" renders the **empty** panel and every Pro visit would flash
   "No official notices". Hidden while loading and on error; an empty answer renders a friendly panel
-  saying an operator has posted nothing official yet (a fact about the network, not a failure).
+  saying "No official post yet." (a fact about the network, not a failure).
 - **Read-only, hence not an `<app-link-thread>`:** no vote buttons or edit pencil, so the **vote-overlay
   invariant** does not apply (rendering `app-link-thread` would import the vote surface without its
   read-set obligation), and the card's "N links" expander would pollute a list meant to be scannable.
 - Row: title, `humanizeSince(occurredAt)`, one neutral chip per line (the operator's own claim, capped
   at three), and an `Open original` anchor (`target="_blank" rel="noopener noreferrer"` — the text lives
   outside the app: new tab, referrer stripped).
-- ⚠️ **No line filter**: the only lines to filter by are the chips of the 50 resident rows, and a filter
-  over one page of an archive is a worse affordance than reading 50 titles. Add it when the archive is
+- ⚠️ **No line filter**: the only lines to filter by are the chips of the 20 resident rows, and a filter
+  over one page of an archive is a worse affordance than reading 20 titles. Add it when the archive is
   server-paged.
 
 **Report-ranking widget** (`app-pro-report-ranking`; `pro-report-ranking`, `-list`, `ranking-row`,
@@ -1613,7 +1625,8 @@ hourly and the header says so).
 - **`data/home-*.queries.ts`** are the GraphQL contract seam: new fields/queries/mutations are additive
   documents plus matching interfaces, keeping query strings out of components (mirrors
   `insiden.queries.ts` / `spotting.queries.ts`). Reuse an existing selection when it already carries the
-  field (the official archive reuses `FEED_QUERY`).
+  field; a panel that draws a fraction of the feed node gets a slim document of its own (the official
+  archive's `OFFICIAL_NOTICES_QUERY`) rather than paying for the node.
 - **`HomeStore`** owns the data lifecycle: beat, cursor pagination, `reloadAll()`, the lazy isolated
   reads and the vote overlay. New derived views are `computed()`s over the resources, never in
   components. A new _read_ of the feed connection is **copied from the resource it mirrors**, not

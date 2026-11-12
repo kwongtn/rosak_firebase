@@ -8,7 +8,7 @@ import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { FrontPageLinesQueryData, LinePulse } from "./home-board.queries";
-import { FeedQueryData } from "./home-feed.queries";
+import { FeedQueryData, OfficialNotice, OfficialNoticesQueryData } from "./home-feed.queries";
 import { FeedLink, FeedLinkSublink } from "./home-feed-items";
 import { LineStatusHourBucket } from "./home-history.queries";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
@@ -2814,18 +2814,11 @@ describe("HomeStore: the official-notices archive read", () => {
   let httpMock: HttpTestingController;
   let requestMock: ReturnType<typeof vi.fn>;
 
-  /** The three arguments that make a `Feed` read a PAGE read rather than the archive's, and the
-   *  GraphQL body they arrive in. Typed rather than `any` so the predicate cannot quietly accept a
-   *  malformed request. */
-  interface FeedBodyVars {
-    currentServiceDayOnly?: boolean;
-    lastWeekOnly?: boolean;
-    after?: string | null;
-  }
-
-  interface FeedBody {
+  /** The GraphQL body the archive arrives in. Typed rather than `any` so the predicate cannot quietly
+   *  accept a malformed request. */
+  interface ArchiveBody {
     query: string;
-    variables?: FeedBodyVars;
+    variables?: Record<string, unknown>;
   }
 
   beforeEach(() => {
@@ -2858,22 +2851,10 @@ describe("HomeStore: the official-notices archive read", () => {
     localStorage.clear();
   });
 
-  /**
-   * Is this request the ARCHIVE rather than one of the three page reads?
-   *
-   * Necessary because the archive reuses `FEED_QUERY` on purpose (no second document, no contract
-   * change), so "the query is `Feed`" identifies nothing. What DOES identify it is the absence of
-   * every page-read argument: no window flag and no cursor. That absence is also the widget's
-   * contract — it is an archive, not a window — so the same predicate is asserted as variables below.
-   */
-  function isArchiveRequest(r: HttpRequest<FeedBody>) {
-    const body = r.body as FeedBody;
-    return (
-      body.query.includes("query Feed") &&
-      body.variables?.currentServiceDayOnly === undefined &&
-      body.variables?.lastWeekOnly === undefined &&
-      body.variables?.after === undefined
-    );
+  /** Is this request the ARCHIVE? It has a document of its own (`query OfficialNotices`), so the
+   *  operation name is enough; the three page reads are `query Feed` / `FrontPageLines`. */
+  function isArchiveRequest(r: HttpRequest<ArchiveBody>) {
+    return (r.body as ArchiveBody).query.includes("query OfficialNotices");
   }
 
   /** Dequeued by `expectOne`, which IS the existence assertion (see the history spec's note). */
@@ -2881,7 +2862,7 @@ describe("HomeStore: the official-notices archive read", () => {
     return httpMock.expectOne((r) => r.method === "POST" && isArchiveRequest(r));
   }
 
-  /** Settles the three page reads, so the only `query Feed` left is the archive's. */
+  /** Settles the page reads, so the only request left is the archive's. */
   async function started(): Promise<HomeStore> {
     const store = TestBed.inject(HomeStore);
     TestBed.tick();
@@ -2900,6 +2881,21 @@ describe("HomeStore: the official-notices archive read", () => {
     return store;
   }
 
+  /** What `OFFICIAL_NOTICES_QUERY` selects and nothing more: no `isAutomated`, no tree, no tags. */
+  function notice(id: string): OfficialNotice {
+    return {
+      id,
+      url: `https://example.com/${id}`,
+      title: `Notice ${id}`,
+      occurredAt: "2026-08-01T08:00:00",
+      lines: [{ id: "1", code: "KJL" }],
+    };
+  }
+
+  function noticesData(nodes: OfficialNotice[]): OfficialNoticesQueryData {
+    return { publicSocialMediaLinks: { edges: nodes.map((node) => ({ node })) } };
+  }
+
   it("does not fire until the WIDGET that draws it opts in", async () => {
     // The `graphqlResource` gate is defeated by its own install-time effect, so an unrequested
     // resource would fire for every store — every Rider visit, every feed-focused spec.
@@ -2912,15 +2908,15 @@ describe("HomeStore: the official-notices archive read", () => {
     store.requestOfficialNotices();
     await afterVariablesChange();
 
-    archiveRequest().flush({ data: feedData([], false, null) });
+    archiveRequest().flush({ data: noticesData([]) });
   });
 
-  it("sends ONE constant variables object with NO window flags — an archive, not a day", async () => {
-    // Two properties in one assertion, because they are one decision. `first` is the constant page
-    // size; the absence of `currentServiceDayOnly` / `lastWeekOnly` is what makes the panel newest-first
-    // over ALL time (backend default `false`), and a client-computed window would break SSR's variable
-    // equality besides. `collapseThreads` rides along so one conversation cannot push older operator
-    // posts off the end of the page.
+  it("asks the BACKEND for the official posts: one constant variables object, no window flags", async () => {
+    // Four properties in one assertion, because they are one decision. `automatedOnly` is what makes
+    // "official" the backend's call; `first` is the constant page size; the absence of
+    // `currentServiceDayOnly` / `lastWeekOnly` is what makes the panel newest-first over ALL time
+    // (backend default `false`), and a client-computed window would break SSR's variable equality
+    // besides. `collapseThreads` keeps one row per statement.
     const store = await started();
     store.requestOfficialNotices();
     await afterVariablesChange();
@@ -2930,35 +2926,26 @@ describe("HomeStore: the official-notices archive read", () => {
       first: OFFICIAL_NOTICES_PAGE_SIZE,
       status: "LIVE",
       collapseThreads: true,
+      automatedOnly: true,
     });
-    request.flush({ data: feedData([], false, null) });
+    request.flush({ data: noticesData([]) });
   });
 
-  it("filters client-side to isAutomated === true, in the order the backend returned", async () => {
-    // The plan's own condition for a backend `isAutomated` argument was "only if client-side
-    // filtering proves insufficient". This is the proof it is not: the flag is already selected.
+  it("returns the rows the backend sent, in its order, with NO client-side official filter", async () => {
+    // The backend decides who is official, so the store must not second-guess it: this row carries no
+    // `isAutomated` at all (the document does not select it), and it still shows up. A re-added
+    // `isAutomated === true` filter would drop every row here.
     const store = await started();
     store.requestOfficialNotices();
     await afterVariablesChange();
 
-    archiveRequest().flush({
-      data: feedData(
-        [
-          makeFeedLink("rider-1"),
-          { ...makeFeedLink("official-1"), isAutomated: true },
-          makeFeedLink("rider-2"),
-          { ...makeFeedLink("official-2"), isAutomated: true },
-        ],
-        false,
-        null,
-      ),
-    });
+    archiveRequest().flush({ data: noticesData([notice("official-1"), notice("official-2")]) });
     await Promise.resolve();
     TestBed.tick();
 
-    // `=== true`, not truthiness: this flag IS the definition of "official", so a truthy check would
-    // one day admit a string. Newest-first order is the backend's `occurredAt DESC, id DESC`, kept.
-    expect(store.officialNotices().map((link) => link.id)).toEqual(["official-1", "official-2"]);
+    // Newest-first order is the backend's `occurredAt DESC, id DESC`, kept.
+    expect(store.officialNotices().map((row) => row.id)).toEqual(["official-1", "official-2"]);
+    expect(store.officialNoticesLoading()).toBe(false);
   });
 
   it("keeps a FAILED archive read off the page's error state, its loading and its refresh flag", async () => {

@@ -10,20 +10,17 @@ export const FEED_PAGE_SIZE = 8;
 export const LAST_WEEK_PAGE_SIZE = 20;
 
 /**
- * Links the Pro dashboard's OFFICIAL-NOTICES archive asks for.
+ * Official posts the Pro dashboard's OFFICIAL-NOTICES archive asks for: the newest twenty.
  *
- * Far larger than the two rendered feeds' page sizes on purpose: those pages are the reader's
- * scrolling list, where eight rows is a screenful and every extra row is a query the reader pays
- * for. The archive is a reference panel, not a list to scroll — the reader wants "is there an
- * operator statement about this", and the cost of answering that from the newest 8 public links is
- * that an official post from last month is simply not in them. Fifty covers a Pro reader's whole
- * plausible window, and the panel shows what it holds rather than claiming the rest does not exist.
- *
- * The number is the FETCH size and nothing more: the archive renders every official row it is given
- * (there is no Load More and no pagination affordance), so this doubles as the honest upper bound
- * on what the panel can show.
+ * The backend narrows the connection to the operator's posts (`automatedOnly`), so every row asked
+ * for is one the widget draws and this number is the panel's whole capacity, not a window the browser
+ * filters down. It used to be fifty because fifty was the size of the window the browser then cut to
+ * the official few; against a narrowed connection that headroom is dead weight (a row is about 0.6
+ * kB). The archive renders every official row it is given (there is no Load More and no pagination
+ * affordance), so twenty is also the honest upper bound on what the panel can show: a reference list
+ * a Pro reader scans, not a feed to scroll.
  */
-export const OFFICIAL_NOTICES_PAGE_SIZE = 50;
+export const OFFICIAL_NOTICES_PAGE_SIZE = 20;
 
 /**
  * The shared `collapseThreads` argument for every home-feed read — the two `graphqlResource`s, their
@@ -62,26 +59,32 @@ export const HOME_FEED_COLLAPSE_VARS = { collapseThreads: true } as const;
  * TransferState payload is discarded and the read fires twice. There is no `new Date()` here and no
  * client clock of any kind, which is what lets the archive exist at all (see below).
  *
+ * 🔴 **`automatedOnly: true` is the archive's definition of "official"**, decided by the backend
+ * (`is_automated`) after the moderation gates and before the collapse, the count and the cursor. The
+ * widget no longer asks for the newest public links and keeps the official ones, so a week of
+ * community links cannot hide an operator post. `status: "LIVE"` is still sent, although the backend
+ * keeps automated rows that await approval out of the answer whatever `status` asks for.
+ *
  * 🔴 **NO WINDOW FLAGS — that is the archive.** Neither `currentServiceDayOnly` (backend default
  * `false`) nor `lastWeekOnly` (default `false`) is sent, so the read asks for the newest
- * {@link OFFICIAL_NOTICES_PAGE_SIZE} public `LIVE` links of ALL time. An operator statement from
+ * {@link OFFICIAL_NOTICES_PAGE_SIZE} official `LIVE` posts of ALL time. An operator statement from
  * nine days ago is still an operator statement, and a windowed read would answer a different
  * question than the panel claims to answer. Computing a window on this side instead would need a
  * date, and a date in query variables breaks SSR's variable equality — so the archive is built from
  * the ordering the backend already applies (`occurredAt DESC, id DESC`) rather than from a
  * client-side cut.
  *
- * `collapseThreads` is spread in for the same reason the two rendered feeds carry it, and the
- * effect matters for this panel too: with it, one conversation root arrives with its whole subtree
- * nested, so the newest 50 rows really are 50 cards' worth of history rather than 50 rows of a few
- * threads. Without it, a page dominated by conversations would drop most of the operator's older
- * posts off the end. (This read is deliberately NOT part of the vote-overlay id set — the archive
- * renders no votes; see the widget's own doc.)
+ * `collapseThreads` is kept because an official statement is a conversation ROOT: the backend then
+ * narrows the roots, one row per statement. The same rule means an official reply inside a
+ * conversation that a community link started is not listed, as it was not before. The widget selects
+ * no `sublinks`, so no subtree travels. (This read is deliberately NOT part of the vote-overlay id set
+ * — the archive renders no votes; see the widget's own doc.)
  */
 export const OFFICIAL_NOTICES_VARS = Object.freeze({
   first: OFFICIAL_NOTICES_PAGE_SIZE,
   status: "LIVE",
   ...HOME_FEED_COLLAPSE_VARS,
+  automatedOnly: true,
 } as const);
 
 /**

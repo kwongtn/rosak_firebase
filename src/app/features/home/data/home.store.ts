@@ -8,7 +8,15 @@ import { PollingSource } from "../../../core/polling/polling-source";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
 import { FeedDayGroup, groupFeedLinksByDay } from "./feed-day-groups.util";
 import { FRONT_PAGE_LINES_QUERY, FrontPageLinesQueryData, LinePulse } from "./home-board.queries";
-import { FEED_QUERY, FeedQueryData, FeedQueryVars } from "./home-feed.queries";
+import {
+  FEED_QUERY,
+  FeedQueryData,
+  FeedQueryVars,
+  OFFICIAL_NOTICES_QUERY,
+  OfficialNotice,
+  OfficialNoticesQueryData,
+  OfficialNoticesQueryVars,
+} from "./home-feed.queries";
 import { FeedLink } from "./home-feed-items";
 import {
   LINES_STATUS_HISTORY_QUERY,
@@ -693,10 +701,10 @@ export class HomeStore {
    * because the feed renders votable cards and an id-keyed overlay has to cover exactly those ids.
    * The archive renders NO votes and NO edit affordance — it is a reference panel of "what the
    * operator last said", so a reader cannot vote a row there and there is no overlay to be complete.
-   * Adding a fourth `FEED_QUERY` read that shares the document but not the id set is therefore safe
-   * precisely BECAUSE it is read-only; the moment it grows a vote button it inherits the invariant and
-   * `loadVoteOverlay()` has to cover its ids too. The widget's doc says the same thing from the other
-   * side.
+   * It is a document of its own (`OFFICIAL_NOTICES_QUERY`), not `FEED_QUERY` with other variables, so it
+   * is outside that invariant by construction; the moment it grows a vote button it inherits the
+   * invariant and `loadVoteOverlay()` has to cover its ids too. The widget's doc says the same thing
+   * from the other side.
    *
    * It sends {@link OFFICIAL_NOTICES_VARS} and nothing derived, and it is deliberately absent from
    * `reloadAll()` — a link submit or edit changes what an official archive should hold, but the
@@ -710,36 +718,37 @@ export class HomeStore {
     this._officialNoticesRequested.set(true);
   }
 
-  private readonly officialNoticesResource = graphqlResource<FeedQueryData, FeedQueryVars>(() => {
+  private readonly officialNoticesResource = graphqlResource<
+    OfficialNoticesQueryData,
+    OfficialNoticesQueryVars
+  >(() => {
     if (!this._officialNoticesRequested()) {
       return undefined;
     }
-    return { query: FEED_QUERY, variables: OFFICIAL_NOTICES_VARS };
+    return { query: OFFICIAL_NOTICES_QUERY, variables: OFFICIAL_NOTICES_VARS };
   });
 
   /**
-   * The official posts in the newest public page, newest first.
+   * The newest official posts, newest first, exactly as the backend returned them.
    *
    * 🔴 **The failure flag wins over the payload, on purpose** — exactly as in
    * {@link recentIncidents}: `data()` keeps the last good answer through a failed refresh, but a
    * failed archive hides ITSELF instead of showing old notices as current.
    *
-   * 🔴 **The `isAutomated` filter is CLIENT-SIDE, on purpose.** `FEED_QUERY` already selects
-   * `isAutomated` on every node (it is what draws the feed card's "Official" chip), so filtering the
-   * answer here needs no backend argument, no contract change and no second document — and the plan's
-   * own amendment says to add an `isAutomated` filter argument only if client-side filtering proves
-   * insufficient. It is not: the page is small, the filter is a `=== true` on a field the query already
-   * returns, and it keeps the archive reading the SAME document as the feed beside it. `=== true`
-   * rather than truthiness, because this flag is the entire definition of "official" and a truthy
-   * check would one day admit a string.
+   * 🔴 **There is no `isAutomated` filter here, on purpose.** "Official" is decided by the backend: the
+   * document sends `automatedOnly: true` (see {@link OFFICIAL_NOTICES_VARS}), so every row in the
+   * answer is an operator post and the order is the backend's `occurredAt DESC, id DESC`. The browser
+   * used to ask for the newest 50 public links and keep the `isAutomated === true` ones, which sent
+   * ~91% of the payload to the bin and, in a busy week, could push every official post out of the
+   * window. The document does not even select `isAutomated`, so a client-side re-check could not run.
    */
-  readonly officialNotices = computed<FeedLink[]>(() => {
+  readonly officialNotices = computed<OfficialNotice[]>(() => {
     if (this.officialNoticesFailed()) {
       return [];
     }
-    return (this.officialNoticesResource.data()?.publicSocialMediaLinks.edges ?? [])
-      .map((edge) => edge.node)
-      .filter((node) => node.isAutomated === true);
+    return (this.officialNoticesResource.data()?.publicSocialMediaLinks.edges ?? []).map(
+      (edge) => edge.node,
+    );
   });
 
   /** True when the archive read failed — the widget's OWN hide signal, never `hasError`. */
