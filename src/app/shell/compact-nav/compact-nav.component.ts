@@ -32,8 +32,9 @@ import { OfflineStripComponent } from "../offline-strip/offline-strip.component"
     ThemeToggleComponent,
   ],
   template: `
-    <!-- max-w: room for the AntV logo parked in the top-right on mobile (see styles.css)
-         instead of the two fighting for the same row. flex-wrap on the top row is a safety
+    <!-- max-w: room for the AntV logo that was parked in the top-right on mobile (it is hidden
+         below sm: now, see TrackerMapComponent's styles) instead of the two fighting for the same
+         row. flex-wrap on the top row is a safety
          net for a narrow *desktop* width (above the sm breakpoint, where every link still
          renders inline) rather than the primary mobile answer — below that breakpoint, the
          other links are hidden behind the chevron toggle instead (see navExpanded), expanding as a
