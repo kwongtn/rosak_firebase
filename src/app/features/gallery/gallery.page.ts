@@ -60,14 +60,6 @@ const SKELETON_ROWS: number[][] = [
   [1, 1.8, 1, 1.5, 1.1],
   [2, 1.2, 1.6, 1],
 ];
-// Jumping to an old year has to walk every newer item first (no server-side year filter — see
-// the rewrite notes in archive/frontend-map/gallery.md), which can genuinely be 1000+ photos deep
-// for a popular year. A bigger page size here (vs. PAGE_SIZE's smaller, UI-friendly granularity)
-// keeps the request count reasonable, and the delay between requests keeps this from reading as
-// a burst/scrape against the real backend.
-const JUMP_PAGE_SIZE = 100;
-const JUMP_REQUEST_DELAY_MS = 200;
-const MAX_JUMP_PAGES = 100;
 
 /** What /gallery carries when no photo is open: the route's title (app.routes.ts) and the
  * site-wide share image from src/index.html, which an open photo overrides. */
@@ -285,38 +277,60 @@ export class GalleryPage {
   /** The cursor of the last row the backend sent. Kept apart from `edges`, which leaves repeats
    * out: the next page starts after the rows seen, not after the last row kept. */
   private endCursor: string | null = null;
+  /** The year the next page comes from. `null` is the whole feed, newest first, which is how the
+   * page opens. A year is that one year of it (`filters: { createdYear }`): a year jump starts
+   * there, and the pages after it stay in the year until it runs out and then go on to the next
+   * older one. `endCursor` belongs to this feed and means nothing to another. */
+  private feedYear: number | null = null;
 
-  /** Returns whether the load actually succeeded — callers that loop (jumpToYear) need to know
-   * so they can stop instead of hammering a failing request repeatedly. Concurrent calls share
-   * the same in-flight request rather than one bailing out with `false`: the constructor's own
-   * initial load and a year jump clicked before it lands race by construction, and a bailed-out
-   * `false` read as a real failure — which then gave up on a perfectly valid jump purely
-   * because it arrived a moment before the first page had loaded. */
-  async loadMore(pageSize = PAGE_SIZE): Promise<boolean> {
-    if (this.inFlightLoad) {
-      return this.inFlightLoad;
-    }
+  /** The next page of the feed, appended. Returns whether the load actually succeeded. Concurrent
+   * calls share the same in-flight request rather than one bailing out with `false`, which would
+   * read as a real failure: the constructor's own initial load, the viewer's Next at the end of the
+   * list and the "Load more" button can all ask at once. */
+  async loadMore(): Promise<boolean> {
+    return this.inFlightLoad ?? this.loadPage(this.feedYear, this.endCursor);
+  }
+
+  /** One request for a page of the feed: of `year` (null: the whole feed) after the cursor `after`.
+   * The rows are appended to the list, or, with `replace`, become the list: the feed restarts from
+   * them. A year with no rows leaves the list as it is, and still counts as a success. */
+  private loadPage(year: number | null, after: string | null, replace = false): Promise<boolean> {
     this.isLoading.set(true);
     this.inFlightLoad = (async () => {
       try {
         const data = await this.graphql.request<MediasFeedQueryData, MediasFeedQueryVars>(
           MEDIAS_QUERY,
-          {
-            first: pageSize,
-            after: this.endCursor,
-          },
+          year === null
+            ? { first: PAGE_SIZE, after }
+            : { first: PAGE_SIZE, after, filters: { createdYear: year } },
           undefined,
           { anonymous: true },
         );
-        this.hasMore.set(data.medias.pageInfo.hasNextPage);
-        this.endCursor = data.medias.edges.at(-1)?.cursor ?? this.endCursor;
+        const { pageInfo, edges } = data.medias;
+        if (replace && edges.length === 0) {
+          return true;
+        }
+        this.feedYear = year;
+        this.endCursor = edges.at(-1)?.cursor ?? after;
+        let more = pageInfo.hasNextPage;
+        if (!more && year !== null) {
+          // This year has no more photos: carry on with the next older one, from its first page.
+          const older = this.yearCounts().find((count) => count.year < year)?.year;
+          if (older !== undefined) {
+            this.feedYear = older;
+            this.endCursor = null;
+            more = true;
+          }
+        }
+        this.hasMore.set(more);
         // Since rosak_backend 7a02ef4 the `medias` order ends in the primary key, so a page no
         // longer repeats a photo; an API without it still can. Keep the first sighting: the grid
         // would show a repeat twice, `track` would see a duplicate key, and Next in the viewer
         // would land on it again.
         this.edges.update((list) => {
-          const loaded = new Set(list.map((e) => e.node.id));
-          return [...list, ...data.medias.edges.filter((e) => !loaded.has(e.node.id))];
+          const kept = replace ? [] : list;
+          const loaded = new Set(kept.map((e) => e.node.id));
+          return [...kept, ...edges.filter((e) => !loaded.has(e.node.id))];
         });
         return true;
       } catch (err) {
@@ -333,21 +347,27 @@ export class GalleryPage {
     return this.inFlightLoad;
   }
 
-  /** There's no server-side year filter (see class doc) — jumping to an unloaded year means
-   * loading more pages, in `created` order, until we reach it or run out. */
+  /** Takes the visitor to `year`. A year the page holds is only scrolled to. Any other costs one
+   * request, for the first page of that year: the list restarts there, and "Load more" goes on
+   * through the year and then the older ones. The photos newer than it are dropped from the list,
+   * and the slider (or a reload) brings them back. */
   async jumpToYear(year: number): Promise<void> {
     this.jumpTargetYear.set(year);
-    const { found, stoppedOnError } = await this.loadUntil(() => this._loadedYears().has(year));
-    if (!found) {
-      // loadMore() already toasted the specific error; only add a message for the
-      // no-error case (genuinely ran out of pages, or hit the safety cap).
-      if (!stoppedOnError) {
-        this.toast.info("Still loading", `Keep clicking "Load more" — ${year} hasn't come up yet.`);
+    if (!this._loadedYears().has(year)) {
+      this.isJumping.set(true);
+      const ok = await this.loadYear(year);
+      this.isJumping.set(false);
+      if (!this._loadedYears().has(year)) {
+        // loadPage has already told the visitor about a failed request; a year with no photos has
+        // not been told about.
+        if (ok) {
+          this.toast.info("No photos", `There are no photos from ${year}.`);
+        }
+        this.jumpTargetYear.set(null);
+        return;
       }
-      this.jumpTargetYear.set(null);
-      return;
     }
-    // A jump can take seconds; if the visitor left /gallery meanwhile, registering a render hook
+    // A jump can take a moment; if the visitor left /gallery meanwhile, registering a render hook
     // on the destroyed view would throw NG0911.
     if (this.isBrowser && !this.destroyRef.destroyed) {
       // The year's section is rendered by the next change detection (a macrotask away when
@@ -362,6 +382,16 @@ export class GalleryPage {
         { injector: this.injector },
       );
     }
+  }
+
+  /** Loads the first page of `year` as the list. A page already on its way is let finish first,
+   * or it would land after the list is replaced and be appended to the new one; it may also bring
+   * the year itself, which then needs no request. */
+  private async loadYear(year: number): Promise<boolean> {
+    while (this.inFlightLoad) {
+      await this.inFlightLoad;
+    }
+    return this._loadedYears().has(year) || this.loadPage(year, null, true);
   }
 
   /** Opens a shared /gallery/:mediaId link: the one photo is fetched by id and the viewer opens
@@ -425,31 +455,5 @@ export class GalleryPage {
       }
     }
     this.router.navigate(["/gallery"], { replaceUrl: true });
-  }
-
-  /** Pages through `medias` (in `created` order) until `isFound()` is satisfied or we run out —
-   * the loop behind jumpToYear. `stoppedOnError` lets a caller skip its own "ran out" messaging
-   * when `loadMore` has already toasted the real reason. */
-  private async loadUntil(
-    isFound: () => boolean,
-  ): Promise<{ found: boolean; stoppedOnError: boolean }> {
-    if (isFound()) {
-      return { found: true, stoppedOnError: false };
-    }
-    this.isJumping.set(true);
-    let pagesLoaded = 0;
-    let stoppedOnError = false;
-    while (!isFound() && this.hasMore() && pagesLoaded < MAX_JUMP_PAGES) {
-      if (!(await this.loadMore(JUMP_PAGE_SIZE))) {
-        stoppedOnError = true;
-        break;
-      }
-      pagesLoaded++;
-      if (!isFound() && this.hasMore()) {
-        await new Promise((resolve) => setTimeout(resolve, JUMP_REQUEST_DELAY_MS));
-      }
-    }
-    this.isJumping.set(false);
-    return { found: isFound(), stoppedOnError };
   }
 }

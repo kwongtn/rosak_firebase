@@ -5,11 +5,15 @@
  * has ever existed in one call, which is exactly the "load everything at once" behavior this
  * rewrite is meant to avoid. See archive/frontend-map/gallery.md's rewrite notes for the full
  * backend gap writeup.
+ *
+ * `filters: { createdYear }` narrows the connection to one year, in the same order. A cursor is
+ * a position in the connection it came from, so it only goes back with the same filter: a year
+ * jump asks for the top of a year with it instead of paging through every newer photo.
  * ---------------------------------------------------------------------- */
 
 export const MEDIAS_QUERY = /* GraphQL */ `
-  query MediasFeed($first: Int!, $after: String) {
-    medias(first: $first, after: $after, order: { created: DESC }) {
+  query MediasFeed($first: Int!, $after: String, $filters: MediaFilter) {
+    medias(first: $first, after: $after, filters: $filters, order: { created: DESC }) {
       totalCount
       pageInfo {
         hasNextPage
@@ -37,6 +41,8 @@ export const MEDIAS_QUERY = /* GraphQL */ `
 export interface MediasFeedQueryVars {
   first: number;
   after?: string | null;
+  /** Left out for the whole feed. */
+  filters?: { createdYear: number };
 }
 
 export interface MediaNode {

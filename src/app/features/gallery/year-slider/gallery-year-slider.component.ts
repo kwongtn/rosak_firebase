@@ -2,9 +2,9 @@ import { Component, input, output } from "@angular/core";
 import { MediaYearCount } from "../data/gallery.queries";
 
 /**
- * Per-year navigation aid for the gallery grid. There's no server-side year filter (see the
- * rewrite notes in archive/frontend-map/gallery.md) — clicking a year jumps to it within whatever's
- * already loaded, auto-loading more pages first if it hasn't been reached yet.
+ * Per-year navigation aid for the gallery grid. Clicking a year scrolls to it when the page holds
+ * it, and otherwise asks the backend for the top of that year (`medias(filters: { createdYear })`),
+ * which then becomes the start of the list.
  *
  * The year counts are fetched in the browser only (they are kept off the SSR path), so the nav
  * is empty in the server HTML and fills in after hydration. It reserves the height of a few year

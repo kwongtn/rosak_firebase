@@ -239,10 +239,10 @@ function feedOf(
   };
 }
 
-function answerYearCounts(): void {
+function answerYearCounts(counts: Array<{ year: number; count: number }> = []): void {
   TestBed.inject(HttpTestingController)
     .expectOne((req) => req.body.query === MEDIA_YEAR_COUNTS_QUERY)
-    .flush({ data: { mediasGroupByPeriod: [] } });
+    .flush({ data: { mediasGroupByPeriod: counts } });
 }
 
 function mediaByIdRequest() {
@@ -933,7 +933,7 @@ describe("GalleryPage year jump progress", () => {
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
-  it("shows a loading indicator naming the year while the jump pages through the feed", async () => {
+  it("shows a loading indicator naming the year while the jump loads it", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     Element.prototype.scrollIntoView = vi.fn(); // jsdom has none
     const fixture = createPage("browser");
@@ -948,7 +948,11 @@ describe("GalleryPage year jump progress", () => {
 
     const jump = fixture.componentInstance.jumpToYear(2023);
     const nextPage = feedRequest();
-    expect(nextPage.request.body.variables).toEqual({ first: 100, after: "c1" });
+    expect(nextPage.request.body.variables).toEqual({
+      first: 24,
+      after: null,
+      filters: { createdYear: 2023 },
+    });
     fixture.detectChanges();
     expect(indicator()?.textContent?.trim()).toBe("Loading 2023…");
 
@@ -1041,8 +1045,8 @@ describe("GalleryPage paging", () => {
       const page = fixture.componentInstance;
 
       // A year jump clicked before the first page lands races the initial load by construction.
-      const racing = Promise.all([page.loadMore(), page.loadMore(100)]);
-      const request = feedRequest(); // exactly one request, at the first caller's size
+      const racing = Promise.all([page.loadMore(), page.loadMore()]);
+      const request = feedRequest(); // exactly one request
       expect(request.request.body.variables).toEqual({ first: 24, after: null });
       request.flush(feedOf([photoIn("a", 2024)], true));
 
@@ -1082,23 +1086,215 @@ describe("GalleryPage paging", () => {
   });
 
   describe("year jump", () => {
+    const COUNTS = [
+      { year: 2024, count: 1 },
+      { year: 2023, count: 5 },
+      { year: 2021, count: 2 },
+    ];
+
     afterEach(() => {
-      vi.useRealTimers();
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     });
 
-    it("gives up without asking again, and without a second message, when a page fails", async () => {
-      const error = vi.spyOn(ToastService.prototype, "error").mockImplementation(() => {});
-      const info = vi.spyOn(ToastService.prototype, "info").mockImplementation(() => {});
-      const fixture = await loadedFirstPage();
+    /** The first page (one 2024 photo, and more after it), with the slider's counts answered. */
+    async function loadedFirstPageWithCounts(): Promise<ComponentFixture<GalleryPage>> {
+      vi.stubGlobal("matchMedia", () => ({ matches: false }));
+      Element.prototype.scrollIntoView = vi.fn(); // jsdom has none
+      const fixture = createPage("browser");
+      answerYearCounts(COUNTS);
+      feedRequest().flush(feedOf([photoIn("a", 2024)], true));
+      await settle(fixture);
+      return fixture;
+    }
 
-      const jump = fixture.componentInstance.jumpToYear(2020);
-      feedRequest().flush("down", { status: 503, statusText: "Service Unavailable" });
+    const yearsShown = (fixture: ComponentFixture<GalleryPage>): string[] =>
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll("section[id^=gallery-year-]"),
+        (section) => section.id,
+      );
+    const hasLoadMore = (fixture: ComponentFixture<GalleryPage>): boolean =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button")).some((button) =>
+        button.textContent?.includes("Load more"),
+      );
+
+    it("asks for the year's first page once, and the list restarts there", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+
+      const jump = fixture.componentInstance.jumpToYear(2023);
+      const request = feedRequest();
+      expect(request.request.body.variables).toEqual({
+        first: 24,
+        after: null,
+        filters: { createdYear: 2023 },
+      });
+      expect(request.request.context.get(ANONYMOUS)).toBe(true);
+      request.flush(feedOf([photoIn("b", 2023), photoIn("c", 2023)], true));
+      await jump;
+      await settle(fixture);
+
+      // One request, no walk through the newer photos: the 2024 photo that was loaded is gone.
+      noFeedRequest();
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2023"]);
+      expect(tiles(fixture)).toBe(2);
+      expect(hasLoadMore(fixture)).toBe(true);
+    });
+
+    it("scrolls to the year it restarted at", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+
+      const jump = fixture.componentInstance.jumpToYear(2023);
+      feedRequest().flush(feedOf([photoIn("b", 2023)]));
+      await jump;
+      await settle(fixture);
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect((scrollIntoView.mock.contexts[0] as Element).id).toBe("gallery-year-2023");
+    });
+
+    it("only scrolls to a year the page already holds", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+
+      await fixture.componentInstance.jumpToYear(2024);
+      await settle(fixture);
+
+      noFeedRequest();
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2024"]);
+    });
+
+    it("goes on in the same year from where the jump page ended, then in the next older year", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+      const page = fixture.componentInstance;
+      const jump = page.jumpToYear(2023);
+      feedRequest().flush(feedOf([photoIn("b", 2023), photoIn("c", 2023)], true));
       await jump;
 
-      expect(error).toHaveBeenCalledTimes(1); // loadMore's own toast
+      // Within the year: its filter, and the cursor of the last row the jump page sent.
+      const sameYear = page.loadMore();
+      const request = feedRequest();
+      expect(request.request.body.variables).toEqual({
+        first: 24,
+        after: "c2",
+        filters: { createdYear: 2023 },
+      });
+      request.flush(feedOf([photoIn("d", 2023)], false, 2));
+      await sameYear;
+      await settle(fixture);
+      // 2023 has no more, but 2021 (the next year with photos in the slider's counts) does.
+      expect(hasLoadMore(fixture)).toBe(true);
+
+      // Past the year: the next older one, from its first page (a cursor of 2023 means nothing to it).
+      const olderYear = page.loadMore();
+      const older = feedRequest();
+      expect(older.request.body.variables).toEqual({
+        first: 24,
+        after: null,
+        filters: { createdYear: 2021 },
+      });
+      older.flush(feedOf([photoIn("e", 2021)]));
+      await olderYear;
+      await settle(fixture);
+
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2023", "gallery-year-2021"]);
+      expect(tiles(fixture)).toBe(4);
+      // 2021 is the oldest: that is the end of the feed.
+      expect(hasLoadMore(fixture)).toBe(false);
+      noFeedRequest();
+    });
+
+    it("ends the feed when the oldest year has been jumped to and has no more photos", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+
+      const jump = fixture.componentInstance.jumpToYear(2021);
+      feedRequest().flush(feedOf([photoIn("b", 2021)]));
+      await jump;
+      await settle(fixture);
+
+      expect(hasLoadMore(fixture)).toBe(false);
+      noFeedRequest();
+    });
+
+    it("keeps paging the viewer's Next past the end of a restarted list, in the same year", async () => {
+      vi.spyOn(Router.prototype, "navigate").mockResolvedValue(true);
+      const fixture = await loadedFirstPageWithCounts();
+      const jump = fixture.componentInstance.jumpToYear(2023);
+      feedRequest().flush(feedOf([photoIn("b", 2023), photoIn("c", 2023)], true));
+      await jump;
+      await settle(fixture);
+
+      fixture.componentRef.setInput("mediaId", "c"); // the last photo loaded
+      await settle(fixture);
+
+      const more = feedRequest();
+      expect(more.request.body.variables).toEqual({
+        first: 24,
+        after: "c2",
+        filters: { createdYear: 2023 },
+      });
+      more.flush(feedOf([photoIn("d", 2023)], false, 2));
+      await settle(fixture);
+    });
+
+    it("lets a page that is already on its way land first, so it cannot be appended to the new list", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+      const page = fixture.componentInstance;
+
+      const loading = page.loadMore();
+      const jump = page.jumpToYear(2023);
+      const onItsWay = feedRequest(); // the only request so far: the jump has not asked yet
+      expect(onItsWay.request.body.variables).toEqual({ first: 24, after: "c1" });
+      onItsWay.flush(feedOf([photoIn("b", 2024)], true, 1));
+      await loading;
+      await settle(fixture);
+
+      const request = feedRequest();
+      expect(request.request.body.variables).toEqual({
+        first: 24,
+        after: null,
+        filters: { createdYear: 2023 },
+      });
+      request.flush(feedOf([photoIn("c", 2023)]));
+      await jump;
+      await settle(fixture);
+
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2023"]);
+      expect(tiles(fixture)).toBe(1);
+    });
+
+    it("asks for nothing when the page that was on its way brought the year", async () => {
+      const fixture = await loadedFirstPageWithCounts();
+      const page = fixture.componentInstance;
+
+      const loading = page.loadMore();
+      const jump = page.jumpToYear(2023);
+      feedRequest().flush(feedOf([photoIn("b", 2023)], true, 1));
+      await loading;
+      await jump;
+      await settle(fixture);
+
+      noFeedRequest();
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2024", "gallery-year-2023"]);
+    });
+
+    it("gives up without asking again, and without a second message, when the request fails", async () => {
+      const error = vi.spyOn(ToastService.prototype, "error").mockImplementation(() => {});
+      const info = vi.spyOn(ToastService.prototype, "info").mockImplementation(() => {});
+      const fixture = await loadedFirstPageWithCounts();
+
+      const jump = fixture.componentInstance.jumpToYear(2021);
+      feedRequest().flush("down", { status: 503, statusText: "Service Unavailable" });
+      await jump;
+      await settle(fixture);
+
+      expect(error).toHaveBeenCalledTimes(1); // loadPage's own toast
       expect(info).not.toHaveBeenCalled();
       noFeedRequest();
-      fixture.detectChanges();
+      // The list is as it was, and the jump indicator is gone.
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2024"]);
       expect(
         (fixture.nativeElement as HTMLElement).querySelector(
           '[data-testid="gallery-jump-loading"]',
@@ -1106,40 +1302,25 @@ describe("GalleryPage paging", () => {
       ).toBeNull();
     });
 
-    it("says the year has not come up when the feed runs out first", async () => {
+    it("keeps the list and says so when the year has no photos", async () => {
       const info = vi.spyOn(ToastService.prototype, "info").mockImplementation(() => {});
-      const fixture = await loadedFirstPage();
+      const fixture = await loadedFirstPageWithCounts();
 
-      const jump = fixture.componentInstance.jumpToYear(2020);
-      feedRequest().flush(feedOf([photoIn("b", 2023)], false, 1));
+      const jump = fixture.componentInstance.jumpToYear(2022);
+      feedRequest().flush(feedOf([]));
       await jump;
+      await settle(fixture);
 
       expect(info).toHaveBeenCalledTimes(1);
-      expect(info.mock.calls[0][0]).toBe("Still loading");
-      expect(info.mock.calls[0][1]).toContain("2020");
-      noFeedRequest();
-    });
-
-    it("pages at most 100 times, waiting 200 ms between pages, then stops", async () => {
-      const info = vi.spyOn(ToastService.prototype, "info").mockImplementation(() => {});
-      const fixture = await loadedFirstPage();
-      vi.useFakeTimers({ toFake: ["setTimeout"] });
-
-      const jump = fixture.componentInstance.jumpToYear(2020);
-      for (let page = 1; page <= 100; page++) {
-        const request = feedRequest();
-        expect(request.request.body.variables.first).toBe(100);
-        request.flush(feedOf([photoIn(`p${page}`, 2024)], true, page));
-        await vi.advanceTimersByTimeAsync(0); // the answer is read, and the throttle starts
-        noFeedRequest(); // nothing goes out until the delay has passed
-        await vi.advanceTimersByTimeAsync(199);
-        noFeedRequest();
-        await vi.advanceTimersByTimeAsync(1);
-      }
-      await jump;
-
-      noFeedRequest(); // a 101st page is never asked for
-      expect(info).toHaveBeenCalledTimes(1);
+      expect(info.mock.calls[0][0]).toBe("No photos");
+      expect(info.mock.calls[0][1]).toContain("2022");
+      expect(yearsShown(fixture)).toEqual(["gallery-year-2024"]);
+      // The feed carries on as it was: its next page is the unfiltered one, after the same cursor.
+      const more = fixture.componentInstance.loadMore();
+      const request = feedRequest();
+      expect(request.request.body.variables).toEqual({ first: 24, after: "c1" });
+      request.flush(feedOf([photoIn("b", 2024)], false, 1));
+      await more;
     });
   });
 });
