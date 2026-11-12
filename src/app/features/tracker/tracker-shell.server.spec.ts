@@ -14,7 +14,7 @@ import {
 import { renderApplication, ɵENABLE_DOM_EMULATION } from "@angular/platform-server";
 import { provideRouter } from "@angular/router";
 import { Observable, of } from "rxjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { TrackerShellPage } from "./tracker-shell.page";
@@ -60,16 +60,27 @@ function serverHtml(requests: string[]): Promise<string> {
 }
 
 describe("TrackerShellPage (server render)", () => {
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
     document.body.innerHTML = "<app-tracker-shell></app-tracker-shell>";
+    // The realtime feeds poll with the global `fetch`, which the HttpBackend stub cannot see.
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
     document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("sends the nav, the layer card and the map skeleton, but not the map", async () => {
     const requests: string[] = [];
+    // jsdom has storage on the server path too, so a read in a constructor would not throw here: the
+    // spies are what catch it (the NG0500 class in MISTAKES, core/preferences).
+    const storageRead = vi.spyOn(Storage.prototype, "getItem");
+    const storageWrite = vi.spyOn(Storage.prototype, "setItem");
 
     const html = await serverHtml(requests);
 
@@ -80,5 +91,8 @@ describe("TrackerShellPage (server render)", () => {
     // `<app-tracker-map-skeleton` shares the prefix, so match the map's own tag exactly.
     expect(html).not.toMatch(/<app-tracker-map[\s>]/);
     expect(requests).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storageRead).not.toHaveBeenCalled();
+    expect(storageWrite).not.toHaveBeenCalled();
   });
 });
