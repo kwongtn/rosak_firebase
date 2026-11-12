@@ -1049,6 +1049,26 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.busyIds().size).toBe(0);
   });
 
+  it("leaves the list alone when the row it wrote is no longer loaded", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    const releases = deferStatusWrites();
+    const component = asTestable(fixture);
+    const row = makeLink({ id: "a", status: "LIVE" });
+    const other = makeLink({ id: "b", status: "LIVE" });
+    await renderRows([row, other]);
+
+    const hiding = component.hideLink(row);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // The row is deleted (or filtered out) while its write is in flight.
+    component.links.set([other]);
+
+    releases[0]();
+    expect(await hiding).toBe(true);
+    expect(component.links()).toEqual([other]);
+    expect(component.busyIds().size).toBe(0);
+  });
+
   it("releases the row when its write fails, so it can be tried again", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();
