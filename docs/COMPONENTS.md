@@ -119,6 +119,13 @@ other components still use raw palette utilities.
   session with an error; to tune the 10% against the quota, compare the replays accepted this month
   (Sentry: Stats > Replays) with the plan (Settings > Subscription), then lower
   `replaysSessionSampleRate` in `main.ts` to 0.01 to 0.02.
+- `core/analytics/`: `AnalyticsService` (root, injected by `App`) logs one GA4 `page_view` per
+  `NavigationEnd`, with the route pattern (`/profile/:id`) as `page_path` and never the URL with its ids,
+  query or fragment. The Firebase SDK is fetched with `import()` once the browser is idle after the
+  first render (`requestIdleCallback` capped at 2 s, a 2 s timer in Safari); a navigation that ends
+  before then is queued and sent in order, and a browser where `isSupported()` is false drops the
+  queue. The SDK's own `page_view` is off (`send_page_view: false`) and collection is on in
+  production only. `analytics.service.spec.ts` walks the real route table.
 - `core/upload/`: `ImageUploadService.triggerUpload` is the only place an image leaves the device.
   Right before the `FormData` is built, `withoutGps()` runs `stripGps` (lossless Exif GPS removal for
   JPEG, TIFF and PNG) once per queued file. `PhotoPickerComponent` accepts every image (`image/*` or an
@@ -307,21 +314,29 @@ other components still use raw palette utilities.
   request and leaves alone images and other types that are already compressed, a response with
   `Cache-Control: no-transform` and a HEAD, so `curl -I` shows no `content-encoding`: read a GET with
   `curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip'`. Measured on a local build, the home page's
-  HTML went from 112,548 B to 21,943 B over brotli, the main script from 190,313 B to 61,165 B (59,715 B
-  over gzip) and the tracker chunk from 3.71 MB to 920 kB. `ssrCacheControl()` stamps the edge-cache
-  policy on a 200 GET of a server-rendered route: `/` 20 s with 60 s stale; `/methodology` 600 s with
-  3600 s stale; `/gallery`, `/insiden`, `/spotting` (and any path below them) and `/station/:id` 30 s
-  with 300 s stale; `/about` and `/gdpr` 600 s. Nothing else is cached: not the client-rendered
-  `/profile`, `/console` and `/tracker`, not a redirect or an error, and not a response that names its
-  own `Cache-Control` or sets a cookie (Cloud CDN would not store a `Set-Cookie` response either). A new
-  server-rendered route goes into the table and its spec only if the page is the same for every
-  visitor: the server renders logged out, so anything that varies by viewer stays `RenderMode.Client`.
-  Not known: whether an App Hosting rollout purges the CDN (`MISTAKES.md` says it does). If it does
-  not, an edge copy can name pre-deploy chunks for up to its window, so check the `age` header of
-  `/methodology` right after the next rollout. The `ssr-smoke` CI job asks `/` and the main script for
+  HTML went from 153,598 B to 24,405 B over brotli (25,084 B over gzip), the main script from 190,315 B
+  to 61,169 B (59,710 B over gzip) and the tracker chunk from 3.71 MB to 920 kB (962 kB over gzip).
+  `ssrCacheControl()` stamps the edge-cache policy on a 200 GET of a server-rendered route: `/` 20 s
+  with 60 s stale; `/methodology` 600 s with 3600 s stale; `/gallery`, `/insiden`, `/spotting` (and any
+  path below them) and `/station/:id` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. Nothing else
+  is cached: not the client-rendered `/profile`, `/console` and `/tracker`, not a redirect or an error,
+  and not a response that names its own `Cache-Control` or sets a cookie (Cloud CDN would not store a
+  `Set-Cookie` response either). A new server-rendered route goes into the table and its spec only if
+  the page is the same for every visitor: the server renders logged out, so anything that varies by
+  viewer stays `RenderMode.Client`.
+  Not known: whether an App Hosting rollout purges the CDN (`MISTAKES.md` says it does), and whether
+  the CDN keeps one copy per `Accept-Encoding` (`compression()` sends `Vary: Accept-Encoding`). Check
+  both right after the next rollout: the `age` header of `/methodology` (if the CDN is not purged, an
+  edge copy can name pre-deploy chunks for up to its window), and that a GET with no `Accept-Encoding`
+  still comes back without a `content-encoding`. The `ssr-smoke` CI job asks `/` and the main script for
   gzip and expects a `cache-control` on `/` and `/methodology`. `runConfig` in `apphosting.yaml` (0 to 4
-  instances, concurrency 20, 1 CPU, 512 MiB) is unchanged: the Firebase tools expose request logs
-  but not Cloud Run's latency and memory-utilization metrics, which the change needs.
+  instances, concurrency 20, 1 CPU, 512 MiB) is unchanged, because its numbers are unmeasured: change
+  them only after reading Cloud Run's request latency by revision, startup latency, memory utilization
+  and instance count for a week or more (Cloud Run, `rosak-backend`, `us-central1`). The Firebase tools
+  return only the latest 100 log lines, a few minutes of traffic. For reference, the built server on a
+  12-core machine (three runs, load average 1.6 to 6.8) listens after 0.24 to 0.31 s at 105 MB RSS,
+  renders its first `/methodology` in 0.45 to 0.60 s and `/` in 0.49 to 0.82 s, and holds 178 MB after
+  those and two repeat requests.
 - **Resource hints** (`src/index.html`): `preconnect` with a `dns-prefetch` fallback for the API origin
   (`crossorigin`, because the app reads it with fetch, which sends no cookies and so uses its own
   connection) and for `i.imgur.com` (a plain one: images use the credentialed connection; the
@@ -540,16 +555,18 @@ eager graph.
 - The methodology registry (F425) is a lazy chunk of 28.24 kB (`methodology.content.ts` with its
   constants and renderer), imported only by the home route, `/insiden`, the line details page,
   `/profile`, `/methodology` and `/station/:id`. Nothing in the initial set reaches it.
-- At `ceae9172` (F555), `AnalyticsService` imports `firebase/app` and `firebase/analytics` with
-  `import()` on idle instead of at the top of the file: `Initial total | 842.69 kB | 225.20 kB` became
-  `Initial total | 795.21 kB | 211.19 kB`, which is 47.48 kB raw and 14.01 kB transferred less. `main`
+- With F555, `AnalyticsService` imports `firebase/app` and `firebase/analytics` with `import()` on
+  idle instead of at the top of the file: `Initial total | 842.69 kB | 225.20 kB` became
+  `Initial total | 795.21 kB | 211.20 kB`, which is 47.48 kB raw and 14.00 kB transferred less. `main`
   went from 208.54 kB to 190.31 kB, the 29.20 kB shared chunk (Firebase app, installations and idb) left
   the initial files and the router chunk went from 136.46 kB to 136.39 kB. The SDK now arrives as three
   lazy chunks: that shared one (29.24 kB, which Firebase Auth also needs), analytics (10.34 kB) and
-  installations (8.02 kB). In headless Chromium (Pixel 7, local build) the first request to
-  `firebase.googleapis.com` went out 230 to 600 ms after navigation start, before the `load` event;
-  now it goes out after the page has rendered and gone idle, after `load` in most runs (1.0 to 5.3 s
-  on a machine at load average 16).
+  installations (8.02 kB). In headless Chromium (desktop and Pixel 7, local build) the first
+  request to `firebase.googleapis.com` used to go out 230 to 600 ms after navigation start, before the
+  `load` event. Now the idle callback runs 25 to 80 ms after the first render and never timed out, and
+  the request goes out 0.6 to 1.3 s after navigation start, always after `load` (up to 4.2 s on a
+  machine at load average 11 to 16). Each landing route logged exactly one `page_view`, and each
+  client navigation one more.
 
 **Next candidates**, smallest risk first:
 
