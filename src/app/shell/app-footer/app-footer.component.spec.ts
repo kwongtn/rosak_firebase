@@ -1,6 +1,6 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZonelessChangeDetection, signal } from "@angular/core";
+import { PLATFORM_ID, provideZonelessChangeDetection, signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,7 +82,7 @@ describe("AppFooterComponent", () => {
     expect(methodology?.closest("p")).toBe(gdpr?.closest("p"));
   });
 
-  it("asks for the backend version without the viewer's token, so SSR can hand it over", () => {
+  it("asks for the backend version without the viewer's token", () => {
     const fixture = TestBed.createComponent(AppFooterComponent);
     fixture.detectChanges();
     TestBed.tick();
@@ -90,6 +90,45 @@ describe("AppFooterComponent", () => {
     const call = httpMock.expectOne((request) => request.url.endsWith("version/"));
     expect(call.request.context.get(ANONYMOUS)).toBe(true);
     call.flush({ hash: "unknown", datetime: null });
+  });
+
+  it("asks for nothing while rendering on the server, so SSR does not wait on the backend", () => {
+    TestBed.resetTestingModule().configureTestingModule({
+      imports: [AppFooterComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: NewVersionService, useValue: { hasNewVersion: signal(false) } },
+        { provide: PLATFORM_ID, useValue: "server" },
+      ],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+
+    const fixture = TestBed.createComponent(AppFooterComponent);
+    fixture.detectChanges();
+    TestBed.tick();
+
+    httpMock.expectNone(() => true);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? "";
+    expect(text).toContain("Frontend");
+    expect(text).not.toContain("Backend");
+  });
+
+  it("leaves the backend line out, without throwing, when the browser's request fails", async () => {
+    const fixture = TestBed.createComponent(AppFooterComponent);
+    fixture.detectChanges();
+    TestBed.tick();
+    httpMock
+      .expectOne((request) => request.url.endsWith("version/"))
+      .flush(null, { status: 503, statusText: "Service Unavailable" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? "";
+    expect(text).toContain("Frontend");
+    expect(text).not.toContain("Backend");
   });
 
   it("keeps the existing GDPR link intact", () => {
