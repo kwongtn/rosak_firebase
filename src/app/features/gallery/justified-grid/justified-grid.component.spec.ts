@@ -47,8 +47,68 @@ describe("JustifiedGridComponent", () => {
     expect(images(root).map((img) => img.getAttribute("src"))).toEqual([
       "https://i.imgur.com/am.jpg",
       "https://i.imgur.com/bm.jpg",
-      "https://i.imgur.com/cm.jpg",
+      // 100 px is smaller than the m size: Imgur would scale it up, so the file itself is used.
+      "https://i.imgur.com/c.jpg",
     ]);
+  });
+
+  it("offers the browser the m and l sizes, by the width of the files Imgur serves", () => {
+    const root = render([photo("land", 4000, 3000), photo("port", 3000, 4000)]);
+
+    const [land, port] = images(root);
+    expect(land.getAttribute("srcset")).toBe(
+      "https://i.imgur.com/landm.jpg 320w, https://i.imgur.com/landl.jpg 640w",
+    );
+    // A size is the long side, so a portrait photo's files are narrower.
+    expect(port.getAttribute("srcset")).toBe(
+      "https://i.imgur.com/portm.jpg 240w, https://i.imgur.com/portl.jpg 480w",
+    );
+  });
+
+  it("never offers the h size, which would cost a thumbnail twice the bytes of l", () => {
+    const root = render([photo("a", 4000, 3000)]);
+
+    expect(images(root)[0].getAttribute("srcset")).not.toContain("ah.jpg");
+  });
+
+  it("does not offer a size the photo is too small for, which Imgur would scale up", () => {
+    const root = render([photo("small", 640, 480), photo("tiny", 300, 200)]);
+
+    const [small, tiny] = images(root);
+    expect(small.getAttribute("srcset")).toBe(
+      "https://i.imgur.com/smallm.jpg 320w, https://i.imgur.com/small.jpg 640w",
+    );
+    expect(tiny.getAttribute("srcset")).toBe("https://i.imgur.com/tiny.jpg 300w");
+  });
+
+  it("tells the browser the tile's width is at least its flex-basis, and never more than the page", () => {
+    const root = render([photo("wide", 400, 200), photo("tall", 100, 200)]);
+
+    const [wide, tall] = images(root);
+    // aspect x TARGET_ROW_HEIGHT: 2 x 220 and 0.5 x 220.
+    expect(wide.getAttribute("sizes")).toBe("(max-width: 440px) 100vw, 440px");
+    expect(tall.getAttribute("sizes")).toBe("(max-width: 110px) 100vw, 110px");
+  });
+
+  it("sizes a photo with no usable shape as the 4:3 tile it is drawn as", () => {
+    const root = render([photo("zero", 0, 0)]);
+
+    const [img] = images(root);
+    expect(img.getAttribute("sizes")).toBe("(max-width: 293px) 100vw, 293px");
+    expect(img.getAttribute("srcset")).toBe(
+      "https://i.imgur.com/zerom.jpg 320w, https://i.imgur.com/zerol.jpg 640w",
+    );
+  });
+
+  it("leaves a photo that is not on Imgur with its own URL and no srcset", () => {
+    const root = render([
+      { ...photo("a", 4000, 3000), file: { url: "https://cdn.example.com/a.jpg" } },
+    ]);
+
+    const [img] = images(root);
+    expect(img.getAttribute("src")).toBe("https://cdn.example.com/a.jpg");
+    expect(img.hasAttribute("srcset")).toBe(false);
+    expect(img.hasAttribute("sizes")).toBe(false);
   });
 
   it("sizes each tile by its aspect ratio so the browser can justify the rows", () => {
@@ -170,8 +230,12 @@ describe("JustifiedGridComponent", () => {
 
     const [first, second] = images(root);
     expect(second.getAttribute("src")).toBe("/image-not-found.png");
+    expect(second.hasAttribute("srcset")).toBe(false);
     first.dispatchEvent(new Event("error"));
     fixture.detectChanges();
     expect(first.getAttribute("src")).toBe("/image-not-found.png");
+    // A srcset outranks src in the browser (checked in Chromium), so it has to go for the
+    // placeholder to show.
+    expect(first.hasAttribute("srcset")).toBe(false);
   });
 });

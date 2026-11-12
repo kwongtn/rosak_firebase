@@ -310,6 +310,72 @@ describe("GalleryPage deep link", () => {
     expect(photo.getAttribute("fetchpriority")).toBe("high");
   });
 
+  describe("what the grid loads first", () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({
+      ...PHOTO,
+      id: `g${i}`,
+      file: { url: `https://i.imgur.com/g${i}.jpg` },
+    }));
+    const gridImages = (fixture: ComponentFixture<GalleryPage>): HTMLImageElement[] =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("app-justified-grid img"));
+
+    it("offers each tile its m and l files by their width, when no photo is open", async () => {
+      const big: MediaNode = {
+        ...PHOTO,
+        id: "big",
+        width: 3000,
+        height: 4000,
+        file: { url: "https://i.imgur.com/big.jpeg" },
+      };
+      const fixture = createPage("server");
+      feedRequest().flush(feedOf([big]));
+      await settle(fixture);
+
+      const [tile] = gridImages(fixture);
+      expect(tile.getAttribute("src")).toBe("https://i.imgur.com/bigm.jpeg");
+      expect(tile.getAttribute("srcset")).toBe(
+        "https://i.imgur.com/bigm.jpeg 240w, https://i.imgur.com/bigl.jpeg 480w",
+      );
+    });
+
+    it("is the first four photos, eagerly, with the very first at high priority, when no photo is open", async () => {
+      const fixture = createPage("server");
+      feedRequest().flush(feedOf(six));
+      await settle(fixture);
+
+      const images = gridImages(fixture);
+      expect(images.map((img) => img.getAttribute("loading"))).toEqual([
+        "eager",
+        "eager",
+        "eager",
+        "eager",
+        "lazy",
+        "lazy",
+      ]);
+      expect(images.map((img) => img.getAttribute("fetchpriority"))).toEqual([
+        "high",
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it("is nothing urgent under a shared photo, which is what the page is waiting for", async () => {
+      const fixture = createPage("server", "g2");
+      mediaByIdRequest().flush({ data: { media: six[2] } });
+      feedRequest().flush(feedOf(six));
+      await settle(fixture);
+
+      const images = gridImages(fixture);
+      expect(images).toHaveLength(6);
+      expect(images.every((img) => img.getAttribute("loading") === "lazy")).toBe(true);
+      expect(images.some((img) => img.hasAttribute("fetchpriority"))).toBe(false);
+      expect(viewerOf(fixture)?.querySelector("img")?.getAttribute("fetchpriority")).toBe("high");
+    });
+  });
+
   it("shows the not-found toast and falls back to /gallery when there is no such photo", async () => {
     const toast = vi.spyOn(ToastService.prototype, "error").mockImplementation(() => {});
     const navigate = vi.spyOn(Router.prototype, "navigate").mockResolvedValue(true);

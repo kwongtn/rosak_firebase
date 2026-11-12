@@ -1,12 +1,15 @@
 import { Component, computed, input, output } from "@angular/core";
 import { MediaNode } from "../data/gallery.queries";
-import { getImgurThumbnail } from "../data/imgur.util";
+import { ImgurFitSize, imgurFit, imgurSrcset } from "../data/imgur.util";
 import { mediaLabel } from "../data/media-label.util";
 
 export const TARGET_ROW_HEIGHT = 220;
 const GAP = 6;
 /** Shape assumed for a photo that carries no usable width/height: a plain 4:3. */
 const FALLBACK_ASPECT = 4 / 3;
+/** The sizes a tile chooses from. `l` (640 px) is the cap: a tile is at most a few hundred CSS px
+ * wide, and `h` would cost twice the bytes of `l` for a thumbnail. */
+const TILE_SIZES: readonly ImgurFitSize[] = ["m", "l"];
 
 /**
  * A Flickr-style justified grid in CSS alone, so the server renders exactly what the client does:
@@ -17,6 +20,11 @@ const FALLBACK_ASPECT = 4 / 3;
  * A `padding-bottom` of 100 / aspect % reserves each tile's height before its image arrives. A
  * trailing spacer with a huge `flex-grow` takes the last, incomplete row's free space, so that row
  * stays at the target height instead of being blown up.
+ *
+ * Each image offers the browser a `srcset` of Imgur sizes and a `sizes` that is the tile's
+ * `flex-basis`, which a tile never goes under (it only grows to fill its row, or shrinks to the
+ * page on a narrow screen), so the browser fetches the smallest file that is sharp at that width
+ * and the screen's density.
  */
 @Component({
   selector: "app-justified-grid",
@@ -36,7 +44,9 @@ const FALLBACK_ASPECT = 4 / 3;
             (click)="imageClick.emit(tile.item)"
           >
             <img
-              [src]="thumbnail(tile.item)"
+              [src]="tile.src"
+              [attr.srcset]="tile.srcset"
+              [attr.sizes]="tile.srcset ? tile.sizes : null"
               [attr.loading]="i < eagerCount() ? 'eager' : 'lazy'"
               [attr.fetchpriority]="i === 0 && eagerCount() > 0 ? 'high' : null"
               alt=""
@@ -53,26 +63,33 @@ const FALLBACK_ASPECT = 4 / 3;
 export class JustifiedGridComponent {
   readonly items = input.required<MediaNode[]>();
   /** How many of the first photos load eagerly (the very first also with high fetch priority) —
-   * pass it only to the grid holding the page's top photos, which are LCP candidates; every other
-   * photo stays lazy. */
+   * pass it only to the grid holding the page's top photos (about its first row), which are LCP
+   * candidates; every other photo stays lazy. */
   readonly eagerCount = input(0);
   readonly imageClick = output<MediaNode>();
 
   protected readonly GAP = GAP;
   protected readonly TARGET_ROW_HEIGHT = TARGET_ROW_HEIGHT;
   protected readonly tiles = computed(() =>
-    this.items().map((item) => ({
-      item,
-      aspect: item.width > 0 && item.height > 0 ? item.width / item.height : FALLBACK_ASPECT,
-      label: mediaLabel(item),
-    })),
+    this.items().map((item) => {
+      const aspect = item.width > 0 && item.height > 0 ? item.width / item.height : FALLBACK_ASPECT;
+      const basis = Math.round(aspect * TARGET_ROW_HEIGHT);
+      const url = item.file?.url;
+      return {
+        item,
+        aspect,
+        label: mediaLabel(item),
+        src: url ? imgurFit(url, item.width, item.height, "m") : "/image-not-found.png",
+        srcset: url ? imgurSrcset(url, item.width, item.height, TILE_SIZES) : null,
+        sizes: `(max-width: ${basis}px) 100vw, ${basis}px`,
+      };
+    }),
   );
 
-  protected thumbnail(item: MediaNode): string {
-    return item.file ? getImgurThumbnail(item.file.url, "m") : "/image-not-found.png";
-  }
-
   protected onImageError(event: Event): void {
-    (event.target as HTMLImageElement).src = "/image-not-found.png";
+    const img = event.target as HTMLImageElement;
+    // A srcset outranks src, so the placeholder would never show with it still there.
+    img.removeAttribute("srcset");
+    img.src = "/image-not-found.png";
   }
 }

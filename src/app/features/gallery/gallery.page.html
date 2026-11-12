@@ -23,7 +23,7 @@
               <h2 class="text-lg font-semibold">{{ group.year }}</h2>
               <app-justified-grid
                 [items]="group.items"
-                [eagerCount]="$first ? eagerImageCount : 0"
+                [eagerCount]="$first && !selectedMedia() ? eagerImageCount : 0"
                 (imageClick)="onOpenMedia($event)"
               />
             </section>
