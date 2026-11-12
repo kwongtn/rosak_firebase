@@ -36,11 +36,9 @@ function makeEvent(id: string, overrides: Partial<ConsoleEvent> = {}): ConsoleEv
     type: "JUST_SPOTTING",
     runNumber: null,
     mediaCount: 0,
-    isMine: false,
     wheelStatus: null,
     vehicle: {
       id: `veh-${id}`,
-      status: "IN_SERVICE",
       identificationNo: "V-123",
       vehicleType: { internalName: "Emu" },
       lines: [{ id: "l1", code: "KJL" }],

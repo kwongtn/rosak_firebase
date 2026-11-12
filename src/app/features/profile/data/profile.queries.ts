@@ -1,4 +1,4 @@
-import { SpottingType, SpottingVehicleStatus, VehicleStatus } from "../../../core/graphql/types";
+import { SpottingType, SpottingVehicleStatus } from "../../../core/graphql/types";
 
 /* ---------------------------------------------------------------------- *
  * user — profile identity + stats + spotting trend + favourite vehicle.
@@ -143,10 +143,8 @@ export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
         type
         runNumber
         mediaCount
-        isMine
         vehicle {
           id
-          status
           identificationNo
           vehicleType {
             internalName
@@ -304,7 +302,6 @@ export const GET_MY_EVENTS_QUERY = /* GraphQL */ `
       type
       runNumber
       mediaCount
-      isMine
       originStation {
         displayName
       }
@@ -313,7 +310,6 @@ export const GET_MY_EVENTS_QUERY = /* GraphQL */ `
       }
       vehicle {
         id
-        status
         identificationNo
         vehicleType {
           internalName
@@ -341,13 +337,11 @@ export interface MyEvent {
   type: SpottingType;
   runNumber: string | null;
   mediaCount: number;
-  isMine: boolean;
   /** Selected by `GET_MY_EVENTS_QUERY` only (the export reads them); a public profile's list omits them. */
   originStation?: { displayName: string } | null;
   destinationStation?: { displayName: string } | null;
   vehicle: {
     id: string;
-    status: VehicleStatus;
     identificationNo: string;
     vehicleType: { internalName: string };
     lines: { id: string; code: string }[];

@@ -36,7 +36,7 @@
   - `checkedIds` (`Set<string>`), `checkedCount`, plus the range anchor inside `useBulkActions()`.
   - `appliedFilters` — plain field, not a signal: the filter set actually sent; replaced only on **Search**.
 - **GraphQL** (`data/console.queries.ts`):
-  - `CONSOLE_EVENTS_QUERY` (`ConsoleEvents`) — vars `eventFilters: EventFilter`, `eventPagination: {limit, offset}`, `eventOrder: { created: "DESC" }`; returns `{ eventsCount, events: ConsoleEvent[] }`. Fetched with imperative `GraphQLClient.request()`, not `graphqlResource()`, because pagination is append-driven ("Load more") rather than a dependent-signal refetch.
+  - `CONSOLE_EVENTS_QUERY` (`ConsoleEvents`) — vars `eventFilters: EventFilter`, `eventPagination: {limit, offset}`, `eventOrder: { created: "DESC" }`; returns `{ eventsCount, events: ConsoleEvent[] }`. It selects only what a queue row renders (run number, wheel status, photo count, reporter, the vehicle's number, type and lines), so no `isMine` and no vehicle `status`. Fetched with imperative `GraphQLClient.request()`, not `graphqlResource()`, because pagination is append-driven ("Load more") rather than a dependent-signal refetch.
   - `MARK_AS_READ_MUTATION` (`MarkAsRead`) — `{ input: { eventIds } }` → `{ markAsRead: { ok } }`. On `ok`, rows are spliced out of `events`, the selection clears and a success toast fires. An exception fires an error toast.
   - No `@Output()`s; side effects are toasts or local signal mutation.
 - **Dependencies:**

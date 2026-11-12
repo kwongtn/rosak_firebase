@@ -1,9 +1,4 @@
-import {
-  SpottingType,
-  SpottingVehicleStatus,
-  VehicleStatus,
-  WheelStatus,
-} from "../../../core/graphql/types";
+import { SpottingType, SpottingVehicleStatus, WheelStatus } from "../../../core/graphql/types";
 
 /* ---------------------------------------------------------------------- *
  * events — the admin moderation queue. Ported from the old app's
@@ -28,11 +23,9 @@ export const CONSOLE_EVENTS_QUERY = /* GraphQL */ `
       type
       runNumber
       mediaCount
-      isMine
       wheelStatus
       vehicle {
         id
-        status
         identificationNo
         vehicleType {
           internalName
@@ -77,11 +70,9 @@ export interface ConsoleEvent {
   type: SpottingType;
   runNumber: string | null;
   mediaCount: number;
-  isMine: boolean;
   wheelStatus: WheelStatus | null;
   vehicle: {
     id: string;
-    status: VehicleStatus;
     identificationNo: string;
     vehicleType: { internalName: string };
     lines: { id: string; code: string }[];

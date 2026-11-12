@@ -60,11 +60,19 @@ describe("profile queries", () => {
   });
 
   it("selects the vehicle id and its lines' ids on every history row, public and own", () => {
-    const row =
-      /vehicle \{ id status identificationNo vehicleType \{ internalName \} lines \{ id code/;
+    const row = /vehicle \{ id identificationNo vehicleType \{ internalName \} lines \{ id code/;
 
     expect(flat(GET_MY_EVENTS_QUERY)).toMatch(row);
     expect(flat(GET_PUBLIC_USER_QUERY)).toMatch(row);
+  });
+
+  it("asks for nothing a history row and the export do not read: no isMine, no vehicle status", () => {
+    // `isMine` is always true on the owner's list and false on a public one, and the row shows the
+    // spotting's own status, not the vehicle's. Both rode every page of 20 rows (about 820 bytes).
+    for (const query of [GET_MY_EVENTS_QUERY, GET_PUBLIC_USER_QUERY]) {
+      expect(flat(query)).not.toMatch(/\bisMine\b/);
+      expect(flat(query)).not.toMatch(/vehicle \{ id status\b/);
+    }
   });
 
   it("selects the origin and destination stations the export writes, on the owner's history only", () => {

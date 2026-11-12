@@ -106,7 +106,9 @@ Directory map:
   - `GET_MY_EVENTS_QUERY`: `events(filters: {onlyMine: true}, order: {created: DESC}, pagination:
 {limit, offset})`, returns `MyEvent[]`. It selects `originStation` and `destinationStation`
     (`displayName`) for the export, which a public profile's `spottings` list does not, so those two
-    `MyEvent` fields are optional.
+    `MyEvent` fields are optional. Both history documents select only what a row or the export reads:
+    no `isMine` (always true on the owner's list, false on a public one) and no vehicle `status` (the row
+    shows the spotting's own status).
   - `DELETE_EVENT_MUTATION`: `deleteEvent(input: DeleteEventInput!) { ok }`. The server enforces
     ownership and a hard 3-day window. `DELETE_WINDOW_MS` (`3 * 24 * 60 * 60 * 1000`) mirrors it on
     the client purely for UI affordance.

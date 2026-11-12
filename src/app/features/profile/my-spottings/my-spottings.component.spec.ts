@@ -21,10 +21,8 @@ function makeEvent(id: string, overrides: Partial<MyEvent> = {}): MyEvent {
     type: "AT_STATION",
     runNumber: null,
     mediaCount: 0,
-    isMine: true,
     vehicle: {
       id: "29",
-      status: "IN_SERVICE",
       identificationNo: "105",
       vehicleType: { internalName: "SCS" },
       lines: [{ id: "2", code: "MRT KGL" }],
@@ -138,7 +136,6 @@ describe("MySpottingsComponent", () => {
           makeEvent("2", {
             vehicle: {
               id: "81",
-              status: "IN_SERVICE",
               identificationNo: "SCS 41",
               vehicleType: { internalName: "SCS" },
               lines: [
@@ -179,7 +176,6 @@ describe("MySpottingsComponent", () => {
           makeEvent("1", {
             vehicle: {
               id: "7",
-              status: "IN_SERVICE",
               identificationNo: "X 7",
               vehicleType: { internalName: "SCS" },
               lines: [],
