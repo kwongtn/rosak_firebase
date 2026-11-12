@@ -19,18 +19,16 @@ import {
   SpottingActivityPoint,
   toSpottingActivityPoints,
 } from "../../../domain-ui/spotting-activity-heatmap/spotting-activity-heatmap";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import { vehicleRouteOf } from "../data/spotting-route-patterns";
 import {
   VEHICLE_HEADER_QUERY,
   VEHICLE_SPOTTING_HISTORY_QUERY,
-  VEHICLE_TYPES_QUERY,
   VehicleHeaderQueryData,
   VehicleHeaderQueryVars,
   VehicleSpottingHistoryQueryData,
   VehicleSpottingHistoryQueryVars,
-  VehicleTypesQueryData,
-  VehicleTypesQueryVars,
 } from "../data/spotting.queries";
 import { SpottingHistoryComponent } from "./spotting-history/spotting-history.component";
 import { IncidentTimelineComponent } from "./incident-timeline/incident-timeline.component";
@@ -217,19 +215,17 @@ export class VehicleDetailPage {
     () => !this.vehicleResource.hasError() && !this._isNotFound(),
   );
 
+  private readonly fleetStore = inject(SpottingFleetStore);
+
   /** Only the vehicle-switcher combobox reads the line roster, so it loads in the browser only:
-   * SSR neither waits for it nor ships it in TransferState. */
-  private readonly vehicleTypesResource = graphqlResource<
-    VehicleTypesQueryData,
-    VehicleTypesQueryVars
-  >(() =>
-    this.isBrowser
-      ? { query: VEHICLE_TYPES_QUERY, variables: { lineId: this.lineId() } }
-      : undefined,
+   * SSR neither waits for it nor ships it in TransferState. It is the fleet read the overview and
+   * details pages share (see `SpottingFleetStore`), so a vehicle opened from either has it already. */
+  private readonly vehicleTypesResource = computed(() =>
+    this.isBrowser ? this.fleetStore.forLine(this.lineId()) : undefined,
   );
 
   private readonly _vehicleTypes = computed(
-    () => this.vehicleTypesResource.data()?.vehicleTypes ?? [],
+    () => this.vehicleTypesResource()?.data()?.vehicleTypes ?? [],
   );
 
   protected readonly _allVehiclesForLine = computed(() =>
@@ -281,8 +277,15 @@ export class VehicleDetailPage {
     // Refresh retained page data after returning from outside the vehicle route.
     revalidateOnReturn(vehicleRouteOf({ lineId: this.lineId, vehicleId: this.vehicleId }), () => {
       this.vehicleResource.reload();
-      this.vehicleTypesResource.reload();
+      this.fleetStore.refreshIfStale(this.lineId());
       this.spottingHistoryResource.reload();
+    });
+    // The roster of a line this page starts to show may already be in the store and old: show it at
+    // once and ask again behind it. Browser only, like the read itself.
+    effect(() => {
+      if (this.isBrowser) {
+        this.fleetStore.refreshIfStale(this.lineId());
+      }
     });
 
     effect(() => {

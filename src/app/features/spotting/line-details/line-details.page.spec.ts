@@ -3,6 +3,7 @@ import { LineDetailsPage } from "./line-details.page";
 import { provideRouter } from "@angular/router";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
 import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
@@ -74,6 +75,8 @@ describe("LineDetailsPage (mobile activity bar)", () => {
   /** What the yearly `LineSpottingBounds` read answers, and the query text it was asked with. */
   let boundsRows: Array<{ dateKey: string }> = [];
   let boundsQueries: string[] = [];
+  /** How many fleet reads the page's own requests added, which `drain` answers. */
+  let fleetRequestsAnswered: number;
 
   async function drain(): Promise<void> {
     for (let i = 0; i < 10; i++) {
@@ -87,6 +90,7 @@ describe("LineDetailsPage (mobile activity bar)", () => {
           return;
         }
         if (q.includes("VehicleTypesByLine")) {
+          fleetRequestsAnswered++;
           r.flush({ data: { vehicleTypes: [VEHICLE_TYPE] } });
           return;
         }
@@ -106,7 +110,9 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     }
   }
 
-  async function render(mobile: boolean): Promise<void> {
+  /** `fleetLoaded` has another page (the overview) load line 1's fleet read before this one opens. */
+  async function render(mobile: boolean, fleetLoaded = false): Promise<void> {
+    fleetRequestsAnswered = 0;
     FakeIntersectionObserver.instances = [];
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     stubMatchMedia(!mobile);
@@ -122,6 +128,15 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
+    if (fleetLoaded) {
+      TestBed.inject(SpottingFleetStore).forLine("1");
+      TestBed.tick();
+      httpMock
+        .expectOne((r) => String(r.body?.query).includes("VehicleTypesByLine"))
+        .flush({ data: { vehicleTypes: [VEHICLE_TYPE] } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    }
     fixture = TestBed.createComponent(LineDetailsPage);
     component = fixture.componentInstance;
     fixture.componentRef.setInput("lineId", "1");
@@ -222,6 +237,21 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     expect(titleBar?.classList.contains("-translate-y-full")).toBe(false);
     expect(backChevron.classList.contains("w-0")).toBe(true);
     expect(backChevron.classList.contains("opacity-0")).toBe(true);
+  });
+
+  it("asks for the line's fleet once when nothing has loaded it", async () => {
+    await render(true);
+
+    expect(fleetRequestsAnswered).toBe(1);
+  });
+
+  it("shows the fleet another page already loaded at once, without a skeleton or a request", async () => {
+    await render(true, true);
+
+    expect(fleetRequestsAnswered).toBe(0);
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector("app-fleet-summary")).not.toBeNull();
+    expect(host.querySelector("app-retry-banner")).toBeNull();
   });
 
   it("shows chip text when pinned", async () => {

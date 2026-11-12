@@ -13,6 +13,7 @@ import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
 import { ToastService } from "../../../ui/toast/toast.service";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import type { SpottingEvent, VehicleHeader, VehicleRow } from "../data/spotting.queries";
 import { VehicleDetailPage } from "./vehicle-detail.page";
@@ -82,9 +83,15 @@ describe("VehicleDetailPage", () => {
   const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn() };
 
   /** `realToast` swaps the ToastService stub for the real one, for the one behaviour a stub
-   * cannot show: raising a toast reads and rewrites the shared toast list. */
+   * cannot show: raising a toast reads and rewrites the shared toast list. `rosterLoaded` has
+   * another page of the line (the overview or details) load the roster before this one opens. */
   async function render(
-    options: { platform?: "browser" | "server"; realToast?: boolean; vehicleId?: string } = {},
+    options: {
+      platform?: "browser" | "server";
+      realToast?: boolean;
+      rosterLoaded?: boolean;
+      vehicleId?: string;
+    } = {},
   ): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [VehicleDetailPage],
@@ -102,6 +109,13 @@ describe("VehicleDetailPage", () => {
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
+    if (options.rosterLoaded) {
+      TestBed.inject(SpottingFleetStore).forLine("4");
+      TestBed.tick();
+      take("VehicleTypesByLine")[0].flush({ data: ROSTER });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    }
     navigate = vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
     fixture = TestBed.createComponent(VehicleDetailPage);
     fixture.componentRef.setInput("lineId", "4");
@@ -219,6 +233,19 @@ describe("VehicleDetailPage", () => {
     expect(labels).toHaveLength(2);
     expect(labels[0]).toContain("01 (Old)");
     expect(labels[1]).toContain("02");
+  });
+
+  it("fills the switcher from the roster another page of the line loaded, without asking again", async () => {
+    await render({ rosterLoaded: true });
+    take("VehicleHeader")[0].flush({ data: { vehicles: [HEADER_103] } });
+    await settle();
+
+    expect(take("VehicleTypesByLine")).toHaveLength(0);
+    const input = root().querySelector<HTMLInputElement>("hlm-combobox input");
+    if (!input) throw new Error("vehicle switcher not rendered");
+    input.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    tick();
+    expect(root().querySelectorAll("hlm-combobox ul li")).toHaveLength(2);
   });
 
   it("does not request the line roster on the server", async () => {

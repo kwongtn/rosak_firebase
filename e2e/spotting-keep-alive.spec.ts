@@ -20,9 +20,11 @@ import {
 /**
  * Regression coverage for spotting's keep-alive route persistence.
  *
- * The first test passes `routeGraphQLToMock` a `hold` hook that keeps the return revalidation
- * response open, behind a gate the test releases, to prove that retained data stays mounted while
- * a background request is in flight.
+ * The line's fleet read (`VehicleTypesByLine`) is one resource shared by the overview, details and
+ * vehicle pages (`SpottingFleetStore`), asked again only when it is more than a minute old. The
+ * first test passes `routeGraphQLToMock` a `hold` hook that keeps that return revalidation response
+ * open, behind a gate the test releases, to prove that retained data stays mounted while a
+ * background request is in flight; it jumps the page clock past the minute to make the read stale.
  */
 
 const DESKTOP_VIEWPORT = { width: 1280, height: 900 };
@@ -132,15 +134,18 @@ test.describe("spotting keep-alive navigation", () => {
   test("returns to the overview through the in-app back link without replacing its DOM", async ({
     page,
   }) => {
-    // Hold the return revalidation (the third VehicleTypesByLine call) until the test lets it go.
+    // Hold the return revalidation (the second VehicleTypesByLine call: the overview's own read is
+    // the first, and the details page reuses it) until the test lets it go.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     // A test that fails while a response is held must not leave its handler waiting forever.
     page.once("close", release);
     let vehicleTypesCalls = 0;
     let holdStarted = false;
+    // A fleet read is reused for a minute, so the return only revalidates once the clock has jumped.
+    await page.clock.install();
     await routeGraphQLToMock(page, async (body) => {
-      if (/VehicleTypesByLine/.test(body) && ++vehicleTypesCalls >= 3) {
+      if (/VehicleTypesByLine/.test(body) && ++vehicleTypesCalls >= 2) {
         holdStarted = true;
         await gate;
       }
@@ -158,8 +163,10 @@ test.describe("spotting keep-alive navigation", () => {
     await clickVisibleLink(page, 'a[href="/spotting/1/details"]');
     await expect(page).toHaveURL(DETAILS_URL);
     await expect(page.locator('[data-testid="spotting-grid"]:visible')).toBeVisible();
-    await waitForVehicleTypesCalls(2);
+    // The details page showed the overview's read without asking for its own.
+    expect(vehicleTypesCalls).toBe(1);
 
+    await page.clock.fastForward(61_000);
     const callsBeforeReturn = (await recordedCalls()).length;
     await clickVisibleLink(page, 'a[href="/spotting/1"]');
     await expect(page).toHaveURL(OVERVIEW_URL);
@@ -208,7 +215,6 @@ test.describe("spotting keep-alive navigation", () => {
     const detailsGrid = page.locator('[data-testid="spotting-grid"]:visible').first();
     await expect(detailsGrid).toBeVisible();
     await markVisibleElement(page, '[data-testid="spotting-grid"]', "details-back-forward");
-    await waitForVehicleTypesCalls(2);
     await setWindowScroll(page, 400);
     await expectWindowScrollNear(page, 400);
 
@@ -221,6 +227,26 @@ test.describe("spotting keep-alive navigation", () => {
     await expect(page).toHaveURL(DETAILS_URL);
     await expect(page.locator('[data-e2e-instance="details-back-forward"]')).toBeAttached();
     await expectWindowScrollNear(page, 400);
+  });
+
+  test("reads the line's fleet once for the overview, details and vehicle pages", async ({
+    page,
+  }) => {
+    await routeGraphQLToMock(page);
+
+    await page.goto("/spotting/1");
+    await expect(page.locator('a[href="/spotting/1/vehicle/1"]:visible').first()).toBeVisible();
+    await clickVisibleLink(page, 'a[href="/spotting/1/details"]');
+    await expect(page.locator('[data-testid="spotting-grid"]:visible')).toBeVisible();
+    await clickVisibleLink(page, 'a[href="/spotting/1/vehicle/1"]');
+    await expect(page.getByRole("heading", { name: "101", exact: true })).toBeVisible();
+    // The vehicle switcher is filled from the roster the other two pages already hold.
+    await expect(page.locator("hlm-combobox input")).toHaveValue("101");
+
+    const fleetReads = (await recordedCalls()).filter(
+      (call) => call.operationName === "VehicleTypesByLine",
+    );
+    expect(fleetReads).toHaveLength(1);
   });
 
   test("keeps the details grid and its window scroll when browser back returns from a vehicle", async ({

@@ -23,14 +23,12 @@ import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { LineStatusBadge } from "../../../domain-ui/line-status-badge/line-status-badge";
 import { VehicleStatus } from "../../../core/graphql/types";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import {
   LINE_SPOTTING_BOUNDS_QUERY,
   LineSpottingBoundsQueryData,
   LineSpottingBoundsQueryVars,
-  VEHICLE_TYPES_QUERY,
-  VehicleTypesQueryData,
-  VehicleTypesQueryVars,
 } from "../data/spotting.queries";
 import { FleetSummaryComponent } from "../line-overview/fleet-summary/fleet-summary.component";
 import { VehicleSpottingGridComponent } from "./vehicle-spotting-grid/vehicle-spotting-grid.component";
@@ -156,7 +154,7 @@ const WINDOW_SIZE = 3;
                              Data chips (below) have scrolled up behind this bar on md+, a compact copy
                              joins the title instead of losing the summary entirely — on mobile this bar
                              slides away instead and the activity bar's chip carries the summary. -->
-            @if (_scrolled() && !vehicleTypesResource.isLoading()) {
+            @if (_scrolled() && !vehicleTypesResource().isLoading()) {
               <app-fleet-summary
                 class="max-md:hidden"
                 [vehicleTypes]="_vehicleTypes()"
@@ -186,11 +184,11 @@ const WINDOW_SIZE = 3;
       </nav>
 
       @if (activeTab() === "spotting") {
-        @if (vehicleTypesResource.isLoading()) {
+        @if (vehicleTypesResource().isLoading()) {
           <div hlmSkeleton class="h-24 w-full"></div>
-        } @else if (vehicleTypesResource.hasError()) {
+        } @else if (vehicleTypesResource().hasError()) {
           <app-retry-banner
-            [resource]="vehicleTypesResource"
+            [resource]="vehicleTypesResource()"
             message="Couldn't load this line's fleet."
           />
         } @else {
@@ -378,15 +376,12 @@ export class LineDetailsPage {
 
   private readonly router = inject(Router);
 
-  protected readonly vehicleTypesResource = graphqlResource<
-    VehicleTypesQueryData,
-    VehicleTypesQueryVars
-  >(() => ({
-    query: VEHICLE_TYPES_QUERY,
-    variables: { lineId: this.lineId() },
-  }));
+  private readonly fleetStore = inject(SpottingFleetStore);
+
+  /** This line's fleet read, shared with the overview and vehicle pages (see `SpottingFleetStore`). */
+  protected readonly vehicleTypesResource = computed(() => this.fleetStore.forLine(this.lineId()));
   protected readonly _vehicleTypes = computed(
-    () => this.vehicleTypesResource.data()?.vehicleTypes ?? [],
+    () => this.vehicleTypesResource().data()?.vehicleTypes ?? [],
   );
 
   /** The title bar's own real height (not including NAV_HEIGHT) — the activity controls bar
@@ -511,9 +506,12 @@ export class LineDetailsPage {
 
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
     revalidateOnReturn(detailsRouteOf(this.lineId), () => {
-      this.vehicleTypesResource.reload();
+      this.fleetStore.refreshIfStale(this.lineId());
       this.boundsResource.reload();
     });
+    // The fleet read of a line this page starts to show (its first, or another one) may already be
+    // in the store and old: show it at once and ask again behind it.
+    effect(() => this.fleetStore.refreshIfStale(this.lineId()));
 
     observeHeight(this.titleBar, (h) => this.titleBarHeight.set(h));
     observeHeight(this.activityControls, (h) => this.activityControlsHeight.set(h));

@@ -15,7 +15,6 @@ import {
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
-import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../core/routing/revalidate-on-return";
 import { queryParamForWrite, writeQueryParams } from "../../../core/url-state/query-param.util";
 import { resolveAdSlot } from "../../../core/ads/ads.config";
@@ -27,13 +26,9 @@ import { AdSlotComponent } from "../../../ui/ad-slot/ad-slot.component";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { LineStatusBadge } from "../../../domain-ui/line-status-badge/line-status-badge";
 import { VehicleStatus } from "../../../core/graphql/types";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import { lineRouteOf } from "../data/spotting-route-patterns";
-import {
-  VEHICLE_TYPES_QUERY,
-  VehicleTypesQueryData,
-  VehicleTypesQueryVars,
-} from "../data/spotting.queries";
 import { FleetSummaryComponent } from "./fleet-summary/fleet-summary.component";
 import { LineStatusBoardComponent } from "./line-status-board/line-status-board.component";
 import { LineSwitcherComponent } from "./line-switcher/line-switcher.component";
@@ -143,9 +138,9 @@ function isSortColumn(value: string | null): value is SortColumn {
         </div>
       </div>
 
-      @if (vehicleTypesResource.hasError()) {
+      @if (vehicleTypesResource().hasError()) {
         <app-retry-banner
-          [resource]="vehicleTypesResource"
+          [resource]="vehicleTypesResource()"
           message="Couldn't load this line's fleet."
         />
       } @else {
@@ -250,31 +245,28 @@ export class LineOverviewPage {
     this.queryParamMap().get("dir") === "desc" ? "desc" : DEFAULT_SORT_DIRECTION,
   );
 
-  protected readonly vehicleTypesResource = graphqlResource<
-    VehicleTypesQueryData,
-    VehicleTypesQueryVars
-  >(() => ({
-    query: VEHICLE_TYPES_QUERY,
-    variables: { lineId: this.lineId() },
-  }));
+  private readonly fleetStore = inject(SpottingFleetStore);
+
+  /** This line's fleet read, shared with the details and vehicle pages (see `SpottingFleetStore`). */
+  protected readonly vehicleTypesResource = computed(() => this.fleetStore.forLine(this.lineId()));
 
   protected readonly _vehicleTypes = computed(
-    () => this.vehicleTypesResource.data()?.vehicleTypes ?? [],
+    () => this.vehicleTypesResource().data()?.vehicleTypes ?? [],
   );
 
   /** Whether the stat cards / Total chip row should show skeletons instead of real (or
-   * zeroed-out) values — deliberately *not* `vehicleTypesResource.isLoading()`: that only
-   * ever reports `true` for this resource's very first fetch (see `graphqlResource`'s own
-   * doc comment), so it stays `false` on every later fetch too, e.g. this page re-mounting
-   * for a different `lineId`. Gating on that left the stat cards briefly rendering `0`/`—`
+   * zeroed-out) values — deliberately *not* `vehicleTypesResource().isLoading()`: that only
+   * ever reports `true` for a resource's very first fetch (see `graphqlResource`'s own
+   * doc comment), so it stays `false` on every later fetch too, e.g. a reload or a retry after
+   * a failure. Gating on that left the stat cards briefly rendering `0`/`—`
    * (computed from an empty `_vehicleTypes()`) rather than skeletons whenever the resource
    * hadn't ever-loaded-before but also wasn't in its very first fetch. `resource.data()`
-   * itself is cleared back to `undefined` synchronously the moment the request's variables
-   * actually change, so checking for its absence — same pattern as the vehicle-spotting
-   * grid's `isAwaitingCurrentView` — is what actually tracks "no data for what's currently
-   * asked for yet", not just "has this resource ever loaded before". */
+   * is `undefined` until the shown line's fleet has loaded (another line is another resource
+   * in `SpottingFleetStore`), so checking for its absence — same pattern as the
+   * vehicle-spotting grid's `isAwaitingCurrentView` — is what actually tracks "no data for
+   * what's currently asked for yet", not just "has this resource ever loaded before". */
   protected readonly _isAwaitingCurrentView = computed(
-    () => !this.vehicleTypesResource.data() && !this.vehicleTypesResource.hasError(),
+    () => !this.vehicleTypesResource().data() && !this.vehicleTypesResource().hasError(),
   );
 
   /** Drives the desktop fleet-summary merge into the sticky line-name row (see the template) —
@@ -299,7 +291,12 @@ export class LineOverviewPage {
 
   constructor() {
     // Revalidate silently on return; the keep-alive page retains its existing data.
-    revalidateOnReturn(lineRouteOf(this.lineId), () => this.vehicleTypesResource.reload());
+    revalidateOnReturn(lineRouteOf(this.lineId), () =>
+      this.fleetStore.refreshIfStale(this.lineId()),
+    );
+    // The fleet read of a line this page starts to show (its first, or another one) may already be
+    // in the store and old: show it at once and ask again behind it.
+    effect(() => this.fleetStore.refreshIfStale(this.lineId()));
 
     // Top rootMargin = vehicle-list's own sticky offset (nav + this page's sticky row,
     // *measured*, not guessed — see stickyBarHeight above). That shifts the observer's

@@ -4,7 +4,11 @@ import {
   signal,
   type WritableSignal,
 } from "@angular/core";
-import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from "@angular/common/http/testing";
 import {
   ComponentFixture,
   DeferBlockBehavior,
@@ -17,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
 import { ToastService } from "../../../ui/toast/toast.service";
+import { FLEET_MAX_AGE_MS, SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import type { Line, VehicleType } from "../data/spotting.queries";
 import { LineOverviewPage } from "./line-overview.page";
@@ -31,11 +36,13 @@ describe("LineOverviewPage", () => {
 
   /** The page's template is not under test, only its not-found effect and its URL-synced sort; the
    * real ToastService is used because the bug is a toast reading then rewriting the shared toast
-   * list. `url` is navigated to (for real) before the page is created. */
+   * list. `url` is navigated to (for real) before the page is created. `beforeCreate` runs just
+   * before it, for a test that needs the shared fleet read in a state first. */
   async function render(
     lineId: string,
     platform: "browser" | "server" = "browser",
     url = "/",
+    beforeCreate?: () => Promise<void>,
   ): Promise<void> {
     TestBed.overrideComponent(LineOverviewPage, { set: { template: "", imports: [] } });
     const lines = signal([LINE]);
@@ -74,6 +81,7 @@ describe("LineOverviewPage", () => {
       }
       raise(title, description);
     });
+    await beforeCreate?.();
     fixture = TestBed.createComponent(LineOverviewPage);
     fixture.componentRef.setInput("lineId", lineId);
     for (let i = 0; i < 3; i++) {
@@ -89,6 +97,7 @@ describe("LineOverviewPage", () => {
   }
 
   afterEach(() => {
+    vi.useRealTimers();
     fixture.destroy();
     httpMock.match(() => true);
     httpMock.verify();
@@ -191,6 +200,53 @@ describe("LineOverviewPage", () => {
 
       expect(navigate).not.toHaveBeenCalled();
       expect(page().sortColumn()).toBe("status");
+    });
+  });
+
+  describe("fleet read", () => {
+    /** The pending reads of the line's fleet table, taken off the mock. */
+    function fleetRequests(lineId?: string): TestRequest[] {
+      return httpMock.match(
+        (r) =>
+          r.method === "POST" &&
+          r.body.query.includes("VehicleTypesByLine") &&
+          (lineId === undefined || r.body.variables.lineId === lineId),
+      );
+    }
+
+    /** Has another page load line 4's fleet read, as the details page would have. */
+    async function loadLine4(): Promise<void> {
+      TestBed.inject(SpottingFleetStore).forLine("4");
+      TestBed.tick();
+      fleetRequests("4")[0].flush({ data: { vehicleTypes: [] } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    }
+
+    it("shows a line another page already loaded without asking for it again", async () => {
+      await render("4", "browser", "/", loadLine4);
+
+      expect(fleetRequests()).toHaveLength(0);
+    });
+
+    it("asks again behind the data when the line's read is more than a minute old", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      await render("4", "browser", "/", async () => {
+        await loadLine4();
+        vi.setSystemTime(Date.now() + FLEET_MAX_AGE_MS + 1_000);
+      });
+
+      expect(fleetRequests("4")).toHaveLength(1);
+    });
+
+    it("reads the new line when the router moves the page to another one in place", async () => {
+      await render("4", "browser", "/", loadLine4);
+      expect(fleetRequests()).toHaveLength(0);
+
+      fixture.componentRef.setInput("lineId", "5");
+      TestBed.tick();
+
+      expect(fleetRequests("5")).toHaveLength(1);
     });
   });
 
