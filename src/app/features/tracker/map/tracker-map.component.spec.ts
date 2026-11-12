@@ -7,6 +7,7 @@ import { ThemeService } from "../../../core/theme/theme.service";
 import { GtfsRealtimeService } from "../data/gtfs-realtime.service";
 import { GtfsStaticService } from "../data/gtfs-static.service";
 import { LayerSelectionService } from "../data/layer-selection.service";
+import { ScrollLock } from "../../../ui/sheet/scroll-lock";
 
 const l7 = vi.hoisted(() => {
   const loseContext = vi.fn();
@@ -36,6 +37,9 @@ vi.mock("@sentry/angular", () => ({
 // L7 needs WebGL, which jsdom lacks: the scene only has to accept the calls init() makes and
 // record destroy().
 vi.mock("@antv/l7-maps/mapbox", () => ({ Mapbox: class {} }));
+// RtMarkerLayerController is imported for real; the real package injects a <style> into <head> as it
+// loads, which would outlive this file in the shared jsdom worker.
+vi.mock("@antv/l7-component", () => ({ Marker: class {}, MarkerLayer: class {}, Popup: class {} }));
 vi.mock("@antv/l7-layers", () => ({
   // The rail line's builder chain; animate() is the call the reduced-motion rule decides on.
   LineLayer: class {
@@ -104,6 +108,7 @@ describe("TrackerMapComponent", () => {
 
   afterEach(() => {
     document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
     vi.unstubAllGlobals();
   });
 
@@ -151,8 +156,7 @@ describe("TrackerMapComponent", () => {
     expect(Sentry.captureException).toHaveBeenCalled();
   });
 
-  it("destroys the L7 scene, loses its renderer's WebGL context and restores the overflow it locked", () => {
-    document.documentElement.style.overflow = "scroll";
+  it("destroys the L7 scene, loses its renderer's WebGL context and unlocks the page it locked", () => {
     const fixture = TestBed.createComponent(TrackerMapComponent);
     fixture.detectChanges();
     expect(document.documentElement.style.overflow).toBe("hidden");
@@ -162,7 +166,23 @@ describe("TrackerMapComponent", () => {
     expect(l7.sceneDestroy).toHaveBeenCalledTimes(1);
     // L7's own renderer teardown never releases the context; the component must.
     expect(l7.loseContext).toHaveBeenCalledTimes(1);
-    expect(document.documentElement.style.overflow).toBe("scroll");
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("does not strand the lock when a sheet was open as the map came up and closed after", () => {
+    // The map chunk loads after the page is usable, so the layer sheet can already hold the lock.
+    const lock = TestBed.inject(ScrollLock);
+    lock.acquire();
+    const fixture = TestBed.createComponent(TrackerMapComponent);
+    fixture.detectChanges();
+
+    lock.release();
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    fixture.destroy();
+
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
   });
 
   it("stops the L7 animation loop once, before destroying the scene", () => {

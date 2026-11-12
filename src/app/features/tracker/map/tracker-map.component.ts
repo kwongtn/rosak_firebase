@@ -16,6 +16,7 @@ import { Mapbox } from "@antv/l7-maps/mapbox";
 import { Scene } from "@antv/l7-scene";
 import { environment } from "../../../../environments/environment";
 import { ThemeService } from "../../../core/theme/theme.service";
+import { ScrollLock } from "../../../ui/sheet/scroll-lock";
 import { GeojsonStorageService } from "../data/geojson-storage.service";
 import * as Sentry from "@sentry/angular";
 import { GtfsRealtimeService } from "../data/gtfs-realtime.service";
@@ -113,12 +114,14 @@ export class TrackerMapComponent implements OnDestroy {
   private readonly gtfsStatic = inject(GtfsStaticService);
   private readonly layerSelection = inject(LayerSelectionService);
   private readonly theme = inject(ThemeService);
+  private readonly scrollLock = inject(ScrollLock);
 
   private scene: Scene | undefined;
   private lineLayer: ILayer | undefined;
-  /** The document's overflow before init() locked scrolling, put back on teardown so the map
-   * does not fight HlmSheet's own lock of the same property. */
-  private savedOverflow = "";
+  /** Whether init() took the scroll lock that HlmSheet shares, so destroy gives back only its own
+   * hold. Saving the raw overflow style instead would save a sheet's "hidden" when the layer sheet
+   * is open while the map chunk is still loading, and write it back on destroy for good. */
+  private holdsScrollLock = false;
 
   private readonly rtControllers = new Map<string, RtMarkerLayerController>();
   private seenRtKeys = new Set<string>();
@@ -131,8 +134,8 @@ export class TrackerMapComponent implements OnDestroy {
   }
 
   private init(): void {
-    this.savedOverflow = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = "hidden";
+    this.scrollLock.acquire();
+    this.holdsScrollLock = true;
 
     this.scene = new Scene({
       id: "map",
@@ -321,7 +324,9 @@ export class TrackerMapComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    document.documentElement.style.overflow = this.savedOverflow;
+    if (this.holdsScrollLock) {
+      this.scrollLock.release();
+    }
     for (const controller of this.rtControllers.values()) {
       controller.tearDown();
     }
