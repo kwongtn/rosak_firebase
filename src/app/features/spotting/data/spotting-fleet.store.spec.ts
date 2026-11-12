@@ -1,4 +1,4 @@
-import { computed, effect, provideZonelessChangeDetection } from "@angular/core";
+import { PLATFORM_ID, computed, effect, provideZonelessChangeDetection } from "@angular/core";
 import {
   HttpTestingController,
   TestRequest,
@@ -78,6 +78,26 @@ describe("SpottingFleetStore", () => {
       variables: { lineId: "4" },
     });
     request.flush({ data: ANSWER });
+  });
+
+  it("reads on the server like in the browser, which is what lets SSR wait for it and ship it", async () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        { provide: PLATFORM_ID, useValue: "server" },
+      ],
+    });
+    store = TestBed.inject(SpottingFleetStore);
+    httpMock = TestBed.inject(HttpTestingController);
+
+    store.forLine("4");
+    TestBed.tick();
+    fleetRequests("4")[0].flush({ data: ANSWER });
+    await settle();
+
+    expect(store.forLine("4").data()).toEqual(ANSWER);
   });
 
   it("asks once per line however many pages read it, and again only for another line", () => {

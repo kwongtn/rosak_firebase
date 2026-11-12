@@ -229,6 +229,12 @@ describe("LineOverviewPage", () => {
       expect(fleetRequests()).toHaveLength(0);
     });
 
+    it("asks for the fleet on the server too, once: the server HTML and TransferState carry it", async () => {
+      await render("4", "server");
+
+      expect(fleetRequests("4")).toHaveLength(1);
+    });
+
     it("asks again behind the data when the line's read is more than a minute old", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       await render("4", "browser", "/", async () => {
