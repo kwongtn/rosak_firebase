@@ -1,22 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ImageCompressionService } from "./image-compression.service";
+import { MAX_EDGE, ImageCompressionService } from "./image-compression.service";
 import { stripGps } from "./strip-gps.util";
 
-/** A decoded 1000 x 1000 image; the canvas below turns every draw into `width * height / 100` bytes. */
+/** A decoded 1000 x 1000 image; the canvas below turns every encode into `width * height / 100` bytes. */
 const NATURAL = 1000;
 const BYTES_PER_PIXEL = 0.01;
-
-/** Stands in for a decoded `<img>`: jsdom decodes nothing, so `src` just fires `onload`. */
-class FakeImage {
-  onload: (() => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  naturalWidth = NATURAL;
-  naturalHeight = NATURAL;
-  set src(_value: string) {
-    queueMicrotask(() => this.onload?.());
-  }
-}
+/** The quality `resizeToSize` encodes at by default; the fake encoder's size scales with `quality / this`. */
+const DEFAULT_QUALITY = 0.85;
 
 /**
  * A big-endian or little-endian Exif TIFF block: IFD0 {Make "Canon", Orientation, GPSInfo} and a GPS
@@ -82,33 +73,79 @@ const PNG = new Uint8Array([
 const bytesOf = async (file: Blob) => new Uint8Array(await file.arrayBuffer());
 const text = (bytes: Uint8Array) => String.fromCharCode(...bytes);
 
-/** What the canvas encoded for one draw: a tiny "JPEG" of `width * height / 100` bytes. */
-function encoded(width: number, height: number): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(Math.max(4, Math.round(width * height * BYTES_PER_PIXEL)));
+/** What the canvas encoded: a tiny "JPEG" of `width * height / 100` bytes at the default quality. */
+function encoded(
+  width: number,
+  height: number,
+  quality = DEFAULT_QUALITY,
+): Uint8Array<ArrayBuffer> {
+  const size = width * height * BYTES_PER_PIXEL * (quality / DEFAULT_QUALITY);
+  const out = new Uint8Array(Math.max(4, Math.round(size)));
   out.set([0xff, 0xd8], 0);
   out.set([0xff, 0xd9], out.length - 2);
   return out;
 }
 
+/** The Orientation of a file built by `exifJpeg`; 1 for any other file. */
+function orientationOf(bytes: Uint8Array): number {
+  // SOI, the APP1 header, "Exif", the TIFF header, the entry count and the Make entry come first.
+  const value = 2 + 4 + 6 + 8 + 2 + 12 + 8;
+  const exif = bytes.length > value + 1 && bytes[2] === 0xff && bytes[3] === 0xe1;
+  // The SHORT's low byte comes first in a little-endian file, last in a big-endian one.
+  return exif ? bytes[value] || bytes[value + 1] : 1;
+}
+
+/** A decoded image, as `createImageBitmap` resolves it. */
+interface FakeBitmap {
+  width: number;
+  height: number;
+  close: Mock<() => void>;
+}
+
 describe("ImageCompressionService", () => {
   let service: ImageCompressionService;
-  /** Every size the canvas was asked to encode, in order. */
-  let draws: { width: number; height: number }[];
+  /** The size the next photo is stored at, before any Exif rotation. */
+  let stored: { width: number; height: number };
+  /** jsdom has no decoder. This one turns a photo stored sideways when asked for `from-image`. */
+  let decode: Mock<(source: Blob, options?: ImageBitmapOptions) => Promise<FakeBitmap>>;
+  /** Every bitmap the decoder handed out. */
+  let bitmaps: FakeBitmap[];
+  let drawImage: Mock<(...args: unknown[]) => void>;
+  /** Every size and quality the canvas was asked to encode, in order. */
+  let encodes: { width: number; height: number; quality: number | undefined }[];
+  let canvases: HTMLCanvasElement[];
 
   beforeEach(() => {
     service = new ImageCompressionService();
-    draws = [];
-    vi.stubGlobal("Image", FakeImage);
+    stored = { width: NATURAL, height: NATURAL };
+    bitmaps = [];
+    encodes = [];
+    canvases = [];
+    drawImage = vi.fn();
+    decode = vi.fn(async (source, options) => {
+      const turned =
+        options?.imageOrientation === "from-image" && orientationOf(await bytesOf(source)) >= 5;
+      const bitmap = {
+        width: turned ? stored.height : stored.width,
+        height: turned ? stored.width : stored.height,
+        close: vi.fn(),
+      };
+      bitmaps.push(bitmap);
+      return bitmap;
+    });
+    vi.stubGlobal("createImageBitmap", decode);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      drawImage: vi.fn(),
+      drawImage,
     } as unknown as CanvasRenderingContext2D);
     vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
       this: HTMLCanvasElement,
       callback: BlobCallback,
       type?: string,
+      quality?: number,
     ) {
-      draws.push({ width: this.width, height: this.height });
-      callback(new Blob([encoded(this.width, this.height)], { type }));
+      canvases.push(this);
+      encodes.push({ width: this.width, height: this.height, quality });
+      callback(new Blob([encoded(this.width, this.height, quality)], { type }));
     });
   });
 
@@ -204,46 +241,136 @@ describe("ImageCompressionService", () => {
       await expect(service.resizeToSize(file(plainJpeg()), 1_000_000)).rejects.toThrow(
         "could not re-encode",
       );
+      // The decoded pixels are freed on the way out, whatever happens next.
+      expect(bitmaps[0].close).toHaveBeenCalledOnce();
     });
 
-    it("stops at the first draw when the photo already fits", async () => {
-      await service.resizeToSize(file(plainJpeg()), 1_000_000);
+    describe("decoding", () => {
+      it("decodes a phone photo that is stored sideways once, upright, and leaves the Exif Orientation at 1", async () => {
+        // Orientation 6: the pixels are stored 1500 x 1000 and the photo is shown 1000 x 1500.
+        stored = { width: 1500, height: 1000 };
 
-      expect(draws).toEqual([{ width: NATURAL, height: NATURAL }]);
+        const out = await service.resizeToSize(file(exifJpeg({ orientation: 6 })), 1_000_000);
+
+        // The decoder is asked to apply the orientation, and does, once ...
+        expect(decode).toHaveBeenCalledOnce();
+        expect(decode.mock.calls[0][1]).toEqual({ imageOrientation: "from-image" });
+        // ... so the canvas is the upright size and the bitmap goes onto it as it is: no second turn.
+        expect(drawImage).toHaveBeenCalledExactlyOnceWith(bitmaps[0], 0, 0, 1000, 1500);
+        expect(encodes).toEqual([{ width: 1000, height: 1500, quality: DEFAULT_QUALITY }]);
+        // ... and a viewer that reads the re-attached Exif must not turn it again either.
+        expect(orientationOf(await bytesOf(out))).toBe(1);
+      });
+
+      it("decodes once and frees the bitmap, even when the result needs a second encode", async () => {
+        await service.resizeToSize(file(plainJpeg()), 9_000);
+
+        expect(decode).toHaveBeenCalledOnce();
+        expect(drawImage).toHaveBeenCalledOnce();
+        expect(bitmaps[0].close).toHaveBeenCalledOnce();
+      });
+
+      it("decodes again without the orientation option in a browser that rejects its value", async () => {
+        decode.mockRejectedValueOnce(
+          new TypeError("The provided value 'from-image' is not a valid enum value"),
+        );
+        const input = file(plainJpeg());
+
+        const out = await service.resizeToSize(input, 1_000_000);
+
+        expect(decode).toHaveBeenCalledTimes(2);
+        expect(decode).toHaveBeenNthCalledWith(1, input, { imageOrientation: "from-image" });
+        expect(decode).toHaveBeenNthCalledWith(2, input);
+        expect(await bytesOf(out)).toEqual(encoded(NATURAL, NATURAL));
+      });
+
+      it("rejects without a second try when the browser cannot decode the photo (HEIC)", async () => {
+        decode.mockRejectedValue(
+          new DOMException("The source image could not be decoded.", "InvalidStateError"),
+        );
+
+        await expect(
+          service.resizeToSize(file(plainJpeg(), "image/heic", "IMG_0001.heic"), 1_000_000),
+        ).rejects.toThrow("could not be decoded");
+        expect(decode).toHaveBeenCalledOnce();
+        expect(encodes).toEqual([]);
+      });
+
+      it("frees the bitmap and rejects when the browser gives no 2d context", async () => {
+        vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+
+        await expect(service.resizeToSize(file(plainJpeg()), 1_000_000)).rejects.toThrow(
+          "could not allocate a canvas",
+        );
+        expect(bitmaps[0].close).toHaveBeenCalledOnce();
+      });
     });
 
-    it("takes several steps to reach a size limit, and the image lands at or under it", async () => {
-      const limit = 3_000; // the full size is 10,000 bytes
-      const input = exifJpeg({ orientation: 1, gps: false });
-      const exifSize = ((input[4] << 8) | input[5]) + 2; // APP1 length field, plus the marker
+    describe("size", () => {
+      it.each([
+        ["a large landscape PNG", 8000, 6000, MAX_EDGE, 3072],
+        ["a tall photo", 3000, 9000, 1365, MAX_EDGE],
+        ["a photo that is exactly at the cap", MAX_EDGE, 2048, MAX_EDGE, 2048],
+        ["a small photo, which is not enlarged", 800, 600, 800, 600],
+      ])("keeps the aspect ratio of %s and caps its longest edge", async (_name, w, h, cw, ch) => {
+        stored = { width: w, height: h };
 
-      const out = await service.resizeToSize(file(input), limit);
+        const out = await service.resizeToSize(file(PNG, "image/png", "scan.png"), 9_000_000);
 
-      // The first draw is the full-size one; the search then narrows in on the limit.
-      expect(draws.length).toBeGreaterThan(3);
-      expect(draws.length).toBeLessThan(15);
-      expect(draws[0]).toEqual({ width: NATURAL, height: NATURAL });
-      // The limit holds the canvas output; the re-attached Exif segment comes on top of it.
-      expect(out.size - exifSize).toBeLessThanOrEqual(limit);
-      expect(out.size - exifSize).toBeGreaterThan(limit * 0.9);
-    });
+        expect(drawImage).toHaveBeenCalledExactlyOnceWith(bitmaps[0], 0, 0, cw, ch);
+        expect(encodes).toEqual([{ width: cw, height: ch, quality: DEFAULT_QUALITY }]);
+        expect(await bytesOf(out)).toEqual(encoded(cw, ch));
+        expect([out.name, out.type]).toEqual(["scan.jpg", "image/jpeg"]);
+      });
 
-    it("keeps the last size that fit when the search ends on one that was too big", async () => {
-      // The search steps through 500, 750, 625, 563, 532, 547, 555, 551 and ends on 549 px, which
-      // encodes 3,014 bytes: one over. The step before it, 547 px, is 2,992 bytes.
-      const limit = 3_010;
+      it("encodes once when the photo already fits", async () => {
+        await service.resizeToSize(file(plainJpeg()), 1_000_000);
 
-      const out = await service.resizeToSize(file(plainJpeg()), limit);
+        expect(encodes).toEqual([{ width: NATURAL, height: NATURAL, quality: DEFAULT_QUALITY }]);
+      });
 
-      expect(out.size).toBe(2_992);
-    });
-  });
+      it("encodes again, one quality step lower and from the same canvas, when the first is over the limit", async () => {
+        const limit = 9_000; // the first encode is 10,000 bytes, the second 8,235
 
-  describe("resizeImage", () => {
-    it("scales to the width limit and keeps the aspect ratio", async () => {
-      await service.resizeImage(file(plainJpeg()), Infinity, 500);
+        const out = await service.resizeToSize(file(plainJpeg()), limit);
 
-      expect(draws).toEqual([{ width: 500, height: 500 }]);
+        expect(encodes).toHaveLength(2);
+        expect(encodes.map(({ width, height }) => [width, height])).toEqual([
+          [NATURAL, NATURAL],
+          [NATURAL, NATURAL],
+        ]);
+        expect(encodes[0].quality).toBe(DEFAULT_QUALITY);
+        expect(encodes[1].quality).toBeCloseTo(0.7);
+        expect(canvases[1]).toBe(canvases[0]);
+        expect(out.size).toBe(8_235);
+        expect(out.size).toBeLessThanOrEqual(limit);
+      });
+
+      it("counts the limit without the re-attached Exif segment", async () => {
+        const input = exifJpeg({ orientation: 1, gps: false });
+        const exifSize = ((input[4] << 8) | input[5]) + 2; // APP1 length field, plus the marker
+
+        const out = await service.resizeToSize(file(input), 10_000);
+
+        expect(encodes).toHaveLength(1);
+        expect(out.size).toBe(10_000 + exifSize);
+      });
+
+      it("rejects when even the lower quality is over the limit", async () => {
+        await expect(service.resizeToSize(file(plainJpeg()), 5_000)).rejects.toThrow(
+          "still over 5000 bytes",
+        );
+        expect(encodes).toHaveLength(2);
+        expect(decode).toHaveBeenCalledOnce();
+      });
+
+      it("empties its canvas when it is done, and when it fails", async () => {
+        await service.resizeToSize(file(plainJpeg()), 9_000);
+        await expect(service.resizeToSize(file(plainJpeg()), 5_000)).rejects.toThrow();
+
+        expect(canvases).toHaveLength(4);
+        expect(canvases.map(({ width, height }) => width + height)).toEqual([0, 0, 0, 0]);
+      });
     });
   });
 });

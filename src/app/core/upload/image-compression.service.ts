@@ -1,5 +1,11 @@
 import { Injectable } from "@angular/core";
 
+/** The longest edge, in pixels, of a re-encoded photo. 4096 x 4096 (16.7 MP) is the canvas area iOS
+ * Safari allowed before iOS 18, and it keeps one retry at a lower quality enough for the picker's
+ * 9 MB: in Chromium, uniform RGB noise (the JPEG worst case) at that size is 11.95 MB at quality
+ * 0.85 and 8.82 MB at 0.7, and a photo is several times smaller. */
+export const MAX_EDGE = 4096;
+
 /**
  * Client-side image resize/compression, ported from
  * src/app/services/image-compression.service.ts. Used to shrink spotting-report
@@ -7,21 +13,12 @@ import { Injectable } from "@angular/core";
  */
 @Injectable({ providedIn: "root" })
 export class ImageCompressionService {
-  private loadImage(src: string): Promise<HTMLImageElement> {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = (e) => reject(e);
-      img.src = src;
-    });
-  }
-
   /** Preserves the original JPEG's EXIF (APP1) segment, since canvas re-encoding drops it. Its GPS
    * is removed later, when ImageUploadService sends the file (see stripGps). The Orientation tag is
-   * reset to 1: drawing the image on a canvas already applied it to the pixels, so keeping it would
-   * rotate the photo a second time in a viewer that reads EXIF. Resolves to an empty Blob when
-   * there is no usable segment (a PNG, or a JPEG with none or cut short) and never waits on bytes
-   * that are not there. */
+   * reset to 1: the bitmap was decoded with it already applied to the pixels (see decode), so
+   * keeping it would rotate the photo a second time in a viewer that reads EXIF. Resolves to an
+   * empty Blob when there is no usable segment (a PNG, or a JPEG with none or cut short) and never
+   * waits on bytes that are not there. */
   private async retrieveExif(blob: Blob): Promise<Blob> {
     const SOI = 0xffd8;
     const SOS = 0xffda;
@@ -86,96 +83,84 @@ export class ImageCompressionService {
     });
   }
 
-  private async fileToDataUrl(file: File | Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = reject;
-      reader.onload = (e) => resolve(e.target?.result as string);
-      reader.readAsDataURL(file);
-    });
+  /** Decodes `file` once, upright. `imageOrientation: "from-image"` applies the Exif orientation
+   * to the pixels, so nothing may rotate them again. A browser that predates the value rejects it
+   * with a TypeError; its default decode applies the orientation too. Any other error (a format
+   * the browser cannot decode, such as HEIC) is final. */
+  private async decode(file: File): Promise<ImageBitmap> {
+    try {
+      return await createImageBitmap(file, { imageOrientation: "from-image" });
+    } catch (error) {
+      if (error instanceof TypeError) {
+        return createImageBitmap(file);
+      }
+      throw error;
+    }
   }
 
-  async resizeImage(
-    file: File,
-    maxHeight = Infinity,
-    maxWidth = Infinity,
-    format = "jpeg",
-    quality = 0.8,
-  ): Promise<File> {
-    const img = await this.loadImage(await this.fileToDataUrl(file));
-
-    let width = img.naturalWidth;
-    let height = img.naturalHeight;
-    if (width > maxWidth) {
-      height *= maxWidth / width;
-      width = maxWidth;
+  /** Draws the decoded `file` onto a canvas whose longest edge is at most MAX_EDGE. */
+  private async draw(file: File): Promise<HTMLCanvasElement> {
+    const bitmap = await this.decode(file);
+    try {
+      const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) {
+        throw new Error("The browser could not allocate a canvas for the image");
+      }
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } finally {
+      // The decoded pixels are the big allocation (48 MP is 192 MB): free them now, not at a GC.
+      bitmap.close();
     }
-    if (height > maxHeight) {
-      width *= maxHeight / height;
-      height = maxHeight;
-    }
+  }
 
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, `image/${format}`, quality),
+  private encode(canvas: HTMLCanvasElement, format: string, quality: number): Promise<Blob> {
+    return new Promise((resolve, reject) =>
+      canvas.toBlob(
+        (blob) =>
+          // The browser gives up on an image it cannot allocate (a huge canvas, low memory).
+          blob ? resolve(blob) : reject(new Error("The browser could not re-encode the image")),
+        `image/${format}`,
+        quality,
+      ),
     );
-    if (!blob) {
-      // The browser gives up on an image it cannot allocate (a huge canvas, low memory).
-      throw new Error("The browser could not re-encode the image");
-    }
-    // The bytes are what the canvas encoded, whatever the source was: a PNG in becomes a JPEG out,
-    // and the backend names the stored file by its extension, so `photo.png` becomes `photo.jpg`.
-    const name =
-      blob.type === "image/jpeg" && !/\.jpe?g$/i.test(file.name)
-        ? `${file.name.replace(/\.[^./\\]*$/, "")}.jpg`
-        : file.name;
-    return new File([blob], name, { type: blob.type });
   }
 
-  /** Binary-searches a resize factor until the re-encoded image lands at/under maxSizeBytes. The
-   * Exif segment re-attached afterwards (up to 64 KB) comes on top of that size. */
+  /** Decodes the photo once, draws it with its longest edge capped at MAX_EDGE and encodes that
+   * canvas once. Only a result still over `maxSizeBytes` is encoded again, from the same canvas,
+   * one quality step lower (0.85 to 0.7), and one that is still over rejects. The Exif segment
+   * re-attached afterwards (up to 64 KB) comes on top of that size. Rejects too when the browser
+   * cannot decode or encode the image. */
   async resizeToSize(
     file: File,
     maxSizeBytes: number,
     quality = 0.85,
     format = "jpeg",
   ): Promise<File> {
-    const img = await this.loadImage(await this.fileToDataUrl(file));
-
-    let output = await this.resizeImage(file, img.naturalHeight, img.naturalWidth, format, quality);
-    if (output.size <= maxSizeBytes) {
-      return this.copyExif(file, output);
-    }
-
-    let top = 100;
-    let bottom = 0;
-    let fitting: File | undefined;
-
-    while (true) {
-      const pct = (top + bottom) / 2;
-      output = await this.resizeImage(
-        file,
-        Math.ceil(img.naturalHeight * (pct / 100)),
-        Math.ceil(img.naturalWidth * (pct / 100)),
-        format,
-        quality,
-      );
-
-      if (output.size > maxSizeBytes) {
-        top = pct;
-      } else {
-        bottom = pct;
-        fitting = output;
+    const canvas = await this.draw(file);
+    try {
+      let blob = await this.encode(canvas, format, quality);
+      if (blob.size > maxSizeBytes) {
+        blob = await this.encode(canvas, format, quality - 0.15);
+        if (blob.size > maxSizeBytes) {
+          throw new Error(`The image is still over ${maxSizeBytes} bytes at the lower quality`);
+        }
       }
-
-      if (Math.ceil(top) === Math.ceil(bottom)) {
-        // The last step can be one that was still too big: hand back the last one that fit.
-        return this.copyExif(file, fitting ?? output);
-      }
+      // The bytes are what the canvas encoded, whatever the source was: a PNG in becomes a JPEG
+      // out, and the backend names the stored file by its extension, so `photo.png` becomes
+      // `photo.jpg`.
+      const name =
+        blob.type === "image/jpeg" && !/\.jpe?g$/i.test(file.name)
+          ? `${file.name.replace(/\.[^./\\]*$/, "")}.jpg`
+          : file.name;
+      return await this.copyExif(file, new File([blob], name, { type: blob.type }));
+    } finally {
+      // iOS Safari keeps a canvas's pixels until a GC, and the picker may compress several photos.
+      canvas.width = canvas.height = 0;
     }
   }
 }

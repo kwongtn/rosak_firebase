@@ -92,7 +92,10 @@ describe("PhotoPickerComponent", () => {
   });
 
   it("uploads the original as it is when a big photo cannot be compressed", async () => {
-    resizeToSize.mockRejectedValue(new Event("error"));
+    // What createImageBitmap rejects with for a format the browser cannot decode.
+    resizeToSize.mockRejectedValue(
+      new DOMException("The source image could not be decoded.", "InvalidStateError"),
+    );
     const big = new File([new Uint8Array(9_000_001)], "IMG_0004.heic", { type: "image/heic" });
 
     await pick(big);

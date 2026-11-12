@@ -108,7 +108,8 @@ export class PhotoPickerComponent {
             list.map((f) => (f === entry ? { ...f, file: compressed, isCompressed: true } : f)),
           );
         } catch {
-          // The browser cannot decode this format (e.g. HEIC): upload the original as it is.
+          // The browser cannot decode this format (e.g. HEIC), or cannot bring the photo under the
+          // limit: upload the original as it is.
           this.files.update((list) =>
             list.map((f) => (f === entry ? { ...f, toCompress: false } : f)),
           );
