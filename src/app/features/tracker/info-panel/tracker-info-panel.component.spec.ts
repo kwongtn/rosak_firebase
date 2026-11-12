@@ -415,4 +415,18 @@ describe("TrackerInfoPanelComponent with a large layer", () => {
     );
     expect(panel.copied()).toBe(false);
   });
+
+  it("lets a JSON that cannot be built reach the error handler instead of blaming the clipboard", async () => {
+    await openStops(range(3));
+    const writeText = vi.fn();
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.spyOn(JSON, "stringify").mockImplementationOnce(() => {
+      throw new RangeError("Invalid string length");
+    });
+
+    await expect(panel.onCopyJson()).rejects.toThrow("Invalid string length");
+
+    expect(writeText).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
 });

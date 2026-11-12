@@ -662,8 +662,11 @@ export class TrackerInfoPanelComponent {
   }
 
   protected async onCopyJson(): Promise<void> {
+    // Outside the try: only the clipboard refusing is an expected failure. A stringify error (a feed
+    // too big for one string) is a bug to report, not a toast.
+    const text = JSON.stringify(this.jsonValue(), null, 2);
     try {
-      await navigator.clipboard.writeText(JSON.stringify(this.jsonValue(), null, 2));
+      await navigator.clipboard.writeText(text);
     } catch {
       // Expected when the browser refuses clipboard access (a denied permission, or no
       // `navigator.clipboard` outside a secure context): the download still works.
