@@ -34,9 +34,12 @@
     and handed to the browser by the SSR transfer cache, so the browser makes no Firestore request
     on a first load. The read gives up after 5 s on the server, so a stalled Firestore cannot hold
     the render, and after 20 s in the browser, so a slow link ends in the error state with its
-    Retry button. When the server read fails, the server renders the error state, nothing enters
-    the transfer cache, and the browser reads again. There is no live listener: a remote edit shows
-    on the next visit.
+    Retry button. When the server read fails (anything but a missing document, which is the empty
+    state), the server renders the error state, answers **503** through `RESPONSE_INIT` (so an edge
+    cache that stores only 200s never keeps the error page and a crawler tries again later) and
+    puts nothing in the transfer cache; the browser then reads again, its first pass shows the
+    skeleton, and it hydrates without error. There is no live listener: a remote edit shows on the
+    next visit.
   - Page meta: the constructor sets `description`, `og:title`, `og:description` and `og:type` via
     `Meta.updateTag`. They are in the server HTML, so link-preview scrapers (WhatsApp, Telegram)
     see them beside the site-wide `og:site_name`, `og:image` (`share-card.png`), `og:image:alt` and

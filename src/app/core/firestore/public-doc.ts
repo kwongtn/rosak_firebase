@@ -1,5 +1,5 @@
 import { HttpContext, HttpErrorResponse, httpResource } from "@angular/common/http";
-import { computed } from "@angular/core";
+import { RESPONSE_INIT, computed, effect, inject } from "@angular/core";
 
 import { environment } from "../../../environments/environment";
 import { injectIsBrowser } from "../composables/is-browser";
@@ -50,9 +50,14 @@ const BROWSER_TIMEOUT_MS = 20_000;
  * transfer cache hands the answer to the browser. The security rules allow anyone to read
  * `public/**`, so the request carries no token and no API key (a key restricted to the site's
  * referrers would fail on the server, which sends none).
+ *
+ * On the server a failed read (anything but a missing document) also makes the response a 503, so
+ * an edge cache that stores only 200s never keeps the error page and a crawler retries later. The
+ * browser reads again on its own, as errors are not part of the transfer cache.
  */
 export function publicDocResource<T>(name: string) {
   const timeout = injectIsBrowser() ? BROWSER_TIMEOUT_MS : SERVER_TIMEOUT_MS;
+  const responseInit = inject(RESPONSE_INIT);
   const resource = httpResource(
     () => ({
       url: `${DOCUMENTS_URL}/public/${name}`,
@@ -69,6 +74,13 @@ export function publicDocResource<T>(name: string) {
     const error = resource.isLoading() ? undefined : resource.error();
     return error !== undefined && !(error instanceof HttpErrorResponse && error.status === 404);
   });
+  if (responseInit) {
+    effect(() => {
+      if (isError()) {
+        responseInit.status = 503;
+      }
+    });
+  }
   return {
     /** The document, or `undefined` while the first read runs, after an error, or when it does
      * not exist. */

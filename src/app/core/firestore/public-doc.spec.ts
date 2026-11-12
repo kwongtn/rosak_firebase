@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import {
   Injector,
   PLATFORM_ID,
+  RESPONSE_INIT,
   type StaticProvider,
   provideZonelessChangeDetection,
   runInInjectionContext,
@@ -135,6 +136,45 @@ describe("publicDocResource", () => {
     doc.set({ title: "New" });
     expect(doc.data()).toEqual({ title: "New" });
     expect(doc.isLoading()).toBe(false);
+  });
+
+  describe("on the server", () => {
+    /** The SSR engine's per-request response init; `status` stays unset for a 200. */
+    function server() {
+      const init: ResponseInit = {};
+      return { init, provider: { provide: RESPONSE_INIT, useValue: init } };
+    }
+
+    it("answers 503 when the read fails, so an error page is neither cached nor indexed", async () => {
+      const { init, provider } = server();
+      const { request } = create(provider);
+      expect(init.status).toBeUndefined();
+
+      request.flush("boom", { status: 500, statusText: "Server Error" });
+      await settle();
+
+      expect(init.status).toBe(503);
+    });
+
+    it("keeps the 200 for a document that is there", async () => {
+      const { init, provider } = server();
+      const { request } = create(provider);
+
+      request.flush({ fields: { title: { stringValue: "Hello" } } });
+      await settle();
+
+      expect(init.status).toBeUndefined();
+    });
+
+    it("keeps the 200 for a document that is missing", async () => {
+      const { init, provider } = server();
+      const { request } = create(provider);
+
+      request.flush({ error: { code: 404 } }, { status: 404, statusText: "Not Found" });
+      await settle();
+
+      expect(init.status).toBeUndefined();
+    });
   });
 });
 
