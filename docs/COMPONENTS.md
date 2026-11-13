@@ -329,6 +329,18 @@ other components still use raw palette utilities.
   `expectNoAxeViolations(fixture)`; `src/testing/naive-myt.ts` holds the naive Kuala Lumpur time fixtures (`naiveMyt`, `mytInstant`, `SPEC_ZONES`): axe-core with structural rules only (names, roles, ARIA, forms,
   list structure); jsdom has no layout, so contrast and target size belong to the browser passes.
   Await it after `detectChanges()`.
+- **Server-render specs**: `renderOnServer()` in `src/testing/server-render.ts` runs a component
+  through the real server path (`renderApplication` with `provideClientHydration`; DOM emulation
+  off, so it reuses the shared jsdom document and puts its head back afterwards) against a
+  recording backend. Its options carry the response `init` and extra `providers`. It returns the
+  HTML, the requests, the URLs left in TransferState and the response `init` (a page's 503 lands
+  there). `sentBody()` and `reparsedBody()` give the body as the server sent it and as a browser's
+  parser rebuilds it: they differ exactly when hydration would fail with NG0500 (a `<p>` in a
+  `<p>`, a `<div>` in a `<p>`, a table row without `<tbody>`), which a `TestBed` spec cannot see.
+  A page that needs the shell removed does it with `TestBed.overrideComponent` before rendering.
+  Used by the /about and /gdpr page specs and `core/firestore/public-doc.server.spec.ts`;
+  `src/testing/firestore-rest.ts` (`restDocument`, `flushPublicDoc`) encodes a plain document into
+  the Firestore REST API's typed JSON for them.
 
 **Content models coexist by design:**
 
@@ -600,9 +612,9 @@ service, LLM client, or embeddings store.
    yields alt-text, duplicate detection, and moderation for all three and for console's review
    queue. `ImageUploadService.withoutGps()` is already one such pre-upload hook.
 3. **Shared "CMS AI editor" for gdpr + about.** Both are a single Firestore doc with the same
-   `_data` + `computed()` shape (gdpr read-only, about with an in-page admin editor); one
-   schema-aware drafting tool over `PublicGdprDocument`/`PublicAboutDocument` covers both with no
-   page changes.
+   `publicDocResource` + `computed()` projections shape (gdpr read-only, about with an in-page
+   admin editor); one schema-aware drafting tool over `PublicGdprDocument`/`PublicAboutDocument`
+   covers both with no page changes.
 4. **Missing component — a provider-agnostic LLM/embedding gateway** (auth, rate-limiting, caching),
    injectable like `GraphQLClient`/`ToastService`. Prerequisite for 1–3 and every per-feature AI
    idea.

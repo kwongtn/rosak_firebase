@@ -44,8 +44,8 @@
     `Meta.updateTag`. They are in the server HTML, so link-preview scrapers (WhatsApp, Telegram)
     see them beside the site-wide `og:site_name`, `og:image` (`share-card.png`), `og:image:alt` and
     `twitter:card` from `index.html`.
-  - Template signals: `isLoading`, `isError` (+ `retry()`), `data` (read-only projection of `_data`,
-    passed to the editor as `initial`), `aboutProject`, `projects` (display-filtered, query-matched,
+  - Template signals: `isLoading`, `isError` (+ `retry()`), `data` (the resource's decoded
+    document, passed to the editor as `initial`), `aboutProject`, `projects` (display-filtered, query-matched,
     sorted oldest-first by `startDate`), `personnel` (display-filtered, query-matched, sorted by
     `order`, `socials` normalized), `activePersonnel` / `retiredPersonnel` (split on `retired`),
     `techStacks`, `communityProjects`, `isEmptyDoc`, `noResults`, `sectionLinks` (jump targets, only
@@ -55,7 +55,8 @@
 - **Dependencies:**
   - `core/firestore/public-doc.ts`: `publicDocResource()` (the read) and its typed-JSON decoder.
     The REST read carries no token and no API key (and is marked `ANONYMOUS`, as every public
-    cacheable read is); the security rules allow anyone to read `public/**`.
+    cacheable read is). The deployed Firestore rules (the repo holds no rules file) allow anyone to
+    read `public/**`: `match /public/{document=**} { allow read; … }`.
   - `SAVE_ABOUT_DOC` (exported from `about.page.ts`): an `InjectionToken` whose root factory does
     the write. It loads `firebase/firestore` with a dynamic `import()` on the first save, so only
     an admin who saves downloads the Firestore SDK chunk; `firebase/app` (`getApps`/`initializeApp`)
@@ -201,14 +202,19 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
 - **Specs:** `about.page.spec.ts` answers the REST read with `HttpTestingController` through
   `flushPublicDoc()` (`src/testing/firestore-rest.ts`, which encodes a plain doc into the REST
   API's typed JSON, or answers 404 or an error status) and provides a spy for `SAVE_ABOUT_DOC`; no
-  module mocks. `afterEach` runs `httpMock.verify()`, so a second read fails the spec.
-  `about.page.save.spec.ts` covers the real `SAVE_ABOUT_DOC` factory (the `public/about` path, the
-  payload, starting the app when none exists, a refused write reaching the caller) with the only
-  module mocks, `firebase/app` and `firebase/firestore`, inside the `vi.resetModules()` pair.
-  `core/firestore/public-doc.server.spec.ts` runs the real server render (`renderApplication`) and
-  pins one read, the text in the HTML, the answer in TransferState, and the 503 on a failed read.
-  Editor behaviour (draft
-  from `initial`, emitted doc, Cancel, saving lock, per-person socials) is in
+  module mocks. `afterEach` runs `httpMock.verify()`, so a second read fails the spec. A refused
+  write is covered there: a "Save failed" toast, the editor still open with the draft, the old
+  document still shown, no read-back. `about.page.save.spec.ts` covers the real `SAVE_ABOUT_DOC`
+  factory (the `public/about` path, the payload, starting the app when none exists, a refused write
+  reaching the caller) with the only module mocks, `firebase/app` and `firebase/firestore`, inside
+  the `vi.resetModules()` pair.
+  `about.page.server.spec.ts` renders the real template through the server path
+  (`renderOnServer`, `src/testing/server-render.ts`) with the shell removed, and pins one read, the
+  document's text and the meta tags in the HTML (not the skeleton), the answer in TransferState,
+  the 503 on a failed read, the 200 with the empty message for a missing document, and that a
+  browser's parser rebuilds the body the server sent (NG0500 otherwise).
+  `core/firestore/public-doc.server.spec.ts` pins the same flow for the resource alone.
+  Editor behaviour (draft from `initial`, emitted doc, Cancel, saving lock, per-person socials) is in
   `editor/about-editor.component.spec.ts`. Pure helpers, including `formatProjectStart`, are in
   `data/about-edit.util.spec.ts`. `ui/avatar/avatar.spec.ts` covers `initialsOf` and the fallback;
   `ui/external-link-icon/external-link-icon.spec.ts` covers the arrow.
@@ -227,8 +233,12 @@ sm:grid-cols-2 lg:grid-cols-3`), so each edit cell lines up with the card it pro
   avatars are not mirrored (personal photos stay out of the repo, so removing one stays a one-field
   edit) and are hot-linked at full size: 3.18 MB for four 48 px circles, 2.4 MB of it one imgur
   photo. Each host serves a small variant: imgur's `b` suffix (160 px), GitHub's `&s=96`, Google's
-  `=s96`. Both are admin edits in the in-page editor. The document has no community projects
-  today (`communityProjects` is empty), so there are no community icons to mirror.
+  `=s96`. Both are admin edits in the in-page editor. The way to self-host the avatars without
+  putting photos in git is an editor upload to Firebase Storage that stores the path (a new editor
+  feature). The document has no community projects today (`communityProjects` is empty), so there
+  are no community icons to mirror. The icons use plain `<img>` with fixed `width`/`height`, not
+  `NgOptimizedImage`: there is no image loader to build a `srcset` from, so the directive would add
+  only dev warnings.
 - **Editor inputs rely on placeholders:** most editor fields (project name, description, date, person
   name, order, title, avatar URL, social name and link, tech-stack and community-project fields) have
   a `placeholder` but no `<label>` or `aria-label`. Only the About textarea, the Status select, the

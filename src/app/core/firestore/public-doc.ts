@@ -47,9 +47,10 @@ const BROWSER_TIMEOUT_MS = 20_000;
 /**
  * One read of the public CMS document `public/<name>` over the Firestore REST API, so a page needs
  * no Firestore SDK. It is an `httpResource` GET: the server renders the document and the SSR
- * transfer cache hands the answer to the browser. The security rules allow anyone to read
- * `public/**`, so the request carries no token and no API key (a key restricted to the site's
- * referrers would fail on the server, which sends none).
+ * transfer cache hands the answer to the browser. The deployed Firestore rules (the repo holds no
+ * rules file) let anyone read `public/**`: `match /public/{document=**} { allow read; … }`. So the
+ * request carries no token and no API key (a key restricted to the site's referrers would fail on
+ * the server, which sends none).
  *
  * On the server a failed read (anything but a missing document) also makes the response a 503, so
  * an edge cache that stores only 200s never keeps the error page and a crawler retries later. The
