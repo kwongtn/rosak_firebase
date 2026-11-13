@@ -106,7 +106,8 @@ describe("ImageCompressionService", () => {
   let service: ImageCompressionService;
   /** The size the next photo is stored at, before any Exif rotation. */
   let stored: { width: number; height: number };
-  /** jsdom has no decoder. This one turns a photo stored sideways when asked for `from-image`. */
+  /** jsdom has no decoder. This one turns a photo stored sideways unless it is asked for `none`:
+   * `from-image` is the HTML Standard's default, so a decode without options turns it too. */
   let decode: Mock<(source: Blob, options?: ImageBitmapOptions) => Promise<FakeBitmap>>;
   /** Every bitmap the decoder handed out. */
   let bitmaps: FakeBitmap[];
@@ -124,7 +125,7 @@ describe("ImageCompressionService", () => {
     drawImage = vi.fn();
     decode = vi.fn(async (source, options) => {
       const turned =
-        options?.imageOrientation === "from-image" && orientationOf(await bytesOf(source)) >= 5;
+        options?.imageOrientation !== "none" && orientationOf(await bytesOf(source)) >= 5;
       const bitmap = {
         width: turned ? stored.height : stored.width,
         height: turned ? stored.width : stored.height,
@@ -284,6 +285,22 @@ describe("ImageCompressionService", () => {
         expect(await bytesOf(out)).toEqual(encoded(NATURAL, NATURAL));
       });
 
+      it("turns a sideways photo once also when the browser has to be asked without the option", async () => {
+        stored = { width: 1500, height: 1000 };
+        decode.mockRejectedValueOnce(
+          new TypeError("The provided value 'from-image' is not a valid enum value"),
+        );
+
+        const out = await service.resizeToSize(file(exifJpeg({ orientation: 6 })), 1_000_000);
+
+        // The plain decode is upright too, so the bitmap goes onto the canvas as it is, and the
+        // Exif that is re-attached says so.
+        expect(decode).toHaveBeenCalledTimes(2);
+        expect(decode.mock.calls[1]).toHaveLength(1);
+        expect(drawImage).toHaveBeenCalledExactlyOnceWith(bitmaps[0], 0, 0, 1000, 1500);
+        expect(orientationOf(await bytesOf(out))).toBe(1);
+      });
+
       it("rejects without a second try when the browser cannot decode the photo (HEIC)", async () => {
         decode.mockRejectedValue(
           new DOMException("The source image could not be decoded.", "InvalidStateError"),
@@ -312,7 +329,7 @@ describe("ImageCompressionService", () => {
         ["a tall photo", 3000, 9000, 1365, MAX_EDGE],
         ["a photo that is exactly at the cap", MAX_EDGE, 2048, MAX_EDGE, 2048],
         ["a small photo, which is not enlarged", 800, 600, 800, 600],
-      ])("keeps the aspect ratio of %s and caps its longest edge", async (_name, w, h, cw, ch) => {
+      ])("draws %s, %i x %i, at %i x %i", async (_name, w, h, cw, ch) => {
         stored = { width: w, height: h };
 
         const out = await service.resizeToSize(file(PNG, "image/png", "scan.png"), 9_000_000);
