@@ -336,7 +336,8 @@ other components still use raw palette utilities.
   both right after the next rollout: the `age` header of `/methodology` (if the CDN is not purged, an
   edge copy can name pre-deploy chunks for up to its window), and that a GET with no `Accept-Encoding`
   still comes back without a `content-encoding`. The `ssr-smoke` CI job asks `/` and the main script for
-  gzip and expects a `cache-control` on `/` and `/methodology`. `runConfig` in `apphosting.yaml` (0 to 4
+  gzip, expects a `cache-control` on `/` and `/methodology`, and checks that `/share-card.png` comes back
+  with no `content-encoding`. `runConfig` in `apphosting.yaml` (0 to 4
   instances, concurrency 20, 1 CPU, 512 MiB) is unchanged, because its numbers are unmeasured: change
   them only after reading Cloud Run's request latency by revision, startup latency, memory utilization
   and instance count for a week or more (Cloud Run, `rosak-backend`, `us-central1`). The Firebase tools

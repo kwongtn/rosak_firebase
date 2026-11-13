@@ -233,6 +233,9 @@ jobs:
             curl -sS -o /dev/null -D "$RUNNER_TEMP/headers.txt" -H 'Accept-Encoding: gzip' "http://localhost:4000$path"
             if grep -qi '^content-encoding: gzip' "$RUNNER_TEMP/headers.txt"; then echo "$path -> gzip"; else echo "FAIL $path: not gzip-encoded"; fail=1; fi
           done
+          # An image is compressed already: the middleware must leave it alone.
+          code=$(curl -sS -o /dev/null -D "$RUNNER_TEMP/headers.txt" -w '%{http_code}' -H 'Accept-Encoding: gzip' http://localhost:4000/share-card.png)
+          if [ "$code" = 200 ] && ! grep -qi '^content-encoding:' "$RUNNER_TEMP/headers.txt"; then echo "/share-card.png -> $code, identity"; else echo "FAIL /share-card.png: HTTP $code, or encoded again"; fail=1; fi
 
           # Warning only: a malformed percent-encoding currently makes the SSR router throw and
           # answer 500 with the stack trace (F401). Make this a check once the server returns 400.
