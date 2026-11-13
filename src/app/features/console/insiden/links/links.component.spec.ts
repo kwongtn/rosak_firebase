@@ -18,6 +18,7 @@ import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../../shell/app-footer/app-footer.component";
 import { SocialMediaLinksComponent } from "./links.component";
 import { isSameMinute } from "../data/same-minute.util";
+import { mytInstant, SPEC_ZONES } from "../../../../../testing/naive-myt";
 /* The real app-nav/footer pull in browser-only services (ThemeService needs
  * matchMedia); the shell chrome is irrelevant to these specs, so swap in
  * empty stand-ins. */
@@ -915,33 +916,84 @@ describe("SocialMediaLinksComponent", () => {
     expect(callsFor("socialMediaLinks")).toHaveLength(0);
   });
 
-  it("keeps an approved row in the All view, LIVE and completed now on the Kuala Lumpur clock", async () => {
-    await initialLoadsSettled(asTestable(fixture));
-    const component = asTestable(fixture);
-    await switchToAllView();
-    requestMock.mockClear();
-    answerWrites();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-20T19:30:05Z"));
-    await renderRows([makeLink({ id: "a" }), makeLink({ id: "b" })]);
+  /**
+   * A local completion stamps `completedAt` with the Kuala Lumpur wall clock to the minute. The SSR
+   * server runs in UTC and a browser can be anywhere, so the stamp must not move with the zone the
+   * code runs in: 19:30:05 UTC is 03:30 the next day in Kuala Lumpur.
+   */
+  describe.each(SPEC_ZONES)("a local completion in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+    });
 
-    expect(await component.approveLink(makeLink({ id: "a" }))).toBe(true);
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
 
-    expect(component.links().map((l) => l.id)).toEqual(["a", "b"]);
-    expect(component.links()[0]).toEqual(
-      makeLink({
-        id: "a",
-        status: "LIVE",
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+    });
+
+    it("keeps an approved row in the All view, LIVE and completed now on the Kuala Lumpur clock", async () => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      answerWrites();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(mytInstant("2026-10-21", "03:30:05"));
+      await renderRows([makeLink({ id: "a" }), makeLink({ id: "b" })]);
+
+      expect(await component.approveLink(makeLink({ id: "a" }))).toBe(true);
+
+      expect(component.links().map((l) => l.id)).toEqual(["a", "b"]);
+      expect(component.links()[0]).toEqual(
+        makeLink({
+          id: "a",
+          status: "LIVE",
+          completed: true,
+          // The naive wall time the server would have written, to the minute the sheet prints.
+          completedAt: "2026-10-21T03:30",
+          // The mutation answers `ok` only, so the completing admin is not invented.
+          completedBy: null,
+        }),
+      );
+      expect(component.links()[1]).toEqual(makeLink({ id: "b" }));
+      expect(callsFor("socialMediaLinks")).toHaveLength(0);
+    });
+
+    it("markCompleted patches the row in the All view and keeps the first completion of a done row", async () => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      answerWrites();
+      const done = makeLink({
+        id: "done",
         completed: true,
-        // 19:30:05 UTC is 03:30 the next day in Kuala Lumpur: the naive wall time the server
-        // would have written (to the minute the sheet prints), whatever zone this browser runs in.
-        completedAt: "2026-10-21T03:30",
-        // The mutation answers `ok` only, so the completing admin is not invented.
-        completedBy: null,
-      }),
-    );
-    expect(component.links()[1]).toEqual(makeLink({ id: "b" }));
-    expect(callsFor("socialMediaLinks")).toHaveLength(0);
+        completedAt: "2026-08-02T12:00:00",
+        completedBy: "Zul",
+      });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(mytInstant("2026-10-21", "03:30:05"));
+      await renderRows([makeLink({ id: "todo", status: "LIVE" }), done]);
+
+      await component.markCompleted(makeLink({ id: "todo", status: "LIVE" }));
+      // The server's mutation is a no-op on a completed row, so the patch must be too.
+      await component.markCompleted(done);
+
+      expect(component.links()).toEqual([
+        makeLink({
+          id: "todo",
+          status: "LIVE",
+          completed: true,
+          completedAt: "2026-10-21T03:30",
+        }),
+        done,
+      ]);
+      expect(callsFor("socialMediaLinks")).toHaveLength(0);
+    });
   });
 
   it("keeps the list untouched and toasts when the approve mutation fails", async () => {
@@ -1554,38 +1606,6 @@ describe("SocialMediaLinksComponent", () => {
     const [, vars] = mutationCalls[0];
     expect(vars).toEqual({ linkId: "link-1" });
     expect(component.links().map((l) => l.id)).toEqual(["link-2"]);
-    expect(callsFor("socialMediaLinks")).toHaveLength(0);
-  });
-
-  it("markCompleted patches the row in the All view and keeps the first completion of a done row", async () => {
-    await initialLoadsSettled(asTestable(fixture));
-    const component = asTestable(fixture);
-    await switchToAllView();
-    requestMock.mockClear();
-    answerWrites();
-    const done = makeLink({
-      id: "done",
-      completed: true,
-      completedAt: "2026-08-02T12:00:00",
-      completedBy: "Zul",
-    });
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-20T19:30:05Z"));
-    await renderRows([makeLink({ id: "todo", status: "LIVE" }), done]);
-
-    await component.markCompleted(makeLink({ id: "todo", status: "LIVE" }));
-    // The server's mutation is a no-op on a completed row, so the patch must be too.
-    await component.markCompleted(done);
-
-    expect(component.links()).toEqual([
-      makeLink({
-        id: "todo",
-        status: "LIVE",
-        completed: true,
-        completedAt: "2026-10-21T03:30",
-      }),
-      done,
-    ]);
     expect(callsFor("socialMediaLinks")).toHaveLength(0);
   });
 
