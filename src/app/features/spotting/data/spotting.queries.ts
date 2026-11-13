@@ -196,7 +196,6 @@ export const STATION_LINES_QUERY = gql`
     stationLines(filters: { line: { id: $lineId } }) {
       id
       displayName
-      internalRepresentation
     }
   }
 `;
@@ -212,7 +211,6 @@ export interface StationLinesQueryData {
 interface StationLine {
   id: string;
   displayName: string;
-  internalRepresentation: string | null;
 }
 
 /* ---------------------------------------------------------------------- *

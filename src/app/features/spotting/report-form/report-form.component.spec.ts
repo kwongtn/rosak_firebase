@@ -54,7 +54,7 @@ const SEEDED_FLEET_LINE = {
   ],
 };
 
-const SEEDED_STATION = { id: "s1", displayName: "KLCC", internalRepresentation: "KLCC" };
+const SEEDED_STATION = { id: "s1", displayName: "KLCC" };
 
 describe("ReportFormComponent", () => {
   let fixture: ComponentFixture<ReportFormComponent>;

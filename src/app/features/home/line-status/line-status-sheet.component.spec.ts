@@ -870,8 +870,8 @@ describe("LineStatusSheetComponent", () => {
     stationsRequest.flush({
       data: {
         stationLines: [
-          { id: "s1", displayName: "KL Sentral", internalRepresentation: "KLS" },
-          { id: "s2", displayName: "Subang Jaya", internalRepresentation: "SBJ" },
+          { id: "s1", displayName: "KL Sentral" },
+          { id: "s2", displayName: "Subang Jaya" },
         ],
       },
     });
