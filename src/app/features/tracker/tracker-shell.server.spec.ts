@@ -87,6 +87,10 @@ describe("TrackerShellPage (server render)", () => {
     expect(html).toContain("<app-compact-nav");
     expect(html).toContain("<app-status-card");
     expect(html).toContain("<app-mobile-layer-sheet");
+    // Content from inside the card and the sheet, not only their host tags: a host survives an inner
+    // `@if` that drops everything it holds. The server cannot know the viewport, so both build.
+    expect(html).toContain("Realtime layer");
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"/);
     expect(html).toContain("Loading map");
     // `<app-tracker-map-skeleton` shares the prefix, so match the map's own tag exactly.
     expect(html).not.toMatch(/<app-tracker-map[\s>]/);
