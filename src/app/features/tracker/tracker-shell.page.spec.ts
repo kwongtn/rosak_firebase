@@ -39,6 +39,9 @@ describe("TrackerShellPage map load", () => {
     fixture.detectChanges();
   }
 
+  // overrideComponent compiles the page with the JIT compiler, and the first compile in a worker loads
+  // it: about 10 s alone on a busy machine, more than the 30 s hook limit when the gate runs next to
+  // other builds. Later tests in the file take under 100 ms.
   beforeEach(async () => {
     reloadForNewVersion.mockClear();
     handleError.mockClear();
@@ -59,10 +62,9 @@ describe("TrackerShellPage map load", () => {
       .compileComponents();
     fixture = TestBed.createComponent(TrackerShellPage);
     fixture.detectChanges();
-  });
+  }, 90_000);
 
-  it("shows the skeleton, and no error, while the map chunk loads", async () => {
-    await fixture.whenStable();
+  it("shows the skeleton, and no error, while the map chunk loads", () => {
     fixture.detectChanges();
 
     expect(skeleton()).not.toBeNull();
