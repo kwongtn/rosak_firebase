@@ -158,7 +158,8 @@ export function stationReportsRequest(lineIds: readonly string[]): {
     variables[`line${index}`] = id;
   });
   return {
-    query: `query StationReports($first: Int!, ${declarations}) {\n${fields}\n}\n${STATION_REPORT_FIELDS}`,
+    // `gql` runs per call here, since the aliases depend on the line count; it costs microseconds.
+    query: gql`query StationReports($first: Int!, ${declarations}) {\n${fields}\n}\n${STATION_REPORT_FIELDS}`,
     variables,
   };
 }

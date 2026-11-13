@@ -57,6 +57,10 @@ const schema: GraphQLSchema = buildSchema(
 // (reported by the test), not a string to skip.
 const OPERATION_START = /^\s*(?:query|mutation|subscription)\b/;
 
+// A template literal that opens like a document, with the word in front of its backtick (the tag).
+const DOCUMENT_LITERAL =
+  /(\w*)`\s*(?:(?:query|mutation|subscription)\s+\w+\s*[({]|fragment\s+\w+\s+on\b)/g;
+
 interface QueryDocument {
   name: string;
   source: string;
@@ -95,9 +99,23 @@ describe("GraphQL documents against schema.graphql", () => {
     expect(documents.length).toBeGreaterThan(50);
   });
 
-  it("posts every document minified: written with the gql tag, none sends its comments or indentation", () => {
+  it("posts every exported document minified: none sends its comments or indentation", () => {
     const unminified = documents.filter(({ source }) => minifyDocument(source) !== source);
     expect(unminified.map(({ name }) => name)).toEqual([]);
+  });
+
+  it("writes every document literal with the gql tag, fragments and runtime-built ones included", () => {
+    // The check above sees only exported strings that start like an operation: a fragment, a
+    // constant that is not exported or a `query:` built inside a function would pass it unminified.
+    const literals = Object.entries(queryModuleSources).flatMap(([path, source]) =>
+      Array.from(source.matchAll(DOCUMENT_LITERAL), ([literal, tag]) => ({
+        name: `${path.replace("/src/app/", "")} ${literal.trim()}`,
+        tag,
+      })),
+    );
+    // A pattern that stopped matching would pass the check below.
+    expect(literals.length).toBeGreaterThanOrEqual(documents.length);
+    expect(literals.filter(({ tag }) => tag !== "gql").map(({ name }) => name)).toEqual([]);
   });
 
   for (const { name, source } of documents) {

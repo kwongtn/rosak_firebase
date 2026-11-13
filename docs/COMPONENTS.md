@@ -115,9 +115,10 @@ other components still use raw palette utilities.
   loads (string and block string values are kept byte for byte, interpolations are joined in first).
   A request therefore posts the document and not its rationale: the home feed's first-page body is
   2.1 kB where it was 11.7 kB. Keep the explanation in `#` comments inside the literal, where it sits
-  beside the field it explains; `documents.spec.ts` fails for any document that is not already
-  minified. The comments still ship in the JavaScript chunk, they just are not sent, and a GraphQL
-  error's `locations` count in the minified text (always line 1).
+  beside the field it explains; `documents.spec.ts` fails for a literal written without the tag
+  (fragments and a document built inside a function included) and for an exported document that is
+  not already minified. The comments still ship in the JavaScript chunk, they just are not sent, and
+  a GraphQL error's `locations` count in the minified text (always line 1).
 - `core/http/auth.interceptor.ts` (eager, registered in `app.config.ts`): `authInterceptor` adds
   the signed-in viewer's Firebase ID token as `firebase-auth-key` to every request whose URL starts
   with `backendGraphqlUrl` or `backendUrl`, and sets `transferCache: false` on it (the SSR transfer
@@ -458,11 +459,11 @@ other components still use raw palette utilities.
     `sequence: { shuffle: { files: true }, seed: 11 }`.
 - **Contract and accessibility specs**: `core/graphql/documents.spec.ts` validates every query and
   mutation string in the `*.queries.ts` / `*.mutations.ts` modules under `src/app` against
-  `core/graphql/schema.graphql`, a snapshot of the backend SDL, requires each to be already minified
-  (written with `gql`), and checks that each string-literal
-  union named after a schema enum, in `core/graphql/types.ts` or a feature `*.queries.ts`, lists that
-  enum's values (lowercase stored TextChoices spellings are ignored on purpose). After a
-  backend schema change, run `npm run schema:refresh` (needs the Docker backend; set
+  `core/graphql/schema.graphql`, a snapshot of the backend SDL, requires each to be already minified,
+  requires every document literal in a `*.queries.ts` module to be written with `gql`, and checks that
+  each string-literal union named after a schema enum, in `core/graphql/types.ts` or a feature
+  `*.queries.ts`, lists that enum's values (lowercase stored TextChoices spellings are ignored on
+  purpose). After a backend schema change, run `npm run schema:refresh` (needs the Docker backend; set
   `ROSAK_BACKEND_COMPOSE` outside `../rosak_backend`) and commit the snapshot: the spec is only as
   fresh as the last refresh, and nothing in CI compares it with the backend yet. A known mismatch is
   listed in the spec's (now empty) `KNOWN_DRIFT` map and runs as `it.fails`. `src/testing/axe.ts` exports
