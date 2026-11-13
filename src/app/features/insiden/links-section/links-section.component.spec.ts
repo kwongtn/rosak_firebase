@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
 import { AuthService } from "../../../core/auth/auth.service";
 import { ANONYMOUS } from "../../../core/http/auth.interceptor";
 import { klDateKey } from "../../../core/time/kl-date";
@@ -15,41 +16,13 @@ import {
 } from "../data/social-links.queries";
 import { LinksSectionComponent } from "./links-section.component";
 
-/** The field names selected on the `node { … }` block of a links document, read straight out of the
- *  document the host SENT rather than hand-copied or imported.
- *
- *  Why parse instead of `expect(query).not.toContain("sublinks")`: the document's `#` comment block
- *  explains the flat decision IN PROSE, so the word "sublinks" appears in it several times and a
- *  substring assertion could not tell a comment from a selection. Brace-matching the node block and
- *  keeping only bare identifiers drops the comments and the sibling `cursor`/`pageInfo` selections
- *  in one pass. Taking the document as an argument (rather than importing the constant) is what
- *  ties the assertion to the request on the wire.
- *
- *  Duplicated per spec file rather than shared: each flat host pins the same shared document from
- *  its own suite, and a shared test helper would be one more module to chase to find out what a
- *  spec is really asserting. */
+/** The field names selected on the `node { … }` block of a links document, parsed out of the
+ *  document the host SENT rather than hand-copied or imported. Parsing keeps a field named in the
+ *  document's own comments or arguments from passing for a selection, and taking the document as an
+ *  argument (rather than importing the constant) is what ties the assertion to the request on the
+ *  wire. */
 function nodeSelectionOf(doc: string): string[] {
-  const nodeOpen = doc.indexOf("node {");
-  if (nodeOpen < 0) {
-    throw new Error("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(doc, "publicSocialMediaLinks", "edges", "node");
 }
 
 interface TestableLinksSection {

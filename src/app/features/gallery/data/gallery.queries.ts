@@ -1,3 +1,5 @@
+import { gql } from "../../../core/graphql/gql";
+
 /* ---------------------------------------------------------------------- *
  * medias — the paginated, orderable connection (Relay cursor pagination).
  * Deliberately NOT `mediasGroupByPeriod` (what the old app used) for the photos: that field has
@@ -11,7 +13,7 @@
  * jump asks for the top of a year with it instead of paging through every newer photo.
  * ---------------------------------------------------------------------- */
 
-export const MEDIAS_QUERY = /* GraphQL */ `
+export const MEDIAS_QUERY = gql`
   query MediasFeed($first: Int!, $after: String, $filters: MediaFilter) {
     medias(first: $first, after: $after, filters: $filters, order: { created: DESC }) {
       totalCount
@@ -71,7 +73,7 @@ export interface MediasFeedQueryData {
  * node above, so `data.media` is a `MediaNode`.
  * ---------------------------------------------------------------------- */
 
-export const MEDIA_BY_ID_QUERY = /* GraphQL */ `
+export const MEDIA_BY_ID_QUERY = gql`
   query MediaById($id: ID!) {
     media(id: $id) {
       id
@@ -104,7 +106,7 @@ export interface MediaByIdQueryData {
  * images — that's `medias`, above.
  * ---------------------------------------------------------------------- */
 
-export const MEDIA_YEAR_COUNTS_QUERY = /* GraphQL */ `
+export const MEDIA_YEAR_COUNTS_QUERY = gql`
   query MediaYearCounts {
     mediasGroupByPeriod(type: YEAR) {
       year

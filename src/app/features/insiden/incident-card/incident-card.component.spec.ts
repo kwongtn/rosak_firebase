@@ -3,6 +3,7 @@ import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
 import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
@@ -49,9 +50,7 @@ function makeLinkEdge(
 }
 
 /** Field names selected on the node of INSIDEN_INCIDENTS_QUERY's nested `links(first: 10)`
- *  sub-select, read straight out of the document. The scan is brace-matched, so the sibling
- *  `cursor` / `pageInfo` selections cannot leak in, and the bare-identifier regex drops the
- *  explanatory `#` comment lines.
+ *  sub-select, parsed out of the document.
  *
  *  Why bother parsing the document instead of hand-writing a node: a fixture shaped by THIS
  *  list is exactly what the server can send back for page 1, so dropping a field from the
@@ -60,62 +59,16 @@ function makeLinkEdge(
  *  which is precisely how "page 1 labels by submission time, continuation pages by event
  *  time" stayed invisible. */
 function nestedLinksNodeSelection(): string[] {
-  const doc = INSIDEN_INCIDENTS_QUERY;
-  const linksAt = doc.indexOf("links(first: 10)");
-  if (linksAt < 0) {
-    throw new Error("INSIDEN_INCIDENTS_QUERY has no nested links(first: 10) sub-select");
-  }
-  const nodeOpen = doc.indexOf("node {", linksAt);
-  if (nodeOpen < 0) {
-    throw new Error("nested links sub-select has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(INSIDEN_INCIDENTS_QUERY, "calendarIncidents", "links", "edges", "node");
 }
 
 /** The field names selected on the node of the ROOT publicSocialMediaLinks query — the document
  *  this card's continuation pages come from, and the second half of its two-document link list.
- *  Parsed (not substring-matched) because that document explains the flat decision in a `#` comment
- *  that names `sublinks`, so a raw `toContain` would match the explanation. Duplicated from the
- *  flat tabs' specs on purpose: each flat host pins the shared document from its own suite. */
+ *  Parsed (not substring-matched) so a field name in the document's own comments or arguments
+ *  can never pass for a selection. Duplicated from the flat tabs' specs on purpose: each flat
+ *  host pins the shared document from its own suite. */
 function publicLinkNodeSelection(): string[] {
-  const doc = PUBLIC_SOCIAL_MEDIA_LINKS_QUERY;
-  const nodeOpen = doc.indexOf("node {");
-  if (nodeOpen < 0) {
-    throw new Error("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, "publicSocialMediaLinks", "edges", "node");
 }
 
 function makeIncident(overrides: Partial<CalendarIncident> = {}): CalendarIncident {

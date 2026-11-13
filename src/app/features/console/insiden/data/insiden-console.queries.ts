@@ -6,6 +6,7 @@
  * incident/schema/mutations/interactions.py + incidents.py for the writes.
  * ---------------------------------------------------------------------- */
 
+import { gql } from "../../../../core/graphql/gql";
 import type {
   CalendarChronologyStatus,
   CalendarIncidentMedia,
@@ -24,7 +25,7 @@ export type ChronologyIndicator = "GREEN" | "RED" | "BLUE" | "GRAY";
  *  /insiden source page — and so the panel's update mutation can echo the full incident state
  *  back (the backend `updateCalendarIncident` replaces M2M/chronology rows verbatim, so omitting
  *  any of these strips them). */
-export const PENDING_INCIDENTS_QUERY = /* GraphQL */ `
+export const PENDING_INCIDENTS_QUERY = gql`
   query PendingIncidents($search: String) {
     pendingCalendarIncidents(search: $search) {
       id
@@ -154,7 +155,7 @@ export interface PendingIncidentsQueryVars {
   search?: string;
 }
 
-export const APPROVE_INCIDENT_MUTATION = /* GraphQL */ `
+export const APPROVE_INCIDENT_MUTATION = gql`
   mutation ApproveIncident($incidentId: ID!) {
     approveCalendarIncident(calendarIncidentId: $incidentId) {
       ok
@@ -166,7 +167,7 @@ export interface ApproveIncidentVars {
   incidentId: string;
 }
 
-export const REJECT_INCIDENT_MUTATION = /* GraphQL */ `
+export const REJECT_INCIDENT_MUTATION = gql`
   mutation RejectIncident($incidentId: ID!, $reason: String!) {
     rejectCalendarIncident(calendarIncidentId: $incidentId, reason: $reason) {
       ok
@@ -234,7 +235,7 @@ export type {
  *  collision can be seen. `ORDER BY position` alone is then non-deterministic, so `id` is
  *  the tie-break. Never treat `position` as a unique key and never sort a run on it alone.
  */
-export const SOCIAL_MEDIA_LINKS_QUERY = /* GraphQL */ `
+export const SOCIAL_MEDIA_LINKS_QUERY = gql`
   query ConsoleSocialMediaLinks(
     $search: String
     $categoryId: ID
@@ -440,7 +441,7 @@ export interface SocialMediaLinksQueryVars {
   occurredBefore?: string;
 }
 
-export const MARK_LINK_COMPLETED_MUTATION = /* GraphQL */ `
+export const MARK_LINK_COMPLETED_MUTATION = gql`
   mutation MarkLinkCompleted($linkId: ID!) {
     markSocialMediaLinkCompleted(socialMediaLinkId: $linkId) {
       ok
@@ -456,7 +457,7 @@ export interface MarkLinkCompletedData {
   markSocialMediaLinkCompleted: { ok: boolean };
 }
 
-export const DELETE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const DELETE_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation DeleteSocialMediaLink($linkId: ID!) {
     deleteSocialMediaLink(socialMediaLinkId: $linkId) {
       ok
@@ -490,7 +491,7 @@ export type {
  * it to LIVE). Both mutations are IsAdmin-gated. Single key: chronologyId.
  * ---------------------------------------------------------------------- */
 
-export const APPROVE_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
+export const APPROVE_CHRONOLOGY_DELETION_MUTATION = gql`
   mutation ApproveChronologyDeletion($chronologyId: ID!) {
     approveChronologyDeletion(chronologyId: $chronologyId) {
       ok
@@ -498,7 +499,7 @@ export const APPROVE_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REJECT_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
+export const REJECT_CHRONOLOGY_DELETION_MUTATION = gql`
   mutation RejectChronologyDeletion($chronologyId: ID!) {
     rejectChronologyDeletion(chronologyId: $chronologyId) {
       ok

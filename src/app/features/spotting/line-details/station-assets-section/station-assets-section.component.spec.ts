@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../../testing/graphql-selection";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import type { LineStationAssetsQueryData } from "../../data/spotting.queries";
 import { StationAssetsSectionComponent } from "./station-assets-section.component";
@@ -36,31 +37,11 @@ const STATIONS: Station[] = [
   { id: "2", displayName: "Pasar Seni", assets: [] },
 ];
 
-/** The bare field names selected directly under `field { … }`, read out of the document the
- *  component SENDS rather than imported from it, so a field dropped from (or a forbidden one added
- *  to) the query turns this red. Brace-matching keeps the sibling selections out. */
-function fieldsUnder(doc: string, field: string): string[] {
-  const open = doc.search(new RegExp(`\\b${field}\\s*\\{`));
-  if (open < 0) {
-    throw new Error(`the document has no ${field} selection`);
-  }
-  const bodyStart = doc.indexOf("{", open) + 1;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+/** The field names selected directly under `lines { stations { assets { … } } }`, parsed out of the
+ *  document the component SENDS rather than imported from it, so a field dropped from (or a
+ *  forbidden one added to) the query turns this red. */
+function assetFieldsOf(doc: string): string[] {
+  return selectedUnder(doc, "lines", "stations", "assets");
 }
 
 /** A node's text with runs of whitespace (template indentation, line breaks) folded to one space. */
@@ -116,7 +97,7 @@ describe("StationAssetsSectionComponent", () => {
     );
     expect(req.request.body.variables).toEqual({ lineId: "4" });
 
-    const assetFields = fieldsUnder(req.request.body.query, "assets");
+    const assetFields = assetFieldsOf(req.request.body.query);
     expect(assetFields).toEqual(
       expect.arrayContaining(["id", "assetType", "status", "officialid", "shortDescription"]),
     );

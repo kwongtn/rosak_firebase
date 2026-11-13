@@ -9,6 +9,7 @@ import {
 } from "graphql";
 import { describe, expect, it } from "vitest";
 import { stationReportsRequest } from "../../features/station/data/station.queries";
+import { minifyDocument } from "./gql";
 
 /**
  * The schema contract, checked without a network call: every query and mutation string under
@@ -92,6 +93,11 @@ describe("GraphQL documents against schema.graphql", () => {
   it("finds the documents it is meant to validate", () => {
     // A glob that matched nothing would pass every check below.
     expect(documents.length).toBeGreaterThan(50);
+  });
+
+  it("posts every document minified: written with the gql tag, none sends its comments or indentation", () => {
+    const unminified = documents.filter(({ source }) => minifyDocument(source) !== source);
+    expect(unminified.map(({ name }) => name)).toEqual([]);
   });
 
   for (const { name, source } of documents) {

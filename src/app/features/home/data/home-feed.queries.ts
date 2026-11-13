@@ -6,6 +6,7 @@
  * its document is itself the bulk of the selection.
  */
 
+import { gql } from "../../../core/graphql/gql";
 import type { FeedLinkEdge, FeedLinkPageInfo } from "./home-feed-items";
 import type { SocialMediaLinkStatus } from "./home.queries";
 
@@ -13,7 +14,7 @@ import type { SocialMediaLinkStatus } from "./home.queries";
  * publicSocialMediaLinks — the public feed (keyset paginated)
  * ---------------------------------------------------------------------- */
 
-export const FEED_QUERY = /* GraphQL */ `
+export const FEED_QUERY = gql`
   query Feed(
     $first: Int!
     $after: String
@@ -414,7 +415,7 @@ interface FeedLinkConnection {
  * `$automatedOnly` is a nullable variable into a `Boolean! = false` argument, like the feed's own
  * flags: legal because the argument has a default, and `OFFICIAL_NOTICES_VARS` always sends a value.
  */
-export const OFFICIAL_NOTICES_QUERY = /* GraphQL */ `
+export const OFFICIAL_NOTICES_QUERY = gql`
   query OfficialNotices(
     $first: Int!
     $status: SocialMediaLinkStatus

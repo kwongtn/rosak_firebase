@@ -1,3 +1,4 @@
+import { gql } from "../../../core/graphql/gql";
 import { SpottingType, SpottingVehicleStatus, WheelStatus } from "../../../core/graphql/types";
 
 /* ---------------------------------------------------------------------- *
@@ -7,7 +8,7 @@ import { SpottingType, SpottingVehicleStatus, WheelStatus } from "../../../core/
  * fixes rather than ports.
  * ---------------------------------------------------------------------- */
 
-export const CONSOLE_EVENTS_QUERY = /* GraphQL */ `
+export const CONSOLE_EVENTS_QUERY = gql`
   query ConsoleEvents(
     $eventFilters: EventFilter
     $eventPagination: OffsetPaginationInput
@@ -92,7 +93,7 @@ export interface ConsoleEventsQueryData {
  * the app that needs a real reCAPTCHA v3 token attached.
  * ---------------------------------------------------------------------- */
 
-export const MARK_AS_READ_MUTATION = /* GraphQL */ `
+export const MARK_AS_READ_MUTATION = gql`
   mutation MarkAsRead($input: MarkEventAsReadInput!) {
     markAsRead(input: $input) {
       ok

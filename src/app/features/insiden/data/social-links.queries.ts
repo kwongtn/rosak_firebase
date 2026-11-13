@@ -1,3 +1,4 @@
+import { gql } from "../../../core/graphql/gql";
 import type { SocialMediaLinkStatus } from "../../home/data/home.queries";
 
 interface PublicSocialMediaLinkLine {
@@ -143,7 +144,7 @@ export interface PublicSocialMediaLinksQueryData {
  * the null-vs-omit trap its `Boolean!` argument type makes load-bearing, and
  * FEED_QUERY for the one document that actually nests `sublinks`.
  */
-export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = `
+export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
   query PublicSocialMediaLinks(
     $first: Int = 20
     $after: String
@@ -228,12 +229,31 @@ export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = `
           completed
           voteScore
           userVote
-          voteBreakdown { upvotes downvotes }
-          user { shortId nickname }
-          lines { id code displayName }
-          vehicles { id identificationNo }
-          stations { id displayName }
-          categories { id name }
+          voteBreakdown {
+            upvotes
+            downvotes
+          }
+          user {
+            shortId
+            nickname
+          }
+          lines {
+            id
+            code
+            displayName
+          }
+          vehicles {
+            id
+            identificationNo
+          }
+          stations {
+            id
+            displayName
+          }
+          categories {
+            id
+            name
+          }
         }
         cursor
       }
@@ -277,7 +297,7 @@ export interface PublicSocialMediaLinksVars {
  * public-edit and console-edit never carry divergent copies (mirrors the
  * UPDATE_CALENDAR_INCIDENT_MUTATION pattern). Backend role rule: admin edits land live; a
  * submitter's edit goes back into the approval queue (PENDING_APPROVAL). */
-export const UPDATE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const UPDATE_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation UpdateSocialMediaLink($socialMediaLinkId: ID!, $input: SocialMediaLinkInput!) {
     updateSocialMediaLink(socialMediaLinkId: $socialMediaLinkId, input: $input) {
       ok
@@ -422,7 +442,7 @@ export interface UpdateSocialMediaLinkData {
  * // data.groupSocialMediaLinks.id -> refetch this ONE conversation. It is an Int.
  * ```
  */
-export const GROUP_SOCIAL_MEDIA_LINKS_MUTATION = /* GraphQL */ `
+export const GROUP_SOCIAL_MEDIA_LINKS_MUTATION = gql`
   mutation GroupSocialMediaLinks($linkIds: [ID!]!, $parentId: ID) {
     groupSocialMediaLinks(linkIds: $linkIds, parentId: $parentId) {
       ok
@@ -536,7 +556,7 @@ export interface GroupSocialMediaLinksVars {
  * );
  * ```
  */
-export const REORDER_SOCIAL_MEDIA_LINKS_MUTATION = /* GraphQL */ `
+export const REORDER_SOCIAL_MEDIA_LINKS_MUTATION = gql`
   mutation ReorderSocialMediaLinks($linkIds: [ID!]!, $parentId: ID) {
     reorderSocialMediaLinks(linkIds: $linkIds, parentId: $parentId) {
       ok
@@ -622,7 +642,7 @@ export interface ReorderSocialMediaLinksVars {
  * );
  * ```
  */
-export const UNGROUP_SOCIAL_MEDIA_LINKS_MUTATION = /* GraphQL */ `
+export const UNGROUP_SOCIAL_MEDIA_LINKS_MUTATION = gql`
   mutation UngroupSocialMediaLinks($linkIds: [ID!]!) {
     ungroupSocialMediaLinks(linkIds: $linkIds) {
       ok

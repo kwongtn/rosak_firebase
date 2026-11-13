@@ -1,3 +1,5 @@
+import { gql } from "../../../core/graphql/gql";
+
 /**
  * The "Last 12 months" read: the backend's own per-month count,
  * `calendarIncidentsBySeverityCount(startDate, endDate, groupBy: MONTH)`.
@@ -26,7 +28,7 @@
  * question and re-buckets what is loaded; the months of the pair outside the 12 shown come back
  * too (up to 24 months of rows) and are ignored by the bucketing.
  */
-export const INSIDEN_MONTHLY_HISTORY_QUERY = /* GraphQL */ `
+export const INSIDEN_MONTHLY_HISTORY_QUERY = gql`
   query InsidenMonthlyHistory($startDate: Date!, $endDate: Date!) {
     calendarIncidentsBySeverityCount(startDate: $startDate, endDate: $endDate, groupBy: MONTH) {
       severity

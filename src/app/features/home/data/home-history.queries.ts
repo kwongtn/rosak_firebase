@@ -6,13 +6,14 @@
  * `home.queries.ts`.
  */
 
+import { gql } from "../../../core/graphql/gql";
 import type { PassengerStatus } from "./home.queries";
 
 /* ---------------------------------------------------------------------- *
  * lineStatusHistory — hourly report buckets for one line
  * ---------------------------------------------------------------------- */
 
-export const LINE_STATUS_HISTORY_QUERY = /* GraphQL */ `
+export const LINE_STATUS_HISTORY_QUERY = gql`
   query LineStatusHistory($lineId: ID!, $dayStartHour: Int) {
     lineStatusHistory(lineId: $lineId, dayStartHour: $dayStartHour) {
       hourStart
@@ -65,7 +66,7 @@ export interface LineStatusHourBucket {
  * (empty ones carry `count: 0`), Monday first and, inside a weekday, in service-day hour order. The
  * display util does not rely on that order.
  */
-export const LINE_STATUS_WEEK_PROFILE_QUERY = /* GraphQL */ `
+export const LINE_STATUS_WEEK_PROFILE_QUERY = gql`
   query LineStatusWeekProfile($lineId: ID!, $weeks: Int, $dayStartHour: Int) {
     lineStatusWeekProfile(lineId: $lineId, weeks: $weeks, dayStartHour: $dayStartHour) {
       weekday
@@ -135,7 +136,7 @@ export interface LineStatusWeekBucket {
  * server render and the client hydration compute different variables, and `retainDataIfEqual` /
  * TransferState would then refetch instead of reusing the server payload.
  */
-export const NETWORK_STATUS_HISTORY_QUERY = /* GraphQL */ `
+export const NETWORK_STATUS_HISTORY_QUERY = gql`
   query NetworkStatusHistory($dayStartHour: Int) {
     networkStatusHistory(dayStartHour: $dayStartHour) {
       hourStart
@@ -168,7 +169,7 @@ export interface NetworkStatusHistoryQueryData {
  * the board's sort changed — re-firing a read that asked for exactly the same lines. 64 ids is the
  * backend cap, above which it answers with a typed GraphQL error rather than a silent truncation.
  */
-export const LINES_STATUS_HISTORY_QUERY = /* GraphQL */ `
+export const LINES_STATUS_HISTORY_QUERY = gql`
   query LinesStatusHistory($lineIds: [ID!]!) {
     linesStatusHistory(lineIds: $lineIds) {
       lineId
@@ -207,7 +208,7 @@ export interface LineStatusHistory {
  * lineStatusReports — the per-line report list (keyset paginated)
  * ---------------------------------------------------------------------- */
 
-export const LINE_STATUS_REPORTS_QUERY = /* GraphQL */ `
+export const LINE_STATUS_REPORTS_QUERY = gql`
   query LineStatusReports($lineId: ID!, $first: Int!, $after: String) {
     lineStatusReports(lineId: $lineId, first: $first, after: $after) {
       edges {
@@ -272,7 +273,7 @@ interface LineStatusReportConnection {
   pageInfo: LineStatusReportPageInfo;
 }
 
-export const SUBMIT_LINE_STATUS_REPORT_MUTATION = /* GraphQL */ `
+export const SUBMIT_LINE_STATUS_REPORT_MUTATION = gql`
   mutation SubmitLineStatusReport($input: LineStatusReportInput!) {
     submitLineStatusReport(input: $input) {
       ok

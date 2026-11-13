@@ -5,13 +5,14 @@
  * monolithic `home.queries.ts`.
  */
 
+import { gql } from "../../../core/graphql/gql";
 import type { LineStatus, PassengerStatus, VehicleStatus } from "./home.queries";
 
 /* ---------------------------------------------------------------------- *
  * lines — the front page's line pulse list (plain list, no pagination)
  * ---------------------------------------------------------------------- */
 
-export const FRONT_PAGE_LINES_QUERY = /* GraphQL */ `
+export const FRONT_PAGE_LINES_QUERY = gql`
   query FrontPageLines {
     lines {
       id

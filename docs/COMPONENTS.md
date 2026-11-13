@@ -109,7 +109,14 @@ other components still use raw palette utilities.
   `timeout` (ms, handed to `HttpClient`, which then rejects with a status-0 `HttpErrorResponse`),
   `quiet` (no "GraphQL Error" toast from the client, for a background caller that toasts itself;
   Sentry still gets it) and `anonymous` (sent with `ANONYMOUS`, for a continuation page of an
-  anonymous `graphqlResource` list: home feed, gallery, links tab, incident card links).
+  anonymous `graphqlResource` list: home feed, gallery, links tab, incident card links). Every
+  document literal in a `*.queries.ts` module is written with the `gql` tag (`core/graphql/gql.ts`),
+  which strips `#` comments and cuts every run of whitespace to one space once, when the module
+  loads (string and block string values are kept byte for byte, interpolations are joined in first).
+  A request therefore posts the document and not its rationale: the home feed's first-page body is
+  2.1 kB where it was 11.7 kB. Keep the explanation in `#` comments inside the literal, where it sits
+  beside the field it explains; `documents.spec.ts` fails for any document that is not already
+  minified. The comments still ship in the JavaScript chunk, they just are not sent.
 - `core/http/auth.interceptor.ts` (eager, registered in `app.config.ts`): `authInterceptor` adds
   the signed-in viewer's Firebase ID token as `firebase-auth-key` to every request whose URL starts
   with `backendGraphqlUrl` or `backendUrl`, and sets `transferCache: false` on it (the SSR transfer
@@ -450,7 +457,8 @@ other components still use raw palette utilities.
     `sequence: { shuffle: { files: true }, seed: 11 }`.
 - **Contract and accessibility specs**: `core/graphql/documents.spec.ts` validates every query and
   mutation string in the `*.queries.ts` / `*.mutations.ts` modules under `src/app` against
-  `core/graphql/schema.graphql`, a snapshot of the backend SDL, and checks that each string-literal
+  `core/graphql/schema.graphql`, a snapshot of the backend SDL, requires each to be already minified
+  (written with `gql`), and checks that each string-literal
   union named after a schema enum, in `core/graphql/types.ts` or a feature `*.queries.ts`, lists that
   enum's values (lowercase stored TextChoices spellings are ignored on purpose). After a
   backend schema change, run `npm run schema:refresh` (needs the Docker backend; set

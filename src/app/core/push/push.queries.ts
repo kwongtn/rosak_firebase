@@ -1,3 +1,4 @@
+import { gql } from "../graphql/gql";
 import type { PushLine } from "./push-storage";
 
 /**
@@ -6,7 +7,7 @@ import type { PushLine } from "./push-storage";
  * lines, so every call sends the full set; `unregisterPushToken` deletes the caller's own row and is
  * `ok` for an unknown token too.
  */
-export const REGISTER_PUSH_TOKEN_MUTATION = `
+export const REGISTER_PUSH_TOKEN_MUTATION = gql`
   mutation RegisterPushToken($token: String!, $lineIds: [ID!]!) {
     registerPushToken(token: $token, lineIds: $lineIds) {
       ok
@@ -14,7 +15,7 @@ export const REGISTER_PUSH_TOKEN_MUTATION = `
   }
 `;
 
-export const UNREGISTER_PUSH_TOKEN_MUTATION = `
+export const UNREGISTER_PUSH_TOKEN_MUTATION = gql`
   mutation UnregisterPushToken($token: String!) {
     unregisterPushToken(token: $token) {
       ok
@@ -24,7 +25,7 @@ export const UNREGISTER_PUSH_TOKEN_MUTATION = `
 
 /** The caller's own subscription for this browser's token; `null` when the token is unknown to the
  * backend or registered by another account. */
-export const PUSH_SUBSCRIPTION_QUERY = `
+export const PUSH_SUBSCRIPTION_QUERY = gql`
   query PushSubscription($token: String!) {
     pushSubscription(token: $token) {
       token

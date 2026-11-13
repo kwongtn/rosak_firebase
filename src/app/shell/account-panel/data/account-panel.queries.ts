@@ -1,3 +1,5 @@
+import { gql } from "../../../core/graphql/gql";
+
 /* ---------------------------------------------------------------------- *
  * requestVerificationCode — mints a short-lived 6-digit code the user reads
  * off this panel and sends to the Telegram bot (`/verify <code>`) to link
@@ -11,7 +13,7 @@
  * needs to coordinate with the server about timing.
  * ---------------------------------------------------------------------- */
 
-export const REQUEST_VERIFICATION_CODE_MUTATION = /* GraphQL */ `
+export const REQUEST_VERIFICATION_CODE_MUTATION = gql`
   mutation RequestVerificationCode {
     requestVerificationCode {
       code

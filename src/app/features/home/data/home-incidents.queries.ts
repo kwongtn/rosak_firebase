@@ -5,6 +5,8 @@
  * Strawberry schema. Split out of the former monolithic `home.queries.ts`.
  */
 
+import { gql } from "../../../core/graphql/gql";
+
 /* ---------------------------------------------------------------------- *
  * calendarIncidents — the Pro "recent incidents" widget and the board's notice chips
  * ---------------------------------------------------------------------- */
@@ -42,7 +44,7 @@
  * asking for them would multiply payload and resolver fan-out across the whole dataset for fields
  * nothing here reads.
  */
-export const HOME_RECENT_INCIDENTS_QUERY = /* GraphQL */ `
+export const HOME_RECENT_INCIDENTS_QUERY = gql`
   query HomeRecentIncidents($filters: CalendarIncidentFilter, $order: CalendarIncidentOrder) {
     calendarIncidents(filters: $filters, order: $order) {
       id

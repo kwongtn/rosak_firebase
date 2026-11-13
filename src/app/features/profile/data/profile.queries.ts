@@ -1,3 +1,4 @@
+import { gql } from "../../../core/graphql/gql";
 import { SpottingType, SpottingVehicleStatus } from "../../../core/graphql/types";
 
 /* ---------------------------------------------------------------------- *
@@ -16,7 +17,7 @@ import { SpottingType, SpottingVehicleStatus } from "../../../core/graphql/types
  * would list every vehicle an opted-out user has spotted (see Public Profiles & Privacy in
  * docs/components/profile.md).
  */
-const PROFILE_CORE_FRAGMENT = /* GraphQL */ `
+const PROFILE_CORE_FRAGMENT = gql`
   fragment ProfileCore on UserScalar {
     nickname
     spottingsCount
@@ -64,7 +65,7 @@ const PROFILE_CORE_FRAGMENT = /* GraphQL */ `
  * there is the page's retry banner, not a toast on a page that looks fine). Nothing here is the
  * history: `MySpottingsComponent` and `MyLinksComponent` read their lists themselves, beside this.
  */
-export const GET_USER_DATA_QUERY = /* GraphQL */ `
+export const GET_USER_DATA_QUERY = gql`
   query GetUserData($typeGroup: Boolean, $freeRange: Boolean) {
     user {
       ...ProfileCore
@@ -97,7 +98,7 @@ export const FLEET_FAVOURITES_COUNT = 1000;
  * OWN PROFILE ONLY. The resolver ignores `spottingDataPublic`, so asking for more than the default
  * count in `GET_PUBLIC_USER_QUERY` would list every vehicle an opted-out user has spotted.
  */
-export const GET_FLEET_PROGRESS_QUERY = /* GraphQL */ `
+export const GET_FLEET_PROGRESS_QUERY = gql`
   query GetFleetProgress {
     user {
       favouriteVehicles(count: ${FLEET_FAVOURITES_COUNT}) {
@@ -119,7 +120,7 @@ export const GET_FLEET_PROGRESS_QUERY = /* GraphQL */ `
  * ({@link GET_PUBLIC_SPOTTINGS_QUERY}) and read only when `spottingDataPublic` says it is shared,
  * so a profile with a long history costs one page, and a private one costs nothing.
  */
-export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
+export const GET_PUBLIC_USER_QUERY = gql`
   query GetPublicUser($id: ID!, $typeGroup: Boolean, $freeRange: Boolean) {
     publicUser(id: $id) {
       ...ProfileCore
@@ -135,7 +136,7 @@ export const GET_PUBLIC_USER_QUERY = /* GraphQL */ `
  * backend takes a `limit` of 1 to 200, and an `offset` needs a limit. A row is the owner list's
  * ({@link GET_MY_EVENTS_QUERY}) without the two stations the export writes.
  */
-export const GET_PUBLIC_SPOTTINGS_QUERY = /* GraphQL */ `
+export const GET_PUBLIC_SPOTTINGS_QUERY = gql`
   query GetPublicSpottings($id: ID!, $limit: Int!, $offset: Int!) {
     publicUser(id: $id) {
       spottings(limit: $limit, offset: $offset) {
@@ -247,7 +248,7 @@ export interface GetPublicSpottingsData {
  * its status. The resolver returns an unordered set, so the consumer sorts.
  * ---------------------------------------------------------------------- */
 
-export const LINE_FLEET_QUERY = /* GraphQL */ `
+export const LINE_FLEET_QUERY = gql`
   query LineFleet($lineId: ID!) {
     lines(filters: { id: $lineId }) {
       id
@@ -276,7 +277,7 @@ export interface LineFleetData {
  * updateUser — nickname edit.
  * ---------------------------------------------------------------------- */
 
-export const UPDATE_USER_MUTATION = /* GraphQL */ `
+export const UPDATE_USER_MUTATION = gql`
   mutation UpdateUser($data: UserInput!) {
     updateUser(input: $data) {
       nickname
@@ -300,7 +301,7 @@ export interface UpdateUserData {
  * events (onlyMine) — the user's own spotting history, paginated.
  * ---------------------------------------------------------------------- */
 
-export const GET_MY_EVENTS_QUERY = /* GraphQL */ `
+export const GET_MY_EVENTS_QUERY = gql`
   query GetMyEvents($limit: Int!, $offset: Int!) {
     events(
       filters: { onlyMine: true }
@@ -371,7 +372,7 @@ export interface GetMyEventsData {
  * `canDelete` should be, so the client just computes the same 3-day window.
  * ---------------------------------------------------------------------- */
 
-export const DELETE_EVENT_MUTATION = /* GraphQL */ `
+export const DELETE_EVENT_MUTATION = gql`
   mutation DeleteMyEvent($deleteEventInput: DeleteEventInput!) {
     deleteEvent(input: $deleteEventInput) {
       ok

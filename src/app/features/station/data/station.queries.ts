@@ -3,6 +3,7 @@
  * copied from the deployed Strawberry schema (the backend is the source of truth); no codegen.
  */
 
+import { gql } from "../../../core/graphql/gql";
 import type { AssetStatus, LineStatus } from "../../../core/graphql/types";
 import type { HomeIncidentSeverity } from "../../home/data/home-incidents.queries";
 import type { PassengerStatus } from "../../home/data/home.queries";
@@ -32,7 +33,7 @@ export const STATION_REPORTS_PER_LINE = 10;
  *
  * Never select `Asset.stations` (removed; the FK is `Asset.station`) or `location` (no map here).
  */
-export const STATION_PAGE_QUERY = /* GraphQL */ `
+export const STATION_PAGE_QUERY = gql`
   query StationPage($id: ID!) {
     stations(filters: { id: $id }) {
       id
@@ -118,7 +119,7 @@ export interface StationPageQueryData {
   history: StationIncident[];
 }
 
-const STATION_REPORT_FIELDS = /* GraphQL */ `
+const STATION_REPORT_FIELDS = gql`
   fragment StationReportFields on LineStatusReportScalar {
     id
     status

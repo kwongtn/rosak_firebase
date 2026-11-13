@@ -1,6 +1,8 @@
 export type CalendarIncidentSeverity = "MAJOR" | "MINOR" | "OTHERS";
 export type ChronologyIndicator = "GREEN" | "RED" | "BLUE" | "GRAY";
 
+import { gql } from "../../../core/graphql/gql";
+
 // Type-only, so it is erased at compile time: the vote button imports the
 // documents below, and a runtime import here would close that loop for nothing.
 import type { VoteAcknowledgement } from "../vote-button/vote-state.util";
@@ -44,7 +46,7 @@ export type CalendarIncidentStatus =
  *   page of cards the line tab shows.
  * ---------------------------------------------------------------------- */
 
-export const INSIDEN_INCIDENTS_QUERY = /* GraphQL */ `
+export const INSIDEN_INCIDENTS_QUERY = gql`
   query CalendarIncidents($filters: CalendarIncidentFilter) {
     calendarIncidents(filters: $filters) {
       id
@@ -319,7 +321,7 @@ export type CalendarIncidentSummary = Pick<
 
 /** /insiden's month window, LEAN (see the note at the top of this file). Selects exactly the
  * fields of `CalendarIncidentSummary`. */
-export const INSIDEN_MONTH_QUERY = /* GraphQL */ `
+export const INSIDEN_MONTH_QUERY = gql`
   query InsidenMonthIncidents($filters: CalendarIncidentFilter) {
     calendarIncidents(filters: $filters) {
       id
@@ -348,7 +350,7 @@ export interface InsidenMonthQueryData {
 }
 
 /** One line's incidents as ids and dates (see the note at the top of this file). */
-export const LINE_INCIDENT_IDS_QUERY = /* GraphQL */ `
+export const LINE_INCIDENT_IDS_QUERY = gql`
   query LineIncidentIds($lineId: ID!) {
     calendarIncidents(filters: { lines: { id: $lineId } }) {
       id
@@ -371,7 +373,7 @@ export interface LineIncidentIdsQueryData {
  * and never fires for collapsed cards.
  * ---------------------------------------------------------------------- */
 
-export const CALENDAR_INCIDENT_HISTORY_QUERY = /* GraphQL */ `
+export const CALENDAR_INCIDENT_HISTORY_QUERY = gql`
   query CalendarIncidentHistory($id: ID!, $limit: Int = 50) {
     calendarIncidentHistory(id: $id, limit: $limit) {
       timestamp
@@ -408,7 +410,7 @@ export interface CalendarIncidentHistoryVars {
   limit?: number;
 }
 
-export const CREATE_CALENDAR_INCIDENT_MUTATION = /* GraphQL */ `
+export const CREATE_CALENDAR_INCIDENT_MUTATION = gql`
   mutation CreateCalendarIncident($data: CalendarIncidentInput!) {
     createCalendarIncident(input: $data) {
       ok
@@ -444,7 +446,7 @@ export interface CreateCalendarIncidentVars {
   };
 }
 
-export const SUBMIT_CALENDAR_INCIDENT_MUTATION = /* GraphQL */ `
+export const SUBMIT_CALENDAR_INCIDENT_MUTATION = gql`
   mutation SubmitCalendarIncident($calendarIncidentId: ID!) {
     submitCalendarIncident(calendarIncidentId: $calendarIncidentId) {
       ok
@@ -473,7 +475,7 @@ export interface SubmitCalendarIncidentVars {
  *  `id` is set ONLY when the update created/resumed a DRAFT revision (non-admin editing a
  *  LIVE incident, incl. same-actor draft resume) — chain submitCalendarIncident(id) in that
  *  case. It is null for all in-place paths (admin edits, author-pending edits, DRAFT edits). */
-export const UPDATE_CALENDAR_INCIDENT_MUTATION = /* GraphQL */ `
+export const UPDATE_CALENDAR_INCIDENT_MUTATION = gql`
   mutation UpdateCalendarIncident($calendarIncidentId: ID!, $input: CalendarIncidentInput!) {
     updateCalendarIncident(calendarIncidentId: $calendarIncidentId, input: $input) {
       ok
@@ -523,7 +525,7 @@ export interface UpdateCalendarIncidentData {
  * vote-state.util.ts's `voteStateFromAcknowledgement`.
  * ---------------------------------------------------------------------- */
 
-export const UPVOTE_MUTATION = /* GraphQL */ `
+export const UPVOTE_MUTATION = gql`
   mutation Upvote($incidentId: ID!) {
     upvote(calendarIncidentId: $incidentId) {
       ok
@@ -535,7 +537,7 @@ export const UPVOTE_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const DOWNVOTE_MUTATION = /* GraphQL */ `
+export const DOWNVOTE_MUTATION = gql`
   mutation Downvote($incidentId: ID!) {
     downvote(calendarIncidentId: $incidentId) {
       ok
@@ -547,7 +549,7 @@ export const DOWNVOTE_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REMOVE_VOTE_MUTATION = /* GraphQL */ `
+export const REMOVE_VOTE_MUTATION = gql`
   mutation RemoveVote($incidentId: ID!) {
     removeVote(calendarIncidentId: $incidentId) {
       ok
@@ -584,7 +586,7 @@ export interface VoteMutationVars {
  * code path in it.
  * ---------------------------------------------------------------------- */
 
-export const UPVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
+export const UPVOTE_CHRONOLOGY_MUTATION = gql`
   mutation UpvoteChronology($chronologyId: ID!) {
     upvoteChronology(chronologyId: $chronologyId) {
       ok
@@ -596,7 +598,7 @@ export const UPVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const DOWNVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
+export const DOWNVOTE_CHRONOLOGY_MUTATION = gql`
   mutation DownvoteChronology($chronologyId: ID!) {
     downvoteChronology(chronologyId: $chronologyId) {
       ok
@@ -608,7 +610,7 @@ export const DOWNVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REMOVE_CHRONOLOGY_VOTE_MUTATION = /* GraphQL */ `
+export const REMOVE_CHRONOLOGY_VOTE_MUTATION = gql`
   mutation RemoveChronologyVote($chronologyId: ID!) {
     removeChronologyVote(chronologyId: $chronologyId) {
       ok
@@ -638,7 +640,7 @@ export interface ChronologyVoteMutationVars {
  * be LIVE. DEPLOY ORDER: backend Task 6 landed first — additive-only.
  * ---------------------------------------------------------------------- */
 
-export const REQUEST_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
+export const REQUEST_CHRONOLOGY_DELETION_MUTATION = gql`
   mutation RequestChronologyDeletion($chronologyId: ID!) {
     requestChronologyDeletion(chronologyId: $chronologyId) {
       ok
@@ -663,7 +665,7 @@ export interface ChronologyDeletionRequestVars {
  * resource of its own.
  * ---------------------------------------------------------------------- */
 
-export const INSIDEN_REFERENCE_QUERY = /* GraphQL */ `
+export const INSIDEN_REFERENCE_QUERY = gql`
   query InsidenReferenceData {
     lines {
       id
@@ -721,7 +723,7 @@ export interface InsidenReferenceQueryData {
   calendarIncidentCategories: InsidenReferenceCategory[];
 }
 
-export const SUBMIT_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const SUBMIT_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation SubmitSocialMediaLink($input: SocialMediaLinkInput!) {
     submitSocialMediaLink(input: $input) {
       ok

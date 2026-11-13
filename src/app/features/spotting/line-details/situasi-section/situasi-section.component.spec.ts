@@ -5,40 +5,19 @@ import { By } from "@angular/platform-browser";
 import { Router, provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../../testing/graphql-selection";
 import { AuthService } from "../../../../core/auth/auth.service";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import { PublicSocialMediaLinksQueryData } from "../../../insiden/data/social-links.queries";
 import { LinkCardComponent } from "../../../insiden/link-card/link-card.component";
 import { SituasiSectionComponent } from "./situasi-section.component";
 
-/** The field names selected on the `node { … }` block of the links document this panel sends, read
- *  out of that document rather than hand-copied or imported: its `#` comment block discusses
- *  `sublinks` in prose, so a substring assertion could not tell a comment from a selection.
- *  Brace-matching the node block and keeping only bare identifiers drops the comments and the
- *  sibling `cursor`/`pageInfo` selections. Duplicated from the /insiden tab's spec on purpose —
- *  each flat host pins the same shared document from its own suite. */
+/** The field names selected on the `node { … }` block of the links document this panel sends,
+ *  parsed out of that document rather than hand-copied or imported, so a field named in its own
+ *  comments or arguments cannot pass for a selection. Duplicated from the /insiden tab's spec on
+ *  purpose — each flat host pins the same shared document from its own suite. */
 function nodeSelectionOf(doc: string): string[] {
-  const nodeOpen = doc.indexOf("node {");
-  if (nodeOpen < 0) {
-    throw new Error("the links query has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(doc, "publicSocialMediaLinks", "edges", "node");
 }
 
 interface TestableSituasiSection {

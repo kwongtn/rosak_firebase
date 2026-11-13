@@ -5,6 +5,7 @@
  * with the history module it belongs to (`home-history.queries.ts`).
  */
 
+import { gql } from "../../../core/graphql/gql";
 import type { VoteAcknowledgement } from "../../insiden/vote-button/vote-state.util";
 import type { FeedLink } from "./home-feed-items";
 import type { PassengerStatus } from "./home.queries";
@@ -20,7 +21,7 @@ import type { PassengerStatus } from "./home.queries";
  * schema, decides the shape; the tree cost 9.2 kB of query text on every submit (193 bytes now) for a
  * value that was never read. A host that ever renders the payload must select what it renders.
  */
-export const SUBMIT_FEED_LINK_MUTATION = /* GraphQL */ `
+export const SUBMIT_FEED_LINK_MUTATION = gql`
   mutation SubmitFeedLink($input: FeedLinkInput!) {
     submitFeedLink(input: $input) {
       ok
@@ -80,7 +81,7 @@ export interface SubmitFeedLinkData {
  * the mutation the single source of truth — see `voteStateFromAcknowledgement`.
  * ---------------------------------------------------------------------- */
 
-export const UPVOTE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const UPVOTE_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation UpvoteSocialMediaLink($id: ID!) {
     upvoteSocialMediaLink(socialMediaLinkId: $id) {
       ok
@@ -92,7 +93,7 @@ export const UPVOTE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const DOWNVOTE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const DOWNVOTE_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation DownvoteSocialMediaLink($id: ID!) {
     downvoteSocialMediaLink(socialMediaLinkId: $id) {
       ok
@@ -104,7 +105,7 @@ export const DOWNVOTE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REMOVE_SOCIAL_MEDIA_LINK_VOTE_MUTATION = /* GraphQL */ `
+export const REMOVE_SOCIAL_MEDIA_LINK_VOTE_MUTATION = gql`
   mutation RemoveSocialMediaLinkVote($id: ID!) {
     removeSocialMediaLinkVote(socialMediaLinkId: $id) {
       ok
