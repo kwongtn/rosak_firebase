@@ -6,8 +6,9 @@ import { expect, test } from "./helpers/mock-graphql";
  * The tracker's data path end to end: pick the KTMB realtime layer, Apply, and the feed's vehicle
  * appears on the map as a marker. The GTFS-realtime feed is a protobuf this spec encodes itself
  * and serves from a route; the map runs for real (headless Chromium's software WebGL) on a blank
- * Mapbox style, so no external map service is reached. Desktop only: below `sm` the layer card is
- * replaced by a bottom sheet with its own controls.
+ * Mapbox style, so no external map service is reached. The first two tests use a desktop viewport,
+ * where the layer card is the layer UI. Below `sm` the card builds nothing and a bottom sheet with
+ * its own controls takes over, which the last test drives on a phone-sized viewport.
  */
 
 const KTMB_FEED = "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb/";
@@ -133,4 +134,43 @@ test("an open vehicle popup survives a refresh with its new data, and a closed o
   await expect(popup).toBeHidden();
   await refreshMovingTheFirstVehicle(101.9);
   await expect(popup).toBeHidden();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 412, height: 839 } });
+
+  test("the layer sheet selects and applies a realtime feed while the desktop card builds nothing", async ({
+    page,
+  }) => {
+    let feedRequests = 0;
+    await page.route(KTMB_FEED, (route) => {
+      feedRequests += 1;
+      return route.fulfill({
+        contentType: "application/x-protobuf",
+        headers: CORS,
+        body: vehicleFeed(),
+      });
+    });
+    await page.route("https://api.mapbox.com/**", (route) =>
+      route.fulfill({ json: { version: 8, sources: {}, layers: [] }, headers: CORS }),
+    );
+
+    await page.goto("/tracker");
+
+    // Both layer hosts build until the viewport is measured; on a phone the desktop card then drops
+    // its checklist, so the sheet's is the only one.
+    await expect(page.locator("app-status-card app-layer-checklist")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Layers/ }).click();
+    await expect(page.locator("app-mobile-layer-sheet app-layer-checklist")).toHaveCount(1);
+    await page
+      .locator("app-mobile-layer-sheet label")
+      .filter({ hasText: /^KTMB$/ })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "Apply" }).click();
+
+    await expect.poll(() => feedRequests).toBeGreaterThan(0);
+    // The same marker selector as the first test.
+    await expect(page.locator('#map div[style*="rgb(37, 99, 235)"]')).toHaveCount(2);
+  });
 });
