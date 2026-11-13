@@ -1261,6 +1261,88 @@ describe("SocialMediaLinksComponent", () => {
     },
   );
 
+  it.each([
+    // `t` is a pending row between two siblings, `h` the hidden sibling after it.
+    { held: "t", act: "hideLink" },
+    { held: "h", act: "unhideLink" },
+  ] as const)(
+    "turns off every verb of row $held while its write is in flight, and none of its neighbours' verbs",
+    async ({ held, act }) => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      const releases = deferStatusWrites();
+      const rows = {
+        p: makeLink({ id: "p", status: "LIVE", sublinkCount: 3, position: 10 }),
+        z: makeLink({ id: "z", status: "LIVE", position: 20 }),
+        c1: makeLink({
+          id: "c1",
+          parentId: "p",
+          isThreadRoot: false,
+          status: "LIVE",
+          position: 10,
+        }),
+        t: makeLink({ id: "t", parentId: "p", isThreadRoot: false, position: 20 }),
+        h: makeLink({
+          id: "h",
+          parentId: "p",
+          isThreadRoot: false,
+          status: "HIDDEN",
+          position: 30,
+        }),
+      };
+      await renderRows(Object.values(rows));
+      await expand("p");
+      // One tick draws the Nest-under verb on every row.
+      component.toggleRowSelection("z");
+      fixture.detectChanges();
+
+      /** The verbs a row offers right now: the labelled buttons by text, the icon-only ones by test id. */
+      const enabledVerbs = (id: string): string[] => {
+        const row = (fixture.nativeElement as HTMLElement).querySelectorAll("tbody tr")[
+          renderedRowIds().indexOf(id)
+        ];
+        return Array.from(row.querySelectorAll("button"))
+          .filter((button) => !button.disabled)
+          .map((button) => button.dataset["testid"] ?? button.textContent?.trim() ?? "")
+          .filter((name) => name !== "Delete");
+      };
+      const idle = { c1: enabledVerbs("c1"), t: enabledVerbs("t"), h: enabledVerbs("h") };
+      // Every verb the row draws is live before the write, so "off" below is the write's doing.
+      expect(idle.t).toEqual([
+        "Approve",
+        "Hide",
+        "Mark completed",
+        "move-link-up",
+        "move-link-down",
+        "nest-under",
+        "ungroup-link",
+      ]);
+      expect(idle.h).toEqual([
+        "Unhide",
+        "Mark completed",
+        "move-link-up",
+        "nest-under",
+        "ungroup-link",
+      ]);
+
+      const acting = component[act](rows[held]);
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      fixture.detectChanges();
+
+      expect(enabledVerbs(held)).toEqual([]);
+      for (const other of ["c1", "t", "h"] as const) {
+        if (other !== held) {
+          expect(enabledVerbs(other)).toEqual(idle[other]);
+        }
+      }
+
+      releases[0]();
+      await acting;
+    },
+  );
+
   it("keeps a row's chip count in step when a write changes whether the public sees a sublink", async () => {
     await initialLoadsSettled(asTestable(fixture));
     const component = asTestable(fixture);
@@ -1297,35 +1379,54 @@ describe("SocialMediaLinksComponent", () => {
     expect(callsFor("socialMediaLinks")).toHaveLength(0);
   });
 
-  it("disables the sheet's verbs while their row is mid-write", async () => {
-    await initialLoadsSettled(asTestable(fixture));
-    requestMock.mockClear();
-    const releases = deferStatusWrites();
-    const component = asTestable(fixture);
-    const row = makeLink({ id: "a", status: "LIVE" });
-    await renderRows([row]);
-    component.openLinkDetail(row);
-    await fixture.whenStable();
-    fixture.detectChanges();
-    // Save is held too: its patch is built from the sheet's copy and would overwrite the write's.
-    const saveButton = () =>
-      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button")).find(
-        (button) => button.textContent?.trim() === "Save changes",
-      );
-    expect((byTestId("panel-hide") as HTMLButtonElement).disabled).toBe(false);
-    expect(saveButton()?.disabled).toBe(false);
+  it.each([
+    { status: "LIVE", act: "hideFromPanel", verbs: ["panel-hide"] },
+    { status: "PENDING_APPROVAL", act: "hideFromPanel", verbs: ["panel-approve", "panel-hide"] },
+    { status: "HIDDEN", act: "unhideFromPanel", verbs: ["panel-unhide"] },
+  ] as const)(
+    "disables every verb of the sheet for a $status row while the row is mid-write",
+    async ({ status, act, verbs }) => {
+      await initialLoadsSettled(asTestable(fixture));
+      requestMock.mockClear();
+      const releases = deferStatusWrites();
+      const component = asTestable(fixture);
+      const row = makeLink({ id: "a", status });
+      await renderRows([row]);
+      component.openLinkDetail(row);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      // The footer's own buttons: the table rows carry buttons with the same labels.
+      const sheetButton = (label: string) =>
+        Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button")).find(
+          (button) => !button.closest("tbody") && button.textContent?.trim() === label,
+        );
+      // Save is held too: its patch is built from the sheet's copy and would overwrite the write's.
+      const names = [...verbs, "Mark completed", "Save changes"];
+      const disabledNow = () =>
+        Object.fromEntries(
+          names.map((name) => [
+            name,
+            (name.startsWith("panel-")
+              ? (byTestId(name) as HTMLButtonElement | null)
+              : sheetButton(name)
+            )?.disabled,
+          ]),
+        );
+      const allDisabled = (disabled: boolean) =>
+        Object.fromEntries(names.map((name) => [name, disabled]));
+      expect(disabledNow()).toEqual(allDisabled(false));
 
-    const hiding = component.hideFromPanel();
-    await vi.waitFor(() => expect(releases).toHaveLength(1));
-    fixture.detectChanges();
-    expect((byTestId("panel-hide") as HTMLButtonElement).disabled).toBe(true);
-    expect(saveButton()?.disabled).toBe(true);
+      const acting = component[act]();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      fixture.detectChanges();
+      expect(disabledNow()).toEqual(allDisabled(true));
 
-    releases[0]();
-    await hiding;
-    // Closes on success, like the row verbs it reuses.
-    expect(component.selectedLink()).toBeNull();
-  });
+      releases[0]();
+      await acting;
+      // Closes on success, like the row verbs it reuses.
+      expect(component.selectedLink()).toBeNull();
+    },
+  );
 
   it("offers Hide on every non-HIDDEN row and Unhide on a HIDDEN one", async () => {
     await initialLoadsSettled(asTestable(fixture));
