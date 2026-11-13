@@ -6,6 +6,25 @@ import { sentryBrowserFilters, sentrySharedOptions } from "./sentry-options";
 
 const OWN_CHUNK = "https://community.mlptf.org.my/chunk-D4DL31Z2.js";
 
+/**
+ * Node's fs, typed by hand: the runner is Node, but the spec type-check has no Node types.
+ * `process.getBuiltinModule` needs Node 22.3+; `engines` and CI pin 24.
+ */
+const fs = (
+  globalThis as unknown as {
+    process: {
+      getBuiltinModule(id: "node:fs"): { readFileSync(path: string, encoding: "utf8"): string };
+    };
+  }
+).process.getBuiltinModule("node:fs");
+
+/** The text of an entry point's top-level `Sentry.init({ ... });` call. */
+function initCall(path: string): string {
+  const call = /^Sentry\.init\(\{[\s\S]*?^\}\);/m.exec(fs.readFileSync(path, "utf8"));
+  expect(call, `a Sentry.init call in ${path}`).not.toBeNull();
+  return call?.[0] ?? "";
+}
+
 /** An error event; the last frame is the innermost one, where the error was thrown. */
 function thrown(type: string, value: string, ...files: string[]): Event {
   return {
@@ -85,6 +104,13 @@ describe("sentryBrowserFilters", () => {
     ["an error with no stack", { message: "Something broke" }],
   ])("keeps %s", (_label, event) => {
     expect(isDropped(event)).toBe(false);
+  });
+
+  // `main.ts` bootstraps the app when it is imported, so a spec cannot call it: read the source.
+  // Without this, deleting the spread leaves every other test here green and the filters off.
+  it("is spread into the browser's Sentry.init in main.ts, and not into the server's", () => {
+    expect(initCall("src/main.ts")).toContain("...sentryBrowserFilters");
+    expect(initCall("src/server.ts")).not.toContain("sentryBrowserFilters");
   });
 
   it("is not part of the options the server SDK shares", () => {
