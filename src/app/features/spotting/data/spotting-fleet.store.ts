@@ -63,10 +63,13 @@ export class SpottingFleetStore {
       // effect: the pages read this from both. It also belongs to the app, not to the caller.
       const resource = untracked(() =>
         runInInjectionContext(this.injector, () =>
-          graphqlResource<VehicleTypesQueryData, VehicleTypesQueryVars>(() => ({
-            query: VEHICLE_TYPES_QUERY,
-            variables: { lineId },
-          })),
+          graphqlResource<VehicleTypesQueryData, VehicleTypesQueryVars>(() =>
+            // The API answers a non-numeric id with an error, and an entry that is never dropped
+            // would retry it for as long as the app is open: such a line is not asked for.
+            /^\d+$/.test(lineId)
+              ? { query: VEHICLE_TYPES_QUERY, variables: { lineId } }
+              : undefined,
+          ),
         ),
       );
       fleet = { resource, askedAt: Date.now() };

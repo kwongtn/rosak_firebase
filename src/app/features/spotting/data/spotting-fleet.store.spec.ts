@@ -100,6 +100,17 @@ describe("SpottingFleetStore", () => {
     expect(store.forLine("4").data()).toEqual(ANSWER);
   });
 
+  it("sends no request for a line id that is not a number, which the API only answers with an error", () => {
+    const fleet = store.forLine("abc");
+    store.refreshIfStale("abc");
+    TestBed.tick();
+
+    expect(fleetRequests()).toHaveLength(0);
+    expect(fleet.isLoading()).toBe(false);
+    expect(fleet.hasError()).toBe(false);
+    expect(fleet.data()).toBeUndefined();
+  });
+
   it("asks once per line however many pages read it, and again only for another line", () => {
     store.forLine("4");
     store.forLine("4");
