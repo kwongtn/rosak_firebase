@@ -85,7 +85,8 @@ describe("imgurSrcset", () => {
   });
 
   it("should scale the widths down for a portrait photo, whose long side is its height", () => {
-    // Measured on Imgur: a 3000x4000 photo's m, l and h are 240, 480 and 769 px wide.
+    // Measured on Imgur: a 3000x4000 photo's m, l and h are 240, 480 and 769 px wide. The 769 is
+    // Imgur's own rounding, 1 px over the 768 worked out from the size, which no pick can tell apart.
     expect(imgurSrcset(url, 3000, 4000, ["m", "l", "h"])).toBe(
       "https://i.imgur.com/abcm.jpeg 240w, https://i.imgur.com/abcl.jpeg 480w, https://i.imgur.com/abch.jpeg 768w",
     );
