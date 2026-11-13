@@ -177,7 +177,7 @@ describe("MyLinksComponent", () => {
 
     const [query, vars, headers] = requestMock.mock.calls[0];
     expect(query).toBe(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY);
-    expect(vars).toEqual({ mine: true, first: 20, after: null });
+    expect(vars).toEqual({ mine: true, withTree: true, first: 20, after: null });
     // The token is the auth interceptor's: the call carries no headers.
     expect(headers).toBeUndefined();
 
@@ -208,7 +208,7 @@ describe("MyLinksComponent", () => {
 
     expect(requestMock.mock.calls[1]).toEqual([
       PUBLIC_SOCIAL_MEDIA_LINKS_QUERY,
-      { mine: true, first: 20, after: "cursor-a" },
+      { mine: true, withTree: true, first: 20, after: "cursor-a" },
     ]);
     expect(fixture.nativeElement.textContent).toContain("Link b");
   });
@@ -318,7 +318,7 @@ describe("MyLinksComponent", () => {
     // and the counts are server-computed and nothing on this page can patch them.
     expect(requestMock.mock.calls[2]).toEqual([
       PUBLIC_SOCIAL_MEDIA_LINKS_QUERY,
-      { mine: true, first: 20, after: null },
+      { mine: true, withTree: true, first: 20, after: null },
     ]);
     expect(textOf(fixture, "thread-selection-count")).toContain("0 selected");
     // The ROOT carries the descendant count and so is the only row that shows the badge…

@@ -731,6 +731,8 @@ describe("IncidentCardComponent incident links", () => {
     expect(nested).toContain("occurredAt");
     expect(nested).toContain("created");
 
+    // The continuation document names the tree scalars, but behind `$withTree`, and the card's
+    // continuation request (pinned above) sends no `withTree`, so those pages arrive without them.
     const continuation = publicLinkNodeSelection();
     expect(continuation).not.toContain("sublinks");
     expect(continuation).toContain("sublinkCount");

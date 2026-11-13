@@ -604,6 +604,8 @@ export class MyLinksComponent {
         PublicSocialMediaLinksVars
       >(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, {
         mine: true,
+        // The one host that reads the conversation-tree fields (see the document).
+        withTree: true,
         first: PAGE_SIZE,
         after: this._nextCursor(),
       });

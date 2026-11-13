@@ -126,9 +126,10 @@ Directory map:
     ownership and a hard 3-day window. `DELETE_WINDOW_MS` (`3 * 24 * 60 * 60 * 1000`) mirrors it on
     the client purely for UI affordance.
   - `MyLinksComponent` reads `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY` (`features/insiden/data/social-links.queries.ts`)
-    with `{ mine: true, first: 20, after }`. It is status-independent and keyset-paginated via
-    `InfiniteScrollDirective`. It selects `parentId`, `isThreadRoot`, `sublinkCount` and `position`, but
-    not `sublinks`, and never sends `collapseThreads`.
+    with `{ mine: true, withTree: true, first: 20, after }`. It is status-independent and keyset-paginated via
+    `InfiniteScrollDirective`. `withTree: true` is what makes the document select `parentId`, `isThreadRoot`,
+    `sublinkCount` and `position` (the document's `$withTree` defaults to `false`, and My Links is the only
+    host that reads the four), but not `sublinks`, and it never sends `collapseThreads`.
   - Structural writes are declared in the insiden feature, not here:
     `GROUP_SOCIAL_MEDIA_LINKS_MUTATION`, `UNGROUP_SOCIAL_MEDIA_LINKS_MUTATION` and
     `REORDER_SOCIAL_MEDIA_LINKS_MUTATION` (`features/insiden/data/social-links.queries.ts`).

@@ -173,20 +173,19 @@ describe("SituasiSectionComponent vote overlay", () => {
     expect(root.querySelectorAll("app-link-card")).toHaveLength(1);
   });
 
-  it("does not select sublinks: a flat per-line list must not offer an expansion", async () => {
+  it("does not select sublinks or ask for the tree: a flat per-line list must not offer an expansion", async () => {
     // Read off the document this panel actually SENDS, so adding the nested selection to the
-    // shared query turns this red before a chip could ever render. The scalar tree fields stay
-    // selected as plain facts on a row; the LIST, and with it every expansion affordance, must not
-    // follow them in.
+    // shared query turns this red before a chip could ever render. The scalar tree fields are named
+    // in that document behind `$withTree`, which only My Links passes: this panel leaves it out, so
+    // its rows arrive without them, and the LIST, and with it every expansion affordance, must not
+    // follow.
     const req = httpMock.expectOne(
       (r) => r.method === "POST" && r.body.query.includes("PublicSocialMediaLinks"),
     );
     const selected = nodeSelectionOf(req.request.body.query);
 
     expect(selected).not.toContain("sublinks");
-    expect(selected).toContain("parentId");
-    expect(selected).toContain("isThreadRoot");
-    expect(selected).toContain("sublinkCount");
+    expect(req.request.body.variables.withTree).toBeUndefined();
 
     req.flush({ data: linksData([]) });
     await fixture.whenStable();

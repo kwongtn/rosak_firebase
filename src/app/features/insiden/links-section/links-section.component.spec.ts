@@ -325,18 +325,17 @@ describe("LinksSectionComponent pagination", () => {
     expect(root.querySelector('[aria-label*="thread"]')).toBeNull();
   });
 
-  it("does not select sublinks: a flat, complete list must not offer an expansion", async () => {
+  it("does not select sublinks or ask for the tree: a flat, complete list must not offer an expansion", async () => {
     // Read off the document this tab actually SENDS, so adding the nested selection to the shared
-    // query turns this red before a chip could ever render. The three SCALAR tree fields stay
-    // selected on purpose (a row may report "part of a 3-link report" as a plain fact); it is the
-    // LIST, and with it every expansion affordance, that must not follow.
+    // query turns this red before a chip could ever render. The scalar tree fields are named in
+    // that document behind `$withTree`, which only My Links passes: this tab leaves the variable
+    // out (so the server render and the hydration still send identical variables), its rows arrive
+    // without them, and the LIST, and with it every expansion affordance, must not follow.
     const req = httpMock.expectOne((r) => r.method === "POST");
     const selected = nodeSelectionOf(req.request.body.query);
 
     expect(selected).not.toContain("sublinks");
-    expect(selected).toContain("parentId");
-    expect(selected).toContain("isThreadRoot");
-    expect(selected).toContain("sublinkCount");
+    expect(req.request.body.variables.withTree).toBeUndefined();
 
     req.flush({ data: connectionOf([], false, null) });
     await fixture.whenStable();

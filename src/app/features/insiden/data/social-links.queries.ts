@@ -57,23 +57,25 @@ export interface PublicSocialMediaLink {
   occurredAt?: string;
   /* ---- Conversation tree (see LinkCardItem for the full contract) --------- *
    * FOUR fields — `parentId`, `isThreadRoot`, `sublinkCount`, `position` — and all
-   * four are OPTIONAL, for the same reason twice over:
+   * four are OPTIONAL, for the same reason three times over:
    *   1. This type is ALSO the node of the nested `links(first: 10)`
    *      sub-select in INSIDEN_INCIDENTS_QUERY, which selects only SEVEN fields
    *      (`id url title occurredAt created status completed`) and NONE of those
    *      four. Any of them required here would make that narrower selection a lie
    *      `strictNullChecks` (off) would not catch, and would break the incident
    *      card, which builds ONE list out of TWO documents.
-   *   2. `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY` hosts the deliberately FLAT surfaces,
-   *      which do not select `sublinks` at all (see that document's comment for
-   *      why). A required `sublinks` would be a required key the document never
-   *      sends.
-   * ⚠️ Read #2 for what it says and not for more: `sublinks` is NOT one of the four
+   *   2. `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY` selects all four only when its
+   *      `$withTree` variable is true, which only My Links passes. Every flat host
+   *      leaves it false, so a flat host's rows carry none of the four.
+   *   3. That document hosts the deliberately FLAT surfaces, which do not select
+   *      `sublinks` at all (see that document's comment for why). A required
+   *      `sublinks` would be a required key the document never sends.
+   * ⚠️ Read #3 for what it says and not for more: `sublinks` is NOT one of the four
    * above — it is not declared on this interface at all (it belongs to
-   * `LinkCardItem`, which is where a nesting host reads it, off FEED_QUERY). #2 is
+   * `LinkCardItem`, which is where a nesting host reads it, off FEED_QUERY). #3 is
    * recorded because it is the rule a `sublinks` on THIS type would have to follow.
-   * The flat document withholds none of the four: it selects all of them,
-   * `position` included, and reason #1 is what covers each one.
+   * The four are one switch, not four: the document names all of them behind
+   * `$withTree` (`position` included), so a host gets all four or none.
    * A host that omits all four still satisfies the interface and renders a plain
    * row, which is the correct outcome on a surface with no hierarchy UI. */
   /** Id of the link this one hangs under; `null` exactly when this link IS a root (which
@@ -89,8 +91,8 @@ export interface PublicSocialMediaLink {
    *  advertise a link that resolves into moderation. */
   sublinkCount?: number;
   /** This row's stored SIBLING SEQUENCE, gap-spaced `10, 20, 30, …` and ASC-ordered within
-   *  ONE PARENT. Selected so the "My Submitted Links" reorder can build its payload from the
-   *  stored order; the flat hosts on the same document ignore it.
+   *  ONE PARENT. Selected (with the other three, behind `$withTree`) so the "My Submitted
+   *  Links" reorder can build its payload from the stored order; the flat hosts do not ask.
    *
    *  OPTIONAL for the same reason the four fields above are: this type is also the node of the
    *  nested `links(first: 10)` sub-select, which selects no conversation field at all.
@@ -142,7 +144,9 @@ export interface PublicSocialMediaLinksQueryData {
  * (mirrors my-spottings, never an anonymous graphqlResource). `collapseThreads` swaps the flat row list for conversation
  * ROOTS and is only ever set by the home feed; see PublicSocialMediaLinksVars for
  * the null-vs-omit trap its `Boolean!` argument type makes load-bearing, and
- * FEED_QUERY for the one document that actually nests `sublinks`.
+ * FEED_QUERY for the one document that actually nests `sublinks`. `withTree` (default
+ * false) adds the four conversation-tree fields to every row and is passed by My Links,
+ * the one host that reads them; the other hosts' rows are smaller without them.
  */
 export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
   query PublicSocialMediaLinks(
@@ -152,6 +156,7 @@ export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
     $incidentId: ID
     $mine: Boolean
     $collapseThreads: Boolean
+    $withTree: Boolean = false
   ) {
     publicSocialMediaLinks(
       first: $first
@@ -171,39 +176,41 @@ export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
           # this feed's -occurredAt, -id ordering. Naive local wall time, no
           # offset (backend USE_TZ = False).
           occurredAt
-          # Conversation tree, PARTIAL BY DESIGN — this is the flat surface.
+          # Conversation tree, BEHIND $withTree — by default this document serves the FLAT
+          # surfaces.
           #
-          # sublinks is DELIBERATELY NOT selected here, and that is a product
-          # decision, not an omission. This document feeds /insiden, the situasi
-          # tab and the per-incident sections, all of which show every link as its
-          # OWN row: a sublink is a distinct thing that happened, not a detail of
-          # its parent. Selecting the tree here would let a host sprout a "3 links"
-          # chip pointing at an expansion that does not exist on these surfaces, and
-          # the honest fix for that (deleting the chip) still leaves the bytes
-          # wasted. The nested/expanding surface is the home feed, whose own
-          # document is FEED_QUERY — the ONE surface that sends collapseThreads
-          # and therefore the only one that nests.
+          # parentId, isThreadRoot, sublinkCount and position are selected only when
+          # $withTree is true, and it defaults to false. My Submitted Links is the one
+          # host that reads them (grouping, the depth indent, the "N links" badge, the
+          # reorder controls) and it passes true. /insiden's Submitted Links tab, the
+          # situasi tab and the per-incident sections show every link as its OWN row and
+          # read none of the four, so the server leaves all four keys out of what they
+          # receive. A host that wants one of them asks for all four: there is no
+          # per-field switch, and PublicSocialMediaLink keeps all four optional for that
+          # reason. A flat host that later wants to show a conversation's size passes
+          # withTree: true and hands the value to the card: app-link-card gates its chip
+          # on its OWN sublinkCount INPUT (it defaults to 0), so selecting the field alone
+          # would draw nothing.
           #
-          # sublinkCount IS selected, so that a host is able to read a conversation's
-          # size off a flat row and render it as a plain fact ("part of a 3-link
-          # report") with no affordance attached. NO HOST DOES: app-link-list never
-          # passes it down, and app-link-card gates its own chip on its OWN
-          # sublinkCount INPUT (the input defaults to 0) rather than on
-          # link.sublinkCount, so a flat surface cannot draw a chip even though it
-          # has the number in hand. That is a product gap, not a data-layer one — this
-          # document is the data the gap would be closed against, and closing it means
-          # passing the value to the card, not selecting it again here.
+          # sublinks is DELIBERATELY NOT selected here either way, and that is a product
+          # decision, not an omission. The flat surfaces show every link as its OWN row: a
+          # sublink is a distinct thing that happened, not a detail of its parent.
+          # Selecting the tree here would let a host sprout a "3 links" chip pointing at
+          # an expansion that does not exist on these surfaces. The nested/expanding
+          # surface is the home feed, whose own document is FEED_QUERY — the ONE surface
+          # that sends collapseThreads and therefore the only one that nests.
+          #
           # 🔴 sublinkCount is this node's OWN descendant count, never the
           # conversation's size: read the ROOT's row for that, and never sum a
           # column of them (that double-counts by exactly the depth).
           # isThreadRoot is a ROOT MARKER, true for every ungrouped link, so it is a
           # valid "indent me / render me as a head" signal and an INVALID "does this
           # row expand" signal.
-          parentId
-          isThreadRoot
-          sublinkCount
+          parentId @include(if: $withTree)
+          isThreadRoot @include(if: $withTree)
+          sublinkCount @include(if: $withTree)
           # The STORED SIBLING SEQUENCE, which the "My Submitted Links" reorder
-          # controls need and the other hosts on this document ignore.
+          # controls need, so it travels with the three above.
           #
           # 🔴 ORDERING RULE FOR A SIBLING RUN — read this before sending a reorder.
           # reorderSocialMediaLinks PERMUTES one existing sibling set: it moves
@@ -224,7 +231,7 @@ export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
           # tie with a root that already holds it. Every root's parentId is null, so
           # all roots are siblings of each other and the root run is where the tie is
           # observable. Never treat position as a unique key.
-          position
+          position @include(if: $withTree)
           status
           completed
           voteScore
@@ -291,6 +298,16 @@ export interface PublicSocialMediaLinksVars {
    * so a caller must not rely on it for My Links.
    */
   collapseThreads?: boolean;
+  /**
+   * Ask for the four conversation-tree fields (`parentId`, `isThreadRoot`, `sublinkCount`,
+   * `position`) on every row. Only My Links passes `true`; every other host leaves the key OUT
+   * (the document's default is `false`), so the variables the server render and the client
+   * hydration send stay identical.
+   *
+   * `boolean | undefined`, never `boolean | null`: the variable feeds `@include(if:)`, whose
+   * argument is `Boolean!`, so an explicit `null` fails the whole operation.
+   */
+  withTree?: boolean;
 }
 
 /** Single source of truth for the link edit mutation — re-exported from the console file so
