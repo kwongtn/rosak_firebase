@@ -209,7 +209,8 @@ export class AppNavComponent {
   protected readonly GENERIC_TITLE = GENERIC_TITLE;
   protected readonly navLinks = NAV_LINKS;
   protected readonly consoleLinks = CONSOLE_LINKS;
-  /** Fetches the tracker chunk on intent (hover, touch start, focus) over a Tracker link. */
+  /** Fetches the tracker's chunks on intent (a pointer entering, which a finger landing does too,
+   * or focus) over a Tracker link. */
   protected readonly trackerPreload = inject(TrackerPreloadService);
 
   private readonly router = inject(Router);

@@ -11,7 +11,7 @@ import { NAV_LINKS } from "../nav-config";
 import { AppNavIconTrayComponent } from "./app-nav-icon-tray.component";
 import { GENERIC_TITLE } from "./app-nav.util";
 import { AppNavComponent } from "./app-nav.component";
-import { LOAD_TRACKER_SHELL } from "./tracker-preload.service";
+import { LOAD_TRACKER } from "./tracker-preload.service";
 
 @Component({ template: "" })
 class TestPage {}
@@ -70,7 +70,7 @@ describe("AppNavComponent", () => {
           { provide: AuthService, useValue: { isLoggedIn: signal(admin), isAdmin: signal(admin) } },
           { provide: ImageUploadService, useValue: { pendingCount: signal(0) } },
           { provide: ToastService, useValue: { success: vi.fn() } },
-          { provide: LOAD_TRACKER_SHELL, useValue: load },
+          { provide: LOAD_TRACKER, useValue: load },
         ],
       })
       .overrideComponent(AppNavComponent, {
