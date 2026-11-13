@@ -26,6 +26,14 @@ function encodeFields(value: object): Record<string, FirestoreValue> {
   return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, encode(field)]));
 }
 
+/** The body the REST API answers a read of `public/<name>` with: the document's typed fields. */
+export function restDocument(name: string, doc: object) {
+  return {
+    name: `projects/test/databases/(default)/documents/public/${name}`,
+    fields: encodeFields(doc),
+  };
+}
+
 /**
  * Answers the pending `publicDocResource` read of `public/<name>` the way the REST API does: the
  * document's fields, a 404 for `undefined` (no such document), or the given error status.
@@ -45,9 +53,6 @@ export function flushPublicDoc(
       { status: 404, statusText: "Not Found" },
     );
   } else {
-    request.flush({
-      name: `projects/test/databases/(default)/documents/public/${name}`,
-      fields: encodeFields(doc),
-    });
+    request.flush(restDocument(name, doc));
   }
 }
