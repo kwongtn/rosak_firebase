@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { selectedUnder } from "../../../../../testing/graphql-selection";
-import { SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
+import { PENDING_INCIDENTS_QUERY, SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
 
 /* ---------------------------------------------------------------------- *
  * Why this file parses the document instead of trusting `SocialMediaLinkRow`
@@ -172,5 +172,15 @@ describe("SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
     expect(queueRow()).not.toContain("voteScore");
     expect(queueRow()).not.toContain("userVote");
     expect(queueRow()).not.toContain("voteBreakdown");
+  });
+});
+
+describe("PENDING_INCIDENTS_QUERY row selection", () => {
+  it("does NOT select lastUpdated: the approval queue never shows or compares it", () => {
+    // A selection rule rather than a contract rule: the field travelled on every pending row and
+    // was copied into the row type, and nothing read it. Re-adding it is a deliberate, red change.
+    expect(selectedUnder(PENDING_INCIDENTS_QUERY, "pendingCalendarIncidents")).not.toContain(
+      "lastUpdated",
+    );
   });
 });

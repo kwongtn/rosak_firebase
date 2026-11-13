@@ -66,6 +66,12 @@ describe("insiden.queries lean documents", () => {
     );
   });
 
+  it("never selects lastUpdated in the full document: nothing reads it, and it rides every incident", () => {
+    // A selection rule rather than a contract rule: the field was selected, copied into the row type
+    // and read by nothing, so re-adding it is a deliberate, red change.
+    expect(calendarIncidentFields(INSIDEN_INCIDENTS_QUERY)).not.toContain("lastUpdated");
+  });
+
   it("keeps the heavy fields in the full document only", () => {
     for (const heavy of ["details", "chronologies", "links", "medias"]) {
       expect(calendarIncidentFields(INSIDEN_INCIDENTS_QUERY)).toContain(heavy);
