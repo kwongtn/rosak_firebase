@@ -95,9 +95,10 @@ export class AnalyticsService {
 
   private async start(): Promise<void> {
     try {
-      // One after the other: two imports at once of a module a spec mocks can hand back the real one.
-      const { getApps, initializeApp } = await import("firebase/app");
-      const sdk = await import("firebase/analytics");
+      const [{ getApps, initializeApp }, sdk] = await Promise.all([
+        import("firebase/app"),
+        import("firebase/analytics"),
+      ]);
       if (!(await sdk.isSupported())) {
         this.queued = undefined;
         return;
