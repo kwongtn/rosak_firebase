@@ -16,6 +16,7 @@ import { lucideMapPin, lucideRefreshCw, lucideTrainFront } from "@ng-icons/lucid
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { AuthService } from "../../core/auth/auth.service";
+import { NewVersionService } from "../../core/version/new-version.service";
 import {
   RetryBannerComponent,
   type RetryableResource,
@@ -183,6 +184,38 @@ type FeedTab = (typeof FEED_TABS)[number];
               class="h-[60vh] w-full rounded-xl"
               data-testid="pro-dashboard-placeholder"
             ></div>
+          } @error {
+            <!-- A failed chunk (a deploy since this tab loaded, or a dropped connection) is never
+                 retried in-page, and with an @error block Angular reports nothing, so the reader
+                 gets the two ways out. Same footprint and #line-board target as the placeholder. -->
+            <div
+              id="line-board"
+              tabindex="-1"
+              role="alert"
+              class="border-border text-muted-foreground flex h-[60vh] w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center text-sm"
+              data-testid="pro-dashboard-error"
+            >
+              <p>The Pro view could not load.</p>
+              <div class="flex flex-wrap justify-center gap-2">
+                <button
+                  hlmBtn
+                  size="sm"
+                  data-testid="pro-dashboard-reload"
+                  (click)="newVersion.reloadForNewVersion()"
+                >
+                  Reload
+                </button>
+                <button
+                  hlmBtn
+                  size="sm"
+                  variant="outline"
+                  data-testid="pro-dashboard-use-rider"
+                  (click)="viewMode.setView('rider')"
+                >
+                  Use the Rider view
+                </button>
+              </div>
+            </div>
           }
         </div>
       } @else {
@@ -569,6 +602,9 @@ export class HomePage implements OnDestroy {
    *  Read, never duplicated: the board's toggle and the Pro dashboard's `p` shortcut both write
    *  through the same service. */
   protected readonly viewMode = inject(HomeViewModeService);
+  /** The reload behind the Pro view's `@error` state: it clears the service worker's caches, which
+   *  a plain reload would not, and says so when the device is offline. */
+  protected readonly newVersion = inject(NewVersionService);
   private readonly lineStatusSheet = inject(LineStatusSheetService);
   protected readonly reportSheet = inject(ReportSheetService);
 

@@ -1406,6 +1406,8 @@ rows.
   @defer (on immediate) { @if (true) { <app-pro-dashboard id="line-board" tabindex="-1" /> } }
   @placeholder {
   <div hlmSkeleton id="line-board" tabindex="-1" data-testid="pro-dashboard-placeholder"></div>
+  } @error {
+  <div id="line-board" tabindex="-1" role="alert" data-testid="pro-dashboard-error">…</div>
   }
 </div>
 } @else {
@@ -1422,6 +1424,18 @@ target until then. `@if (true)` creates and binds the dashboard in the block's o
 the first frame painted unbound markup and the bento's own rows shifted), and the slot's
 `min-h-screen` holds the space through the one frame between the placeholder leaving and the
 dashboard's first render, which otherwise pulled the footer up into view and back.
+
+🔴 **The chunk can fail to load** (a deploy since the tab loaded, or a dropped connection), and
+Angular never retries a failed `@defer` dependency in-page. Without an `@error` block the production
+build reports only the masked `NG0750` and the reader keeps the skeleton for good, so the block has
+one: same footprint and `#line-board` target as the placeholder, `role="alert"`, and two buttons —
+**Reload** (`pro-dashboard-reload`, `NewVersionService.reloadForNewVersion()`, which clears the
+service worker's caches and says so when offline) and **Use the Rider view**
+(`pro-dashboard-use-rider`, `HomeViewModeService.setView("rider")`). With an `@error` block Angular no
+longer calls `ErrorHandler`; `AppErrorHandler` does not report chunk-load failures to Sentry either
+(it prompts the reader instead), so nothing is lost. The sheet-form `@defer` blocks still have no
+`@error` state: a failure there reaches Sentry as the masked `NG0750` and the sheet body stays empty
+until the page is reloaded.
 
 The hero, retry banner, footer, **every sheet** and the mobile action bar sit outside that branch, so a
 report, a link submission and a spotting entry run exactly the same code in both views — a "mode" that
@@ -1671,7 +1685,8 @@ A `data-testid` on an `InfoPopover` is its **PANEL**, not the trigger — reach 
 `row.querySelector("app-info-popover")`.
 
 - **Page:** `home-skip-link`, `home-panels`, `line-board`, `pro-dashboard-slot`,
-  `pro-dashboard-placeholder`, `home-mobile-bar`, `home-mobile-report`, `home-mobile-spot`,
+  `pro-dashboard-placeholder`, `pro-dashboard-error`, `pro-dashboard-reload`, `pro-dashboard-use-rider`,
+  `home-mobile-bar`, `home-mobile-report`, `home-mobile-spot`,
   `home-mobile-refresh`, `home-mobile-map`, `spotting-entry-sheet`, `submit-spotting-entry`.
 - **Feed:** `login-to-submit`, `advanced-input`, `feed-submit-error`, `duplicate-indicator`,
   `feed-scroll`, `feed-skeleton`, `feed-empty`, `feed-empty-copy`, `feed-empty-cta`, `feed-footer`,
@@ -1875,9 +1890,10 @@ accessible name and `focus-visible` ring from their primitives.
   `focus:relative`: a relative link pushes the hero down the moment it is focused, moving the content it
   exists to jump past. 🔴 The target is `id="line-board"` + **`tabindex="-1"`** — on the rider board
   `<section>` in one branch and on `<app-pro-dashboard>` in the other, or on its placeholder while the
-  deferred dashboard loads (an anchor to an element without `tabindex` scrolls but leaves the caret at
-  the top: the classic half-working skip link). The branches and the defer states are exclusive, so the
-  id is on exactly one element at any time.
+  deferred dashboard loads or has failed to (an anchor to an element without `tabindex` scrolls but
+  leaves the caret at the top: the classic half-working skip link). The branches and the defer states
+  are exclusive, so the id is on exactly one element at any time. The failed state is `role="alert"`, so
+  a screen reader announces it as it replaces the skeleton.
 - **`aria-expanded` + `aria-controls` on both expand toggles** — ids scoped **per line**
   (`line-card-expanded-<id>` / `line-row-expanded-<id>`; every row is one of sixteen instances). 🔴
   Panels stay behind `@if`, not pre-rendered-and-hidden: an `aria-controls` target that does not exist

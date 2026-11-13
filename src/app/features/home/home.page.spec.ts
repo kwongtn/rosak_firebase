@@ -6,7 +6,7 @@ import {
   type WritableSignal,
 } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ComponentFixture, DeferBlockState, TestBed } from "@angular/core/testing";
 import { By, Meta } from "@angular/platform-browser";
 import { Router, provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../../core/auth/auth.service";
 import { GraphQLClient } from "../../core/graphql/graphql-client";
 import { ImageUploadService } from "../../core/upload/image-upload.service";
+import { NewVersionService } from "../../core/version/new-version.service";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { RetryBannerComponent } from "../../ui/retry-banner/retry-banner.component";
@@ -280,6 +281,7 @@ describe("HomePage", () => {
   };
   let fixture: ComponentFixture<HomePage>;
   let httpMock: HttpTestingController;
+  let newVersion: { reloadForNewVersion: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     // 🔴 The view-mode branch specs below navigate to `?view=pro`, and the view service's deep-link
@@ -371,6 +373,8 @@ describe("HomePage", () => {
       setOpen: vi.fn(),
     };
 
+    newVersion = { reloadForNewVersion: vi.fn(async () => undefined) };
+
     await TestBed.configureTestingModule({
       imports: [HomePage],
       providers: [
@@ -393,6 +397,8 @@ describe("HomePage", () => {
         // flushed below.
         { provide: SpottingLinesStore, useValue: { lines: signal([]) } },
         { provide: ImageUploadService, useValue: { addToQueue: vi.fn() } },
+        // The Pro view's @error state reloads through this; the real one polls /version.json.
+        { provide: NewVersionService, useValue: newVersion },
         {
           provide: AuthService,
           useValue: {
@@ -1694,6 +1700,36 @@ describe("HomePage", () => {
     await fixture.whenStable();
     expect(root.querySelector("app-pro-dashboard")).not.toBeNull();
     expect(root.querySelectorAll("#line-board").length).toBe(1);
+  });
+
+  it("says so when the Pro chunk fails to load, with a reload and a way back to the rider view", async () => {
+    await TestBed.inject(Router).navigateByUrl("/?view=pro");
+    fixture.detectChanges();
+
+    // A failed chunk load cannot be provoked from here, so the block is put in its error state, which
+    // is the state Angular enters when the dynamic import rejects.
+    const [block] = await fixture.getDeferBlocks();
+    await block.render(DeferBlockState.Error);
+
+    const root = fixture.nativeElement as HTMLElement;
+    const error = root.querySelector<HTMLElement>('[data-testid="pro-dashboard-error"]');
+    expect(error).not.toBeNull();
+    expect(error?.getAttribute("role")).toBe("alert");
+    // Same skip-link target as the placeholder it replaces, and never both on the page.
+    expect(error?.id).toBe("line-board");
+    expect(root.querySelectorAll("#line-board").length).toBe(1);
+    expect(root.querySelector('[data-testid="pro-dashboard-placeholder"]')).toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="pro-dashboard-reload"]')?.click();
+    expect(newVersion.reloadForNewVersion).toHaveBeenCalledTimes(1);
+
+    // The switch is a real navigation (`?view=pro` leaves the URL), so wait for it to land.
+    root.querySelector<HTMLButtonElement>('[data-testid="pro-dashboard-use-rider"]')?.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(HomeViewModeService).view()).toBe("rider");
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="home-panels"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="pro-dashboard-error"]')).toBeNull();
   });
 
   it("keeps the hero, the sheets and the mobile bar OUTSIDE the branch — one submission path", async () => {
