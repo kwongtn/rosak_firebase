@@ -320,10 +320,17 @@ describe("link-tree.util", () => {
       expect(countsOf(next)).toEqual({ root: 3, mid: 1, leaf: 0, other: 0 });
     });
 
-    it("stops at an ancestor that is not loaded", () => {
-      const orphan = makeRow({ id: "orphan", parentId: "absent", status: "LIVE" });
-      const next = withAncestorCountsAdjusted([orphan], orphan, { ...orphan, status: "HIDDEN" });
-      expect(next).toEqual([orphan]);
+    it("walks up to an ancestor that is not loaded and no further", () => {
+      // `gone` is not in the queue (a filtered page), so `grand` above it is out of reach: the
+      // documented shortcut, which leaves its count stale until the next load.
+      const grand = makeRow({ id: "grand", status: "LIVE", sublinkCount: 3 });
+      const below = makeRow({ id: "below", parentId: "gone", status: "LIVE", sublinkCount: 2 });
+      const bottom = makeRow({ id: "bottom", parentId: "below", status: "LIVE" });
+      const next = withAncestorCountsAdjusted([grand, below, bottom], bottom, {
+        ...bottom,
+        status: "HIDDEN",
+      });
+      expect(countsOf(next)).toEqual({ grand: 3, below: 1, bottom: 0 });
     });
 
     it("counts an approved automated capture, which was not visible before", () => {
@@ -347,13 +354,39 @@ describe("link-tree.util", () => {
       ).toEqual([root, pending]);
     });
 
-    it("never goes below zero, never mutates its input and survives a parent cycle", () => {
-      const a = makeRow({ id: "a", parentId: "b", sublinkCount: 0 });
-      const b = makeRow({ id: "b", parentId: "a", sublinkCount: 0 });
-      const next = withAncestorCountsAdjusted([a, b], a, { ...a, status: "HIDDEN" });
-      expect(countsOf(next)).toEqual({ a: 0, b: 0 });
-      expect(a.sublinkCount).toBe(0);
+    it("never takes a count below zero", () => {
+      // A count that is already short of the row's weight (a stale chip) clamps instead of going negative.
+      const parent = makeRow({ id: "parent", status: "LIVE", sublinkCount: 1 });
+      const child = makeRow({ id: "child", parentId: "parent", status: "LIVE", sublinkCount: 2 });
+      const next = withAncestorCountsAdjusted([parent, child], child, {
+        ...child,
+        status: "HIDDEN",
+      });
+      expect(countsOf(next)).toEqual({ parent: 0, child: 2 });
+    });
+
+    it("returns new rows and leaves its input as it was", () => {
+      const next = withAncestorCountsAdjusted(rows, leaf, { ...leaf, status: "HIDDEN" });
+      expect(countsOf(next)).toEqual({ root: 2, mid: 1, leaf: 0, other: 0 });
+      expect(next).not.toBe(rows);
       expect(rows.map((row) => row.sublinkCount)).toEqual([3, 2, 0, 0]);
+      expect(rows[1]).toBe(mid);
+    });
+
+    it("stops when the parent chain loops back to the changed row", () => {
+      const a = makeRow({ id: "a", parentId: "b", sublinkCount: 0 });
+      const b = makeRow({ id: "b", parentId: "a", sublinkCount: 2 });
+      const next = withAncestorCountsAdjusted([a, b], a, { ...a, status: "HIDDEN" });
+      expect(countsOf(next)).toEqual({ a: 0, b: 1 });
+    });
+
+    it("stops when the parent chain loops among ancestors, each counted once", () => {
+      // `leaf` hangs under a cycle it is not part of: c -> d -> c.
+      const c = makeRow({ id: "c", parentId: "d", sublinkCount: 3 });
+      const d = makeRow({ id: "d", parentId: "c", sublinkCount: 3 });
+      const below = makeRow({ id: "below", parentId: "c" });
+      const next = withAncestorCountsAdjusted([c, d, below], below, { ...below, status: "HIDDEN" });
+      expect(countsOf(next)).toEqual({ c: 2, d: 2, below: 0 });
     });
   });
 });
