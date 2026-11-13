@@ -129,7 +129,8 @@ Directory map:
     with `{ mine: true, withTree: true, first: 20, after }`. It is status-independent and keyset-paginated via
     `InfiniteScrollDirective`. `withTree: true` is what makes the document select `parentId`, `isThreadRoot`,
     `sublinkCount` and `position` (the document's `$withTree` defaults to `false`, and My Links is the only
-    host that reads the four), but not `sublinks`, and it never sends `collapseThreads`.
+    host that reads the tree: it uses `parentId`, `sublinkCount` and `position`, and nothing reads
+    `isThreadRoot`, which rides the same switch), but not `sublinks`, and it never sends `collapseThreads`.
   - Structural writes are declared in the insiden feature, not here:
     `GROUP_SOCIAL_MEDIA_LINKS_MUTATION`, `UNGROUP_SOCIAL_MEDIA_LINKS_MUTATION` and
     `REORDER_SOCIAL_MEDIA_LINKS_MUTATION` (`features/insiden/data/social-links.queries.ts`).

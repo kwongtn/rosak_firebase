@@ -146,7 +146,8 @@ export interface PublicSocialMediaLinksQueryData {
  * the null-vs-omit trap its `Boolean!` argument type makes load-bearing, and
  * FEED_QUERY for the one document that actually nests `sublinks`. `withTree` (default
  * false) adds the four conversation-tree fields to every row and is passed by My Links,
- * the one host that reads them; the other hosts' rows are smaller without them.
+ * the one host that reads the tree (`isThreadRoot` rides the same switch and nothing reads it);
+ * the other hosts' rows are smaller without them.
  */
 export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
   query PublicSocialMediaLinks(
@@ -181,16 +182,17 @@ export const PUBLIC_SOCIAL_MEDIA_LINKS_QUERY = gql`
           #
           # parentId, isThreadRoot, sublinkCount and position are selected only when
           # $withTree is true, and it defaults to false. My Submitted Links is the one
-          # host that reads them (grouping, the depth indent, the "N links" badge, the
-          # reorder controls) and it passes true. /insiden's Submitted Links tab, the
-          # situasi tab and the per-incident sections show every link as its OWN row and
-          # read none of the four, so the server leaves all four keys out of what they
-          # receive. A host that wants one of them asks for all four: there is no
-          # per-field switch, and PublicSocialMediaLink keeps all four optional for that
-          # reason. A flat host that later wants to show a conversation's size passes
-          # withTree: true and hands the value to the card: app-link-card gates its chip
-          # on its OWN sublinkCount INPUT (it defaults to 0), so selecting the field alone
-          # would draw nothing.
+          # host that reads the tree (grouping and the depth indent from parentId, the
+          # "N links" badge from sublinkCount, the reorder controls from position; nothing
+          # reads isThreadRoot, which rides the same switch) and it passes true.
+          # /insiden's Submitted Links tab, the situasi tab and the per-incident sections
+          # show every link as its OWN row and read none of the four, so the server
+          # leaves all four keys out of what they receive. A host that wants one of them
+          # asks for all four: there is no per-field switch, and PublicSocialMediaLink
+          # keeps all four optional for that reason. A flat host that later wants to show
+          # a conversation's size passes withTree: true and hands the value to the card:
+          # app-link-card gates its chip on its OWN sublinkCount INPUT (it defaults to 0),
+          # so selecting the field alone would draw nothing.
           #
           # sublinks is DELIBERATELY NOT selected here either way, and that is a product
           # decision, not an omission. The flat surfaces show every link as its OWN row: a

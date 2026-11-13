@@ -71,10 +71,11 @@ function rowDirectives(): Record<string, string[]> {
 
 /** Every field a consumer of this document READS, with the CONSUMER that makes each one required.
  *
- *  The four conversation-tree fields (`position`, `parentId`, `isThreadRoot`, `sublinkCount`) are
- *  required by My Links alone and sit behind `$withTree`, which only My Links passes: they are
- *  asserted here as NAMED in the document, and the `$withTree` block below pins that they are
- *  conditional.
+ *  The four conversation-tree fields (`position`, `parentId`, `isThreadRoot`, `sublinkCount`) sit
+ *  behind `$withTree`, which only My Links passes: they are asserted here as NAMED in the document,
+ *  and the `$withTree` block below pins that they are conditional. My Links reads three of them;
+ *  nothing reads `isThreadRoot`, which is selected with the others because the switch is one, not
+ *  four (its entry below says so).
  *
  *  The `because` half is the point: a bare field list gives no clue what breaks the day someone
  *  deletes a line, so the annotation is interpolated into the test NAME — it is what fails, not
@@ -190,7 +191,8 @@ describe("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
 });
 
 describe("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY $withTree", () => {
-  /** The four fields only My Links reads. Everything else on the row is unconditional. */
+  /** The four fields only My Links asks for (it reads three). Everything else on the row is
+   *  unconditional. */
   const TREE_FIELDS = ["parentId", "isThreadRoot", "sublinkCount", "position"];
 
   it("declares $withTree as a nullable Boolean defaulting to false, so a host that omits it asks for no tree", () => {
