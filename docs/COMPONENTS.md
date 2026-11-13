@@ -318,12 +318,19 @@ other components still use raw palette utilities.
   to 61,169 B (59,710 B over gzip) and the tracker chunk from 3.71 MB to 920 kB (962 kB over gzip).
   `ssrCacheControl()` stamps the edge-cache policy on a 200 GET of a server-rendered route: `/` 20 s
   with 60 s stale; `/methodology` 600 s with 3600 s stale; `/gallery`, `/insiden`, `/spotting` (and any
-  path below them) and `/station/:id` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. Nothing else
-  is cached: not the client-rendered `/profile`, `/console` and `/tracker`, not a redirect or an error,
-  and not a response that names its own `Cache-Control` or sets a cookie (Cloud CDN would not store a
-  `Set-Cookie` response either). A new server-rendered route goes into the table and its spec only if
-  the page is the same for every visitor: the server renders logged out, so anything that varies by
-  viewer stays `RenderMode.Client`.
+  path below them) and `/station/:id` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
+  row is never cached: `/profile` and `/console` are client-rendered, and `/tracker` is server-rendered
+  but has no row yet (it was not in the audit's list and its render cost is unmeasured; add one if the
+  Cloud Run log shows it among the slow renders). Neither is a redirect or an error status, a response
+  that names its own `Cache-Control` or one that sets a cookie (Cloud CDN would not store a `Set-Cookie`
+  response either). Only the status separates a failed render from a good one: a GraphQL-backed page
+  that shows a failed read with a 200 (gallery, insiden, spotting, station) is cached with its error
+  state for its window, while `/about` and `/gdpr` answer 503 on a failed read (`publicDocResource`) and
+  so are never stored; set `RESPONSE_INIT.status = 503` on a failed server read to get the same. A new
+  server-rendered route gets a row and a spec row only if its HTML is the same for every visitor: the
+  server renders logged out, so anything that varies by viewer stays `RenderMode.Client`. The
+  `/methodology` row assumes static copy: when its sources section fetches `dataSources`, drop the row
+  or move it to the 30 s policy, or the edge serves stale provenance for up to 70 minutes.
   Not known: whether an App Hosting rollout purges the CDN (`MISTAKES.md` says it does), and whether
   the CDN keeps one copy per `Accept-Encoding` (`compression()` sends `Vary: Accept-Encoding`). Check
   both right after the next rollout: the `age` header of `/methodology` (if the CDN is not purged, an

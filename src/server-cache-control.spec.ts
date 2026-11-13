@@ -54,7 +54,7 @@ describe("ssrCacheControl", () => {
     ["a profile id", "/profile/Fq3x9UidOfSomeone"],
     ["the console", "/console"],
     ["a console tab", "/console/spotting"],
-    ["the tracker", "/tracker"],
+    ["the tracker, server-rendered but not in the table (see its comment)", "/tracker"],
     ["the CSR shell file", "/index.html"],
     ["a double slash", "//"],
     ["an empty query marker", "/?"],
