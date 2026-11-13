@@ -52,7 +52,6 @@ export function asCalendarIncident(row: PendingIncident): CalendarIncident {
     longTerm: row.longTerm,
     inaccurate: row.inaccurate,
     status: row.status,
-    lastUpdated: row.lastUpdated,
     lines: row.lines,
     vehicles: row.vehicles,
     stations: row.stations,

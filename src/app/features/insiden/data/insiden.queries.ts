@@ -73,7 +73,6 @@ export const INSIDEN_INCIDENTS_QUERY = gql`
       # overwrite. DEPLOY ORDER: backend task 1 (version on CalendarIncidentScalar) has
       # landed — this field is additive-only.
       version
-      lastUpdated
       # Author identity (Task 12): 'user' is CalendarIncidentScalar's created_by, exposed as
       # the public UserScalar (shortId is public; firebaseId is admin-gated — never request
       # it). Null for legacy rows. DEPLOY ORDER: backend Task 12 landed first — additive-only.
@@ -279,7 +278,6 @@ export interface CalendarIncident {
    * uid used for the author-side of the edit gate (see can-edit.incident.util). Null for legacy
    * rows (created_by is nullable on the model); optional only on older payloads. */
   user?: { shortId: string } | null;
-  lastUpdated: string;
   lines: { id: string; code: string; displayName: string }[];
   vehicles: { id: string; identificationNo: string }[];
   stations: { id: string; displayName: string }[];

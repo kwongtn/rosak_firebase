@@ -22,7 +22,6 @@ function makeRow(overrides: Partial<PendingIncident> = {}): PendingIncident {
     startDatetime: "2026-08-01T08:00:00Z",
     endDatetime: null,
     created: "2026-08-01T09:00:00Z",
-    lastUpdated: "2026-08-01T09:00:00Z",
     hasDetails: false,
     impactFactor: 0,
     longTerm: false,

@@ -54,7 +54,6 @@ function makeRow(overrides: Partial<PendingIncident> = {}): PendingIncident {
     startDatetime: naiveMyt("2026-08-01", "08:00:00"),
     endDatetime: null,
     created: naiveMyt("2026-08-01", "09:00:00"),
-    lastUpdated: naiveMyt("2026-08-01", "09:00:00"),
     hasDetails: false,
     impactFactor: 0,
     longTerm: false,

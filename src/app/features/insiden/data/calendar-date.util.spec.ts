@@ -26,7 +26,6 @@ function createMockIncident(
     impactFactor: 1,
     longTerm: false,
     inaccurate: false,
-    lastUpdated: "2026-03-01T00:00:00Z",
     lines: [],
     vehicles: [],
     stations: [],

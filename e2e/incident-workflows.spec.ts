@@ -28,7 +28,6 @@ const INCIDENT = {
   impactFactor: 0,
   longTerm: false,
   inaccurate: false,
-  lastUpdated: "2026-08-01T08:05:00Z",
   lines: [{ id: "1", code: "KJL", displayName: "Kelana Jaya Line" }],
   vehicles: [],
   stations: [],

@@ -23,7 +23,6 @@ const INCIDENTS = [
     impactFactor: 0,
     longTerm: false,
     inaccurate: false,
-    lastUpdated: "2026-08-01T08:05:00Z",
     lines: [{ id: "1", code: "KJL", displayName: "Kelana Jaya Line" }],
     vehicles: [],
     stations: [
@@ -57,7 +56,6 @@ const INCIDENTS = [
     impactFactor: 0,
     longTerm: true,
     inaccurate: false,
-    lastUpdated: "2026-07-30T03:00:00Z",
     lines: [{ id: "2", code: "MRL", displayName: "Monorail Line" }],
     vehicles: [{ id: "9", identificationNo: "TS-1274" }],
     stations: [{ id: "4", displayName: "武吉免登 Bukit Bintang" }],
@@ -83,7 +81,6 @@ const PENDING = [
     longTerm: false,
     inaccurate: false,
     created: "2026-08-20T09:00:00Z",
-    lastUpdated: "2026-08-20T09:00:00Z",
     lines: [{ id: "2", code: "MRL", displayName: "Monorail Line" }],
     vehicles: [],
     stations: [{ id: "4", displayName: "Bukit Bintang" }],

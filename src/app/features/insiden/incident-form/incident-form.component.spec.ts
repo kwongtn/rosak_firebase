@@ -87,7 +87,6 @@ function incidentFixture(overrides: Partial<CalendarIncident> = {}): CalendarInc
     longTerm: false,
     inaccurate: false,
     version: 3,
-    lastUpdated: "2026-08-01T09:00:00Z",
     lines: [{ id: "L1", code: "KJL", displayName: "Kelana Jaya Line" }],
     vehicles: [{ id: "V1", identificationNo: "C243" }],
     stations: [{ id: "S1", displayName: "KL Sentral" }],

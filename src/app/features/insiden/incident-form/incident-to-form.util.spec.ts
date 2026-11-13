@@ -21,7 +21,6 @@ function incident(overrides: Partial<CalendarIncident> = {}): CalendarIncident {
     impactFactor: 1,
     longTerm: false,
     inaccurate: true,
-    lastUpdated: naiveMyt("2026-08-22", "10:00:00"),
     lines: [{ id: "L1", code: "KJL", displayName: "Kelana Jaya Line" }],
     vehicles: [{ id: "V1", identificationNo: "C243" }],
     stations: [{ id: "S1", displayName: "KL Sentral" }],

@@ -151,7 +151,6 @@ describe("IncidentCalendarComponent", () => {
       impactFactor: 0,
       longTerm: false,
       inaccurate: false,
-      lastUpdated: "2026-10-05T10:00:00",
       lines: [],
       vehicles: [],
       stations: [],

@@ -36,7 +36,6 @@ export const PENDING_INCIDENTS_QUERY = gql`
       startDatetime
       endDatetime
       created
-      lastUpdated
       # Approval lifecycle state (Task 1 scalar backport, same field as the
       # public INSIDEN_INCIDENTS_QUERY): the queue now also carries LIVE
       # incidents with a PENDING_DELETION chronology (spec E1), so the row
@@ -126,7 +125,6 @@ export interface PendingIncident {
   startDatetime: string;
   endDatetime: string | null;
   created: string;
-  lastUpdated: string;
   /** Approval lifecycle (Task 1): "PENDING_APPROVAL" for queue rows awaiting admin approval,
    * "LIVE" for the spec-E1 deletion-review rows (a LIVE incident with a PENDING_DELETION
    * chronology). Optional on older payloads — treat as PENDING_APPROVAL. */
