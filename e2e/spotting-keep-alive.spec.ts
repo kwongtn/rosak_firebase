@@ -163,7 +163,13 @@ test.describe("spotting keep-alive navigation", () => {
     await clickVisibleLink(page, 'a[href="/spotting/1/details"]');
     await expect(page).toHaveURL(DETAILS_URL);
     await expect(page.locator('[data-testid="spotting-grid"]:visible')).toBeVisible();
-    // The details page showed the overview's read without asking for its own.
+    // The details page's own reads have reached the mock, and its fleet read would have left first.
+    await expect
+      .poll(async () =>
+        (await recordedCalls()).some((call) => call.operationName === "LineSpottingBounds"),
+      )
+      .toBe(true);
+    // It showed the overview's read without asking for its own.
     expect(vehicleTypesCalls).toBe(1);
 
     await page.clock.fastForward(61_000);
