@@ -386,7 +386,7 @@ metafile) from `main-*.js` through its `import-statement` imports. The list belo
 metafile's per-input `bytesInOutput`, which overstates the emitted size by about a fifth; "Last
 measured" quotes the file sizes the build prints.
 
-**Eager, and why** (2026-10-24):
+**Eager, and why** (2026-11-13):
 
 - The framework, about 520 kB: Angular core, common, platform-browser, router and service worker,
   rxjs and Spartan Brain (the toaster), behind `App`, `app.config.ts` and its app initializers.
@@ -413,9 +413,10 @@ services for `ConsolePage`). A static import of any of them from `main.ts`, `app
 `app.routes.ts` or anything they import moves it into `main`, and a provider listed in
 `app.config.ts` is such an import. `app.routes.spec.ts` walks the static imports from `main.ts` and
 fails when it reaches `features/`, `shell/` or
-`core/{auth,graphql,preferences,methodology,offline,push}/`, or imports `ngx-markdown`, `marked`,
-`ng-recaptcha-2` or `@angular/forms`. It reads app source only, so it cannot see a package that
-another package imports: check the metafile after adding a dependency to the eager graph.
+`core/{auth,graphql,preferences,methodology,offline,push}/`. A second test there fails when any file
+the walk reaches imports `ngx-markdown`, `marked`, `ng-recaptcha-2` or `@angular/forms`. Both read
+app source only, so they cannot see a package that another package imports: check the metafile
+after adding a dependency to the eager graph.
 
 **Last measured** (`npx ng build`, 2026-10-22, after the home route's providers moved out of
 `app.routes.ts`):
@@ -452,21 +453,24 @@ another package imports: check the metafile after adding a dependency to the eag
   Limiting Tailwind's source detection to `src/` (F404) took 5.28 kB off `styles` (the total read
   838.39 kB right after it), and the later packages added 1.94 kB, the last 0.45 kB of it from the auth
   interceptor package (839.88 kB before it).
-- F120 moved markdown and reCAPTCHA out of `main` (2026-10-24, measured from the staging tip after
-  the F520 bumps): `Initial total | 842.69 kB | 225.16 kB` became `743.17 kB | 200.71 kB`, and
-  `main` went from 208.54 kB to 109.01 kB. The other initial files did not change. Markdown alone
-  took 57.15 kB (`785.54 kB`, `main` 151.38 kB) and reCAPTCHA with `@angular/forms` 42.37 kB; the
-  metafile had attributed 69,179 and 51,973 bytes to them.
+- F120 moved markdown and reCAPTCHA out of `main` (2026-11-13, `npx ng build --stats-json` on the
+  staging tip after the tracker package, then on the branch):
+  `Initial total | 828.55 kB | 223.65 kB` became `729.10 kB | 199.37 kB`, and `main` went from
+  259.10 kB to 159.66 kB. The other initial files did not change. By the metafile's
+  `bytesInOutput`, `main` held 53,313 bytes of `marked`, 15,878 of `ngx-markdown`, 47,957 of
+  `@angular/forms` and 4,052 of `ng-recaptcha-2` before, and none of them after.
 - Lazy after F120: `ngx-markdown` and `marked` share one chunk with `IncidentCardComponent`
-  (84.69 kB), which `/insiden`, the spotting line page and `/console/insiden/pending` import.
-  `ng-recaptcha-2` is in the console routes chunk (0.78 kB before, 4.08 kB after), which now
-  imports the shared `@angular/forms` chunk (38.55 kB), so `/console/links` still loads it, now
-  lazily. Every
-  route fetches 99,527 bytes less initial JS. With each route's static lazy chunks added (metafile
-  bytes), `/insiden` fetches 1,148,521 bytes before and 1,105,381 after, the spotting line page
-  1,141,931 and 1,098,210, `/console/spotting` 995,467 and 938,635, `/console/links` 1,049,362 and
-  992,477, and `/console/insiden/pending` 1,166,327 and 1,165,108.
-- The methodology registry (F425) is a lazy chunk of 28.13 kB (`methodology.content.ts` with its
+  (84.79 kB, 23.68 kB transferred), which `/insiden`, the spotting line page and
+  `/console/insiden/pending` import. `ng-recaptcha-2` is in the console routes chunk (0.86 kB
+  before, 4.16 kB after), which imports the `@angular/forms` chunk (`forms.mjs`, 38.59 kB), so
+  every console route loads both, `/console/links` included, now lazily. The initial JS is 99,444
+  bytes smaller on every route (746,468 to 647,024 bytes on disk). Adding each route's lazy chunks
+  (the initial JS plus the static `import-statement` closure of the route's lazy chunks in
+  `browser-stats.json`: its routes file where it has one, and its page; sizes on disk), `/insiden`
+  went from 1,154,627 to 1,111,582 bytes, the spotting line page from 1,148,516 to 1,105,492,
+  `/console/spotting` from 997,793 to 941,095, `/console/links` from 1,053,041 to 996,266 and
+  `/console/insiden/pending` from 1,171,237 to 1,170,165. No route got larger.
+- The methodology registry (F425) is a lazy chunk of 28.24 kB (`methodology.content.ts` with its
   constants and renderer), imported only by the home route, `/insiden`, the line details page,
   `/profile`, `/methodology` and `/station/:id`. Nothing in the initial set reaches it.
 
@@ -478,6 +482,13 @@ another package imports: check the metafile after adding a dependency to the eag
 2. Sentry: the largest, about 200 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
    that keeps errors thrown before it loads and flushes them into Sentry, an `ErrorHandler` that
    works before and after, and `scripts/check-sentry-lazy.mjs` kept green.
+3. One reCAPTCHA stack: `ConsolePage.markAsRead` runs on `ng-recaptcha-2`, while the profile's
+   `my-spottings` uses the root `core/recaptcha/recaptcha.service.ts` (`execute(action)`), and both
+   ask for a v3 token for `environment.captcha.siteKey`. Moving the console to the root service
+   drops the three providers on the `spotting` route and `ng-recaptcha-2` from the console routes
+   chunk (4.16 kB to 0.86 kB), and `/console/links` would stop loading the `@angular/forms` chunk
+   (38.59 kB); `/console/spotting` still needs it for `HlmCheckbox`. It changes the token path of a
+   mutation the backend enforces, so it needs its own change and spec.
 
 ## Component Catalog
 

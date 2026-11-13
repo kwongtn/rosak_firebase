@@ -85,10 +85,12 @@ third-party GTFS-realtime feeds for the tracker.
   `ngOnDestroy`.
 - **Lazy-load** new features via `loadChildren`/`loadComponent` in `src/app/app.routes.ts`. Error
   budgets: 1 MB initial bundle, 8 kB per component stylesheet. Angular 22.2 counts eager shared
-  chunks as initial. The initial total is 743.17 kB in the `ng build` table after F120 moved
-  markdown and reCAPTCHA out of `main` (2026-10-24; 842.69 kB before it, after the F520 dependency
-  bumps; 840.33 kB at `a1134965` just before those, 843.67 kB at `28bc9b2`, the final gate of the
-  feature pass), after the front page moved into its lazy route (`14e4f5c`).
+  chunks as initial. The initial total is 729.10 kB in the `ng build` table after F120 moved
+  markdown and reCAPTCHA out of `main` (2026-11-13; it was 828.55 kB just before, once the tracker
+  package had moved the map stylesheet out of `styles`, 96.98 kB to 82.08 kB, and 842.92 kB before
+  that; 842.69 kB after the F520 dependency bumps on 2026-10-23, 840.33 kB at `a1134965` just
+  before them, 843.67 kB at `28bc9b2`, the final gate of the feature pass), after the front page
+  moved into its lazy route (`14e4f5c`).
   Before that move it was 997.74 kB in the same table at `f162b7e`, close to the error budget.
   `docs/COMPONENTS.md` -> Initial bundle lists what is still eager and the next candidates.
   The 500 kB warning always fires, so keep new eager imports out of `main`.
