@@ -160,9 +160,8 @@ describe("PendingIncidentsComponent", () => {
   });
 
   afterEach(() => {
-    // Opening a row starts the shared reference read. A test that does not care about it leaves it
-    // unanswered, so it is dropped here and verify() still catches every other open request.
-    httpMock.match(isReferenceRequest);
+    // Opening a row starts the shared reference read: a test that renders after opening one answers
+    // it with answerReference(), so verify() also catches a read that goes out when it should not.
     httpMock.verify();
     vi.useRealTimers();
   });
@@ -526,6 +525,7 @@ describe("PendingIncidentsComponent", () => {
     const component = asTestable(fixture);
     component.openDetail(makeRow());
     fixture.detectChanges();
+    answerReference();
 
     const hints = (fixture.nativeElement as HTMLElement).querySelectorAll(
       '[data-testid="kl-time-hint"]',
