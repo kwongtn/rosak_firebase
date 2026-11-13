@@ -352,6 +352,26 @@ describe("TrackerInfoPanelComponent with a large layer", () => {
     expect(bodyRowCount()).toBe(100);
   });
 
+  it("starts from an empty filter and one page when it opens on another layer", async () => {
+    await openStops(range(250));
+    await show("table");
+    await filter("stop");
+    button("Show more")!.click();
+    await fixture.whenStable();
+    expect(bodyRowCount()).toBe(200);
+
+    const other = new StaticSource({ sourceUrl: "https://example.test/other.zip" });
+    other.stops.set({ type: "FeatureCollection", features: range(250) });
+    TestBed.inject(GtfsStaticService).sources.update((sources) => ({ ...sources, other }));
+    fixture.componentRef.setInput("sourceKey", "other");
+    await fixture.whenStable();
+
+    expect(
+      element().querySelector<HTMLInputElement>('input[aria-label="Filter rows"]')!.value,
+    ).toBe("");
+    expect(bodyRowCount()).toBe(100);
+  });
+
   it("exports every filtered row, not only the rendered page", async () => {
     await openStops(range(150));
     await show("table");

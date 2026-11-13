@@ -45,6 +45,19 @@ const JSON_PREVIEW_ENTRIES = 200;
  * token, which froze a phone on a large preview. */
 const HIGHLIGHT_MAX_CHARS = 100_000;
 
+/** The timestamp column's text. One formatter for every cell: `toLocaleString` builds a new one on
+ * each call (about 100 us), and the table filter formats every column of every row on each
+ * keystroke. The fields are what `toLocaleString("en-GB", { timeZone })` shows by default. */
+const TIMESTAMP_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kuala_Lumpur",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+});
+
 /** A small hand-rolled JSON syntax highlighter — this app already avoids pulling in a charting
  * library for one-off visualizations (see vehicle-status-trend's own doc comment); a colorized
  * `<pre>` is the same call: one regex pass distinguishing keys/strings/numbers/booleans/null is
@@ -637,7 +650,7 @@ export class TrackerInfoPanelComponent {
       if (Number.isFinite(seconds) && seconds > 0) {
         const date = new Date(seconds * 1000);
         if (!Number.isNaN(date.getTime())) {
-          return date.toLocaleString("en-GB", { timeZone: "Asia/Kuala_Lumpur" });
+          return TIMESTAMP_FORMAT.format(date);
         }
       }
     }
