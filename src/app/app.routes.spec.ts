@@ -195,10 +195,20 @@ describe("app routes: what main.ts pulls into the initial bundle", () => {
 
   it("imports no Firebase SDK package statically, so Analytics fetches its own on idle", () => {
     // Firebase Analytics, installations and the Firebase app were about 57 kB of main.
-    const staticFirebaseImport = /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+["']firebase\//m;
+    const staticFirebaseImport =
+      /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\bfrom\s+)?["']firebase\//m;
 
+    // The pattern has to match a real import, or the check below passes on any list.
+    expect(staticFirebaseImport.test(`import { getApps } from "firebase/app";`)).toBe(true);
+    expect(staticFirebaseImport.test(`import "firebase/app";`)).toBe(true);
+    expect(staticFirebaseImport.test(`import type { FirebaseApp } from "firebase/app";`)).toBe(
+      false,
+    );
+    const eager = eagerSourceFiles();
+    // ... and the walk has to reach the file this protects, or the check passes on an empty list.
+    expect(eager).toContain("src/app/core/analytics/analytics.service.ts");
     expect(
-      eagerSourceFiles().filter((file) => staticFirebaseImport.test(fs.readFileSync(file, "utf8"))),
+      eager.filter((file) => staticFirebaseImport.test(fs.readFileSync(file, "utf8"))),
     ).toEqual([]);
   });
 });
