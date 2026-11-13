@@ -1936,6 +1936,15 @@ accessible name and `focus-visible` ring from their primitives.
   which splits or disables the public cache of `/` for every reader. Kept as is: `setView()` writes
   `?view=pro` and the service mirrors a stored Pro view into the URL on load, so bookmarks and shared
   links carry it. Revisit with cookie and `Vary` handling only if Pro usage turns out to be significant.
+- **The two tile labels stay `app-info-popover` trigger text** ("Needs attention" and "Reports now",
+  `showIcon` off); only the `h1` moved out beside an icon-only popover. F096 asked for all three to
+  become plain hero nodes, because `InfoPopover` skipped hydration and so discarded and rebuilt its
+  projected text, which made the headline and the labels vanish for a frame (CLS about 0.12). The
+  popover now hydrates in place (F580), which removes the cause for the labels as well, and the `h1`
+  needed the move for its own sake (a heading is not valid button content). Moving the labels would add
+  an "i" glyph to two tiles that read as plain captions (`showIcon` is off for that reason). The
+  trigger's accessible name is "What is Needs attention?", which contains the visible label. Revisit
+  only if a label is ever seen to vanish again.
 - **`NetworkBoardComponent` has two layout inputs** (`embedHeatStrip`, `foldQuiet`) despite taking no
   data inputs; without `embedHeatStrip` the dashboard would render the heat grid twice.
 - **The mobile action bar stays outside the rider/Pro branch** as shared chrome (see HomePage).
