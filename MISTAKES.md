@@ -11,6 +11,286 @@
 
 ---
 
+## [2026-11-14] SSR server: HTML and JavaScript left the origin uncompressed, and only `/` had an edge-cache policy (F122, F123)
+
+**Problem**: Production answered `GET /` and the main script with no `content-encoding` (2026-10-24: `main-7FWHKD45.js`, `content-length: 295683`). Cloud Run's request log of 2026-11-12 (build 2026-10-07) shows identity responses of 557 kB for `/` and 215 to 258 kB for `/spotting/<line>/vehicle/<id>`, each rendered per request (`/` 2.6 to 3.8 s, vehicle pages 1.9 to 2.6 s at the instance).
+**Root Cause**: `server.ts` had no compression middleware and App Hosting's front end adds none. The cache helper matched the path `/` only, a rule meant to keep authenticated routes out, although every authenticated route is `RenderMode.Client`.
+**Fix**: F122 (`206a309f`): `app.use(compression())` before the GTFS proxy, `express.static` and the SSR handler. F123 (`9fd5ecf1`): `ssrCacheControl()` reads a path-to-policy table (`/` 20 s + 60 s stale; `/methodology` 600 s + 3600 s; `/gallery`, `/insiden/**`, `/spotting/**`, `/station/:id` 30 s + 300 s; `/about`, `/gdpr` 600 s). Local build on staging `46b72d5b` plus the branch: `/` 155,500 B to 24,815 B (brotli), main script 141,498 B to 45,693 B (gzip), tracker map chunk 2.27 MB to 569 kB (brotli).
+**Prevention**: Check encoding with a GET (`curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' <url>`): `compression()` never compresses a HEAD. A route joins the cache table only if its server render is the same for every visitor (the server renders logged out; anything per-viewer stays `RenderMode.Client`) and gets a spec row. The status guard sees only the HTTP status: a GraphQL-backed page that shows a failed read with a 200 (gallery, insiden, spotting, station) is cached with its error state for 30 s plus up to 300 s stale; `publicDocResource` answers 503 on a failed server read, and the other pages should copy that. `/methodology` is cached 600 s + 3600 s because it is static copy: drop the row or move it to the 30 s policy when its sources section fetches `dataSources`, or the edge serves stale provenance for up to 70 minutes. `/tracker` is server-rendered and deliberately has no row yet. After a rollout check the `age` header of `/methodology` and that a GET without `Accept-Encoding` gets no `content-encoding` (does the CDN honour `Vary`, does a rollout purge it); neither was checked, and production still runs build 2026-10-07-001.
+
+## [2026-11-14] core/analytics: a background SDK fetch that failed raised the new-version toast on a page that rendered fine (F555)
+
+**Problem**: Moving the Firebase Analytics SDK out of the first-load bundle (F555) made it background `import()` fetches at idle. An unhandled "Failed to fetch dynamically imported module" from one of them reaches `NewVersionService.listenForStaleChunkFailures`, which shows "You're offline" or "This page couldn't load", or lights the update button.
+**Root Cause**: `NewVersionService` treats every unhandled chunk-load rejection as a stale chunk, and a fetch no user action awaits has no other handler.
+**Fix**: `8cbf0656`: `AnalyticsService.start()` catches, drops the `page_view` queue and calls `Sentry.captureException(error)`. It does not rethrow and does not go through the `ErrorHandler` (`AppErrorHandler` routes chunk errors to the toast too). A spec in `analytics.service.spec.ts` pins it. Checked in headless Chromium with the analytics chunk request aborted: no toast, no page error.
+**Prevention**: An `import()` that no user action awaits catches its own error and reports it to Sentry. `main.ts`'s Replay load stays an unhandled rejection on purpose, so it has the same exposure: give it the same catch if the toast shows up in Sentry.
+
+## [2026-11-14] build/bundle: a root `provide*()` in `app.config.ts` is a static import, and the guard followed only relative imports (F120)
+
+**Problem**: `provideMarkdown()` and the `ng-recaptcha-2` providers kept `ngx-markdown`, `marked`, `ng-recaptcha-2` and `@angular/forms` in `main` for every route: 99,444 B of initial JS on disk, and the Initial total was 828.55 kB.
+**Root Cause**: A provider in the root config imports its whole chain. The 2026-10-22 guard in `app.routes.spec.ts` followed only relative imports, so it never saw a package that a root provider pulls in.
+**Fix**: `42301496` provides markdown on `IncidentCardComponent`, and `d1e7b247` provides reCAPTCHA on the console `spotting` route. `1ff1c5f6` adds a second describe to `app.routes.spec.ts` that fails when a file `eagerSourceFiles()` returns imports `ngx-markdown`, `marked`, `ng-recaptcha-2` or `@angular/forms` (static, side-effect or re-export; `import type` is skipped, and the check runs against a real import line). Side-effect imports of all four in `app.config.ts` make it fail, naming the file. The Initial total went from 828.55 kB to 729.10 kB, and no route got larger.
+**Prevention**: Provide a library where it is used, preferably in a lazy route's `providers`. The guard reads app source only, so it cannot see a package imported by another package: check `dist/web/browser-stats.json` after adding a dependency to the eager graph. Open follow-up (`docs/COMPONENTS.md` -> Next candidates 3): `ConsolePage`'s `ng-recaptcha-2` duplicates the root `RecaptchaService`, and moving the console to it would stop `/console/links` loading the 38.59 kB forms chunk.
+
+## [2026-11-14] build/defer: a `@defer` trigger in a lazy route still costs initial bundle (F218)
+
+**Problem**: `@defer (on viewport)` on the lazy line-overview page raised the `ng build` Initial total by 1.66 kB, and `@defer (on idle)` by 0.20 kB (local builds on `5a4a9dbb`, one config).
+**Root Cause**: The trigger runtime lives in the Angular core chunk, which is initial. The first use of a trigger type anywhere pulls its runtime in (277.70 kB to 277.87 kB for `on idle`, to 279.30 kB for `on viewport`).
+**Fix**: `on idle` only (`d15c5f77`).
+**Prevention**: Compare the Initial total when a template first uses a new `@defer` trigger type.
+
+## [2026-11-14] build/lazy: a lazy chunk saves parse time, not bytes, for a visitor with the service worker (F574)
+
+**Problem**: Loading `jszip` and `papaparse` with `import()` was first described as a download saving ("papaparse is not downloaded unless Stops is used").
+**Root Cause**: The `app` asset group in `ngsw-config.json` (`installMode` prefetch, `/*.js`) downloads every hashed `.js` chunk in the background, lazy ones included.
+**Fix**: `b60ac326` keeps the lazy imports and records the correction in `docs/components/tracker.md` and the commit message. `tracker-shell-page` went from 362,661 B to 246,459 B raw (-116,202 B), so there is less to parse, not less to download.
+**Prevention**: Quote a lazy chunk as parse time and first-load JS. A byte saving holds only for a visitor without the worker, or for a chunk the worker does not prefetch.
+
+## [2026-11-14] build/chunks: a failed dynamic import is retried by a later `import()` in Chromium 156 (F065)
+
+**Problem**: The first F065 fix and one reviewer reasoned that a failed dynamic import stays failed, so a hover preload that fails would break the click that follows.
+**Root Cause**: The reasoning was a guess. In Chromium 156 a later `import()` of the same specifier retries a failed fetch (checked).
+**Fix**: The "stays failed" reasoning is dropped from the code comment, the docs and the F065 commit message before landing (`bc38b070`, `50f94b37`, `2dfebb01`).
+**Prevention**: Do not design around a failed import staying failed. Other engines are unchecked. Angular's `@defer` is a different layer: it caches a failed dependency for the life of the app (see the 2026-11-14 `home` entry on `@error`).
+
+## [2026-11-14] SSR/hydration: incremental hydration is already on in Angular 22, so `withIncrementalHydration()` does nothing (F201, F540)
+
+**Problem**: The audit said incremental hydration was not enabled and had to be added with `withIncrementalHydration()`.
+**Root Cause**: That held up to Angular 21. Since v22.0.0, `provideClientHydration()` enables incremental hydration and event replay unless `withNoIncrementalHydration()` is passed, and `withIncrementalHydration()` is deprecated. A run of the installed 22.2.3 shows `provideClientHydration()` returning 7 more providers than `provideClientHydration(withNoIncrementalHydration())`.
+**Fix**: None needed. `docs/COMPONENTS.md` -> Hydration records the sources and the numbers (`9942c6fc`).
+**Prevention**: A `hydrate` trigger needs no config change. The first one adds about 6.62 kB to the initial JS of every route (828.55 kB to 835.17 kB), and on a closed-sheet `@defer` it would server-render the form and its reads again. Measure it against that cost before you add one.
+
+## [2026-11-14] testing/hydration: a production build reports no NG0500 or NG0502, so a clean production console proves nothing (F051, F218)
+
+**Problem**: A pass reported "No NG05xx errors" from a production build and Chromium, and that proved nothing about hydration.
+**Root Cause**: Angular's hydration validators (`validateMatchingNode`, `validateNodeExists`) are called as `ngDevMode && ...`, so only a development build reports a mismatch.
+**Fix**: The F051 and F218 hydration checks ran on a development build: `npx ng build --configuration development`, `NG_ALLOWED_HOSTS=localhost PORT=43xx node dist/web/server/server.mjs`, then the page in headless Chromium with the API's CORS handled by a route. A healthy page logs `Angular hydrated N component(s) and M node(s), K component(s) were skipped`, and a mismatch logs NG05xx.
+**Prevention**: For any change to what the server renders, add a `renderOnServer()` spec that asserts `reparsedBody(html) === sentBody(html)`, and do the development-build browser pass once. A `DOMParser` check on the server HTML cannot see a nested `<p>` split either (see the `gdpr/SSR` entry).
+
+## [2026-11-14] gdpr/SSR: a `<p [innerHTML]>` around admin HTML that holds `<p>`s fails hydration (NG0500) (F244)
+
+**Problem**: After `/gdpr` moved to `RenderMode.Server`, Chromium threw NG0500 during hydration.
+**Root Cause**: The document's `definition` starts with `<p>`. The server serialises `<p class=..><p>...</p></p>`, and the browser parser closes the outer `<p>` at the inner one, so the hydrated DOM no longer matches the template. A jsdom `TestBed` spec sets `innerHTML` as a property and never re-parses it, so a spec on the template DOM misses the browser's split. A `DOMParser` `querySelector('p p')` on the server HTML also finds nothing, because the parser has already split it.
+**Fix**: `9a1ee04f`: both hosts are `<div>`. `aeeb5195` adds server specs that render the real pages and compare `reparsedBody(html)` (what a browser parser rebuilds) with `sentBody(html)`.
+**Prevention**: Host admin or CMS `innerHTML` in an element that may hold block content (`div`), never in `p`, `span` or `a`. On any newly server-rendered route, add the content to a `renderOnServer` spec and check a real browser console for NG05xx, on a development build (see the `testing/hydration` entry).
+
+## [2026-11-14] about/layout: a skeleton's `min-height` does not cover a client navigation's first frame (F290)
+
+**Problem**: With `min-h-screen` on the skeleton, a client navigation to `/about` still measured CLS 0.064.
+**Root Cause**: Angular paints a lazy route's static template (the title row and the footer) one frame before the first update renders its `@if` blocks, so the footer showed at the bottom of the viewport and then jumped.
+**Fix**: `8ef50e41` puts the floor on `<main>`, which exists in the creation pass. After a client navigation the layout shift is 0 on `/about` and 0.0008 on `/gdpr` (mobile 390x844).
+**Prevention**: Put a reserved height on an element that exists in the creation pass, and measure the client navigation itself (`pushState` plus `popstate`, so the shift is not excluded as recent input).
+
+## [2026-11-14] tracker/bundle: the `@antv/l7` barrel bundled MapLibre GL next to Mapbox GL (F272)
+
+**Problem**: The tracker chunk carried `maplibre-gl` (about 0.99 MB raw) that the page never runs.
+**Root Cause**: `@antv/l7` has `sideEffects: true` and `export *`s `@antv/l7-maps`, whose index imports every adapter, so one import from the barrel keeps all of them even if Mapbox comes from a subpath.
+**Fix**: `dae6822c` imports per package and takes Mapbox from `@antv/l7-maps/mapbox`. `892f4cb1` makes `test-hygiene.spec.ts` fail the suite on a static, side-effect or dynamic import of the barrel outside comments and specs. One staging chunk of 3.71 MB | 677.14 kB became `tracker-map-component` 2.27 MB plus `tracker-shell-page` 362.63 kB.
+**Prevention**: Never import `@antv/l7`. After touching L7 imports, grep the built browser JS for `maplibre`.
+
+## [2026-11-14] tracker/popups: tracking L7's `show` and `hide` events lost tap-opened popups and revived hidden ones (F600)
+
+**Problem**: Tracking `show` and `hide` lost tap-opened popups, because a tap emits `open` and the next poll's `close()` shut them. It also revived popups the rider had hidden with the X, because the poll's `setOptions()` flipped `isShow` back and emitted `show`.
+**Root Cause**: In L7 2.29.1, `addTo()` emits `open` and `remove()` emits `close`. `show` and `hide` fire only when `isShow` flips. `isShow` starts true, and the close button calls `hide()` (`isShow` false, the popup still open). `show()` is a no-op when already shown, and `setOptions()`, `setLnglat()` (`Marker.setLnglat` calls it on every poll) and `setHTML()` / `setDOMContent()` all call `show()`.
+**Fix**: `7c0c18aa` reads `popup.isOpen() && popup.getIsShow()` before `MarkerLayer.clear()`, reopens those popups with `marker.openPopup()`, and builds the content in the `open` handler. `bcc36551` makes the unit spec's fakes follow the 2.29.1 contract, and `ef687f72` adds an e2e test that an open vehicle popup survives a refresh.
+**Prevention**: `isShow` is only meaningful before the next redraw, because `Marker.setLnglat` shows a popup again. `isOpen()` is what keeps a hidden, redrawn popup closed at the poll after. Never call `setOptions` or `setHTML` on a popup nobody has open.
+
+## [2026-11-14] styles/L7: `styles.css` said L7's CSS was "never wired in anywhere else", but the library injects it (F448)
+
+**Problem**: `src/styles.css` imported two L7 stylesheets globally, and its comment said the CSS was never wired in anywhere else. The import was a second copy.
+**Root Cause**: `@antv/l7-component` injects its compiled CSS into `<head>` when its module loads, and `@antv/l7-map`'s sheet styles nothing in a Mapbox-backed scene.
+**Fix**: `3fae4314` removes the imports and the `.l7-popup-*` and `.l7-control-logo` overrides from `styles.css`. The overrides ship in `TrackerMapComponent`'s `ViewEncapsulation.None` styles. The global styles went from 97.02 kB to 82.08 kB.
+**Prevention**: Before you import a library's CSS globally, walk `document.styleSheets` on the page to see whether its JS already injects it.
+
+## [2026-11-14] tracker/realtime: a hidden tab kept polling every feed, and every poll paid a redirect (F121)
+
+**Problem**: With the tab hidden, every applied feed kept fetching and decoding, and each `RtSource` ran a 100 ms `setInterval`. Every poll also paid a 301 hop, because the endpoints had no trailing slash.
+**Root Cause**: `RtSource` was written before `PollingSource` learnt `visibilitychange`. The endpoints omitted the slash that `api.data.gov.my` redirects to.
+**Fix**: `97d303f5`: `RtSource` follows `visibilitychange` (timers cleared, deadline kept, one catch-up fetch on return) and ticks once a second only while a poll is scheduled. `371ea966`: all 22 endpoints use the canonical trailing-slash form, and `layer-config.spec.ts` pins it. With the tab forced hidden for 25 s, feed requests went from 12 to 0 and ring DOM mutations from 23 per second to 0.
+**Prevention**: A timer that exists only for display must stop with the display. Check an endpoint's canonical form with `curl -sI`: the slashless forms answer 301, and the canonical realtime ones answer 200.
+
+## [2026-11-14] tracker/status-card: a breakpoint class hides a component but does not stop it (F273)
+
+**Problem**: `/tracker` built `StatusCardComponent` and `MobileLayerSheetComponent` together and let a CSS class hide one of them. On a phone, the hidden desktop checklist re-rendered its rings ten times a second per feed.
+**Root Cause**: `hidden sm:flex` hides a component but does not stop it. The obvious switch, a mobile default on the server, would drop the desktop card from the server HTML and pop it in after hydration on every desktop visit.
+**Fix**: `03d1bcd8`: each host builds its layer UI only while it is on screen, behind an `@if` on `injectIsDesktopLayout()`. That signal is `null` until `afterNextRender` measures `(min-width: 40rem)`, and while it is `null` (the server, and hydration) both hosts build, so the first client render equals the server HTML. `layer-hosts.server.spec.ts` pins that. On a phone with the sheet closed, rings went from 6 to 0 and DOM nodes from 499 to 230.
+**Prevention**: A breakpoint class is not a render switch. Start a viewport-dependent `@if` pair at `null` (both branches build) and measure in `afterNextRender`, pinned by a `renderApplication` spec, instead of `ngSkipHydration` or a mobile default that pops the desktop UI in. The cost is one hydration of the unneeded host on a phone, which was not timed.
+
+## [2026-11-14] spotting/keep-alive: path-shape predicates made every retained page react to its siblings (F136)
+
+**Problem**: `revalidateOnReturn(isSpottingDetailsRoute, ...)` and the situasi and insiden poll guards accepted any line, so each page kept by `ReusableRouteStrategy` (its router subscription stays alive while it is detached) was told to reload whenever any page of its kind was shown.
+**Root Cause**: The predicates matched the URL shape only. Measured in a browser on staging `0e24d66b`, this sent no hidden request, because a detached page's own resource effects do not run and `reload()` only queues. The danger is a read that outlives the view, such as one held by a root store.
+**Fix**: `94897539`: `lineRouteOf`, `detailsRouteOf` and `vehicleRouteOf` compare the URL with the instance's own ids. `37895ec9` pins them at the overview and situasi call sites with two retained pages behind the real router.
+**Prevention**: A `revalidateOnReturn` hook or a poll guard must use an instance-aware predicate, and a read held in a root store must never be refreshed by a page that is not shown. Spec it with two retained pages through the real router, as the overview and situasi specs do.
+
+## [2026-11-14] spotting/data: a per-key resource store must build its resources in the root injector under `untracked()` (F261)
+
+**Problem**: `SpottingFleetStore.forLine(lineId)` is read from `computed()` and `effect()`, and a resource owns an effect. Angular refuses to create an effect inside a `computed()` or inside another effect.
+**Root Cause**: A resource created inside a reactive context creates its effect in that context.
+**Fix**: `9df73b04`: the store builds each `graphqlResource` in the root injector inside `untracked()`, so `forLine()` is safe in both. `spotting-fleet.store.spec.ts` reads it from a `computed` and from an `effect`.
+**Prevention**: Use `runInInjectionContext(rootInjector)` inside `untracked()` for a per-key resource, with a spec that reads it from a `computed` and an `effect`.
+
+## [2026-11-14] spotting/data: a never-evicted per-key resource store must not request keys the API can only answer with an error (F261)
+
+**Problem**: A store entry for `/spotting/abc` would send `VehicleTypesByLine` with `id: "abc"`, which the API answers with the GraphQL error "Field id expected a number". The entry would retry every 5 s, doubling to 3 min, for the rest of the session.
+**Root Cause**: A page-owned resource dies with its page, but a store entry is never evicted.
+**Fix**: `e9c5927f`: the store's request function returns `undefined` for a line id that is not a number, as the vehicle and station pages do. A store spec pins it, and a mutation check confirms it fails without the guard.
+**Prevention**: Validate the key before a store's request function returns a request. Entries are never evicted, so they stay bounded only by the numeric lines a visitor opens.
+
+## [2026-11-14] graphql/CalendarIncidentFilter: `date.exact` alone also returns every open-ended incident that had started by that day (F038)
+
+**Problem**: A page that reads `date: { exact }` and also reads `ongoing: true` downloaded each open-ended incident twice. With 10 synthetic open-ended incidents, the SSR of `/insiden` carried the same 61,423 B twice (ng-state 142,020 B).
+**Root Cause**: `date.exact` means `start_date <= d AND (end IS NULL OR end_date >= d)`, so it also returns every open-ended incident that had started by the day.
+**Fix**: `7d1ed9d9`: the day read carries `ongoing: false` (the backend ANDs `end IS NOT NULL` with `date.exact`), and `dayIncidents` merges the closed day read with the unresolved read's incidents by id. The ng-state of `/insiden` went from 142,020 B to 77,630 B.
+**Prevention**: Read the backend filter before you combine two reads over the same table, and probe the live API with an open-ended incident.
+
+## [2026-11-14] graphql/CalendarIncidentFilter: an `id` OR chain fails with "maximum recursion depth exceeded" from about 480 ids (F266)
+
+**Problem**: The line page's Insiden tab named every shown id as one nested OR chain (`{id, OR: {id, OR: ...}}`), and the API failed it. Re-probed on the local API: 10, 104, 200, 300, 400 and 450 ids answer, and 480, 500 and 600 fail with "maximum recursion depth exceeded".
+**Root Cause**: `id` takes one value and there is no `in` lookup, so a set of ids has to be a chain.
+**Fix**: `96b546de`: the tab stops at `MAX_CARDS` = 200 and shows a note (`data-testid` `incidents-capped`) that the older incidents are on the Insiden calendar. The busiest line has 104 incidents. A `shortcut:` comment names the upgrade: read the cards a page of ids at a time.
+**Prevention**: Never send an unbounded id list as an OR chain. A paginated `calendarIncidents` is an open backend ask, and until it exists the tab pages on the client over ids.
+
+## [2026-11-14] core/graphql: a cache that reads a resource's own data must be filled by an effect into a plain signal and read untracked (F038)
+
+**Problem**: After a request-key change, `graphqlResource` drops the old value, so an answer that is deep-equal to the old one is still a new object and reaches an effect that files it. A cache read inside a request function that is a `computed` or `linkedSignal` of the resource's own `data()` fails with a cycle error.
+**Root Cause**: Only `reload()` keeps the old value and lets `retainDataIfEqual` swallow an identical answer. A request function that reads the resource's own data depends on itself.
+**Fix**: `0d8ae9fa`, `0ebf9e6e`: `/insiden` keeps its month cache in a plain signal that an effect fills, and the request function reads it untracked. Entries are `{reloads, incidents}`, and a save bumps only `monthReloads`, so an older entry stays on screen (`0ebf9e6e`). `monthRequest` is a `computed`, so `monthHasError` asks the same question as the read. A `dayLoaded` second conjunct and a `retainDataIfEqual: false` option were tried and dropped as unneeded.
+**Prevention**: Never derive a cache from the data of the resource that reads it. Fill it from an effect, and read it with `untracked()`. The cache has no expiry (a `shortcut:` comment and `docs/components/insiden.md` name the upgrade).
+
+## [2026-11-14] e2e: the mock GraphQL server ignores variables, so two reads of one operation get the same rows (F038)
+
+**Problem**: `/insiden` reads `CalendarIncidents` for the unresolved incidents and for the closed day with different filters, but the e2e mock replays one answer for both.
+**Root Cause**: The mock GraphQL server is variable-agnostic: it answers by operation name.
+**Fix**: `7d1ed9d9`: `dayIncidents` merges by id, so a row that both reads return shows once. `e2e/incident-workflows.spec.ts` passed 10 of 10 on the pre-rebase head, which covers that replay.
+**Prevention**: A page that merges two reads of one operation must merge by id. Any change that adds or renames an `/insiden` read must stub it in the e2e configs, because the unstubbed-operation guard fails the test otherwise.
+
+## [2026-11-14] console/links: narrowing a lock needs a new way to keep writes serial (F511)
+
+**Problem**: After F511 the single-row verbs hold only their row, so Group, Ungroup and Move stayed enabled during an Approve, Hide, Unhide or Mark completed. The server reads a link and then saves the whole row, so a structural write that landed between that read and save was overwritten with the older parent or position: a success toast, then a refetch showing it had not stuck.
+**Root Cause**: `isLoading` used to serialise every write, and the per-row hold did not cover the structural ones.
+**Fix**: `87cdf4f6`: the three structural verbs await `queue.rowsIdle()` after taking `isLoading`.
+**Prevention**: When a lock is narrowed, list every write that relied on the wide one and say what serialises it now.
+
+## [2026-11-14] console/links: judge a local patch on the loaded row, not on a copy the caller holds (F511)
+
+**Problem**: `completionPatch` read `completed` from the row it was handed, and the detail sheet hands in `selectedLink()`, a copy from the moment it opened. A row completed since then had its first `completedAt` overwritten locally until the next load.
+**Root Cause**: The decision used a stale copy of the row.
+**Fix**: `23527111`: `completionPatch(id)` reads `queue.links()`.
+**Prevention**: A function that decides a patch from row state takes the id and reads the store when it runs.
+
+## [2026-11-14] console/links: a local patch must carry the counters other rows derive from it (F511)
+
+**Problem**: The single-row verbs patch the loaded row instead of refetching the whole table. A hide or unhide of a sublink changes the public `sublinkCount` of its ancestors, which the refetch used to recompute, so a patch that replaced only the row would leave their chips stale.
+**Root Cause**: The server derives `sublinkCount` from the visibility of the children, and a local patch has no server to recompute it.
+**Fix**: `037ac9a3`: `patchLink` moves the loaded ancestors' `sublinkCount` when a write flips public visibility (`withAncestorCountsAdjusted`), and it drops a row that the patch takes out of the applied view. `46b72d5b` makes the stops and guards of `withAncestorCountsAdjusted` actually tested.
+**Prevention**: A local patch must also move every value that other rows derive from the patched one. Known gap: a loaded ancestor above an unloaded one keeps a stale `sublinkCount` until the next load (a `shortcut:` comment in `withAncestorCountsAdjusted`).
+
+## [2026-11-14] home: a `@defer` block in the page flow shifts layout when it swaps in (F540)
+
+**Problem**: Deferring the Pro dashboard (F540) made the `?view=pro` CLS 0.30 on a phone (0.49 on desktop) in an intermediate version of the change.
+**Root Cause**: The block's content is created from the chunk promise outside change detection. Without a wrapper, the first frame paints unbound markup (`hlmBtn` 20 to 28 px, rows resize). With `@if (true)` there is one frame with neither the placeholder nor the content, and the footer jumped into view and back (0.07 + 0.11).
+**Fix**: `df73f73c`: `@if (true)` inside the block plus a stable `min-h-screen` slot around the `@defer`. CLS is now about 0.001 (at most 0.0002 over 8 runs at 1x CPU).
+**Prevention**: For a deferred block in the page flow (not inside a closed sheet), nest the content in `@if (true)` and give the surrounding element a min-height that covers the viewport part it occupies. Measure with a layout-shift `PerformanceObserver`: unit tests cannot see it.
+
+## [2026-11-14] home: a deferred whole view needs an `@error` state (F540)
+
+**Problem**: F540 made the Pro dashboard a `@defer (on immediate)` chunk with only an `@placeholder`. A failed chunk load left the 60vh skeleton for good.
+**Root Cause**: Angular caches a failed `@defer` dependency for the life of the app and never retries it. With no `@error` block it reports only `NG0750` (the message is built under `ngDevMode` only), which `isChunkLoadError` does not match, so neither the reader nor the reload prompt hears about it.
+**Fix**: `a2ea952c`: an `@error` block with the placeholder's footprint, `role="alert"`, Reload (`NewVersionService.reloadForNewVersion`) and Use the Rider view.
+**Prevention**: A `@defer` that replaces a whole view gets an `@error` block. It stops the `ErrorHandler` report, and `AppErrorHandler` does not send chunk-load failures to Sentry anyway. The sheet-form defers and the board's Pro heat grid still have none.
+
+## [2026-11-14] e2e: the gate does not run Playwright, so a restructure that moves a hover target breaks only CI (F096)
+
+**Problem**: F096 moved the hero `h1` out of `app-info-popover`. `e2e/home.spec.ts` still hovered the `h1` to open the headline popover, and Prettier, Vitest and `ng build` all passed.
+**Root Cause**: `InfoPopover` opens on `mouseenter` of its own host, and the e2e reached the popover through the heading it used to wrap.
+**Fix**: `149ef8b6`: the test hovers the trigger by its accessible name (`getByRole("button", { name: "What is Lines running normally?" })`).
+**Prevention**: When a change moves or re-parents a trigger, grep `e2e/` for its testid and run the matching Playwright test on a development build, with ports of your own.
+
+## [2026-11-14] home/refresh-control: SSR said "Refreshing in 0s", and the stamp said "just now" on CDN-cached data (F363)
+
+**Problem**: The server HTML said "Refreshing in 0s" beside an empty ring, and the tooltip said "Last updated just now" for data the server fetched up to 80 s earlier.
+**Root Cause**: The server's `PollingSource` never starts, and the control stamped `Date.now()` at mount although the browser reuses the server's responses. The first fix then left the server's time armed after its first use, and the effect's pristine branch (also taken by the Last Week tab's first fetch) re-used it.
+**Fix**: `6f69abbe`, `87a11780` and `b33b5e9a`. The label is `invisible` until the browser seeds the timer in `afterNextRender`, the ring is drawn only once seeded, and the stamp comes from a server timestamp in TransferState that is read and removed once and spent by the first stamp that uses it.
+**Prevention**: Hide browser-seeded UI with a class (visibility), not removal, when its width feeds a wrapping neighbour: the 8 px between "0s" and "30s" re-wrapped the hero headline from 84 px to 112 px at a 352 px viewport. The first browser render must equal the server DOM, and seeding happens in `afterNextRender`. Any effect branch that can run again must stamp its own clock. Prove server markup with `renderOnServer`, not a `PLATFORM_ID` `"server"` jsdom `TestBed`, which produces neither HTML nor TransferState. A backtick in a comment inside an inline template literal closes it (see the 2026-09-30 `repo/ts` entry).
+
+## [2026-11-14] gallery/images: an Imgur size letter on a small photo returns a bigger file, and `srcset` widths must be the real file widths (F124, F278)
+
+**Problem**: A size letter on a small photo returned a bigger file: a 320x240 original of 20,103 B came back as 1024x768 at 121,657 B with `h`. A `srcset` `w` value must also be the width of the file it names.
+**Root Cause**: Imgur's `m`, `l` and `h` always produce that long side, and the size letter names the long side. So a 3:4 photo's `m` and `l` are 240 and 480 px wide, and `h` is 769 (Imgur rounds up one pixel from the 768 worked out).
+**Fix**: `013d8584`: `imgurFit` and `imgurSrcset` use the photo's own file when its long side is at most the size, and every `w` is the real file width. `getImgurThumbnail` ignores non-Imgur URLs.
+**Prevention**: Never ask for a size at or above the photo's long side. Work out each `w` from the photo's own dimensions.
+
+## [2026-11-14] gallery/images: an error fallback that only sets `src` does nothing while a `srcset` is present (F124, F278)
+
+**Problem**: An `(error)` handler that only set `img.src` (to the file or the placeholder) did nothing while the image still had a `srcset`.
+**Root Cause**: A `srcset` outranks a later `src`.
+**Fix**: `240d71eb`: the grid and the viewer remove the `srcset` first and stop when `src` is already the placeholder.
+**Prevention**: An `(error)` handler on an image with a `srcset` drops the `srcset` before it changes `src`, and ends at the placeholder.
+
+## [2026-11-14] gallery/viewer: `width` and `height` attributes make an `<img>`'s box as wide as its container (F124)
+
+**Problem**: The viewer's reserved box was 1128x816 around a 612x816 picture at 1440x900, so the rounded corners no longer hugged the photo.
+**Root Cause**: `width` and `height` attributes on an `<img>` make its box as wide as its container, and the picture sits inside that box.
+**Fix**: `d64e7748`: `lg:w-auto` gives a 613x816 box, the same before and after the load (measured in Chromium). Below `lg` the attribute stays, so a 768x1024 tablet keeps a 744x717 box around a 538x717 picture.
+**Prevention**: Measure the box in the real built page with the file held back by a route. A replica without the app's Tailwind preflight (`img { height: auto }`) gave wrong phone numbers in review.
+
+## [2026-11-14] gallery/grid: a flag that reads `selectedMedia()` flips at hydration on a shared link (F124, F278)
+
+**Problem**: A grid whose eager and `srcset` flags read `selectedMedia()` flipped at hydration on a shared link.
+**Root Cause**: The server HTML has the photo, but the browser's first pass does not, because its by-id request is still open.
+**Fix**: `be00fdfc`: a `sharedLanding` flag, set by the route effect, which runs before the template's first pass on both sides, replaces the read of `selectedMedia()`. The 24 tiles behind a shared photo stay at the `m` size and lazy.
+**Prevention**: A flag that changes server-rendered markup must come from state both sides have at the first pass (the route), not from a request the browser has not finished.
+
+## [2026-11-14] shell/nav: a size container does not contain `position: fixed` descendants, so the container-query nav is safe (F198)
+
+**Problem**: An earlier attempt dropped the recommended container-query nav for viewport breakpoints, fearing that `container-type` re-anchors the touch sheet.
+**Root Cause**: `container-type: size` or `inline-size` applies style and (inline-)size containment only (CSS Conditional 5, section 5.1; MDN agrees). `contain: layout` would re-anchor fixed descendants. The fear was never tested.
+**Fix**: `f80bf26e` keeps the container query. `2daf25f3` adds `e2e/app-nav.spec.ts`, which fails with `app-nav { contain: layout }` (the sheet's bottom is 60 instead of 839).
+**Prevention**: Test a feared side effect in the browser before you drop a recommended design. The check is Chromium only so far: Firefox and Safari were not run, and an older css-contain-3 snapshot also listed layout.
+
+## [2026-11-14] shell/preload: a preloader written before the heavy module moved behind `@defer` warmed the wrong chunk (F065)
+
+**Problem**: The first F065 preload imported `tracker-shell.page`, which was then the 3.7 MB map page. After F245 that import is a 46 kB shell, and the 2.3 MB map is `tracker-map.component`, so the preload warmed only the shell. Both reviewers caught it only after the rebase.
+**Root Cause**: The preloader named the module that held the heavy code when it was written, and the lazy boundary moved while the branch was open.
+**Fix**: `50f94b37`: `LOAD_TRACKER` imports both `tracker-shell.page` and `map/tracker-map.component`, with the specifiers the route and the `@defer` block use, so each pair is one chunk. `2daf25f3` pins it in `e2e/app-nav.spec.ts` against the real loader.
+**Prevention**: After a rebase over a lazy-boundary change, list the importers of the heavy chunk (`grep -l <chunk> dist/web/browser/*.js`) and run the e2e.
+
+## [2026-11-14] core/upload: photo compression decoded the whole file about ten times on the main thread (F260, F197)
+
+**Problem**: `resizeToSize` read the photo as a base64 data URL and decoded it again at every step of a binary search for the largest scale that fit 9 MB. A 48 MP photo cost 10 decodes, 9 draws and 9 encodes, 14 s of main-thread blocking and +840 MB in Chromium, and the output kept near-full resolution (5718x7625).
+**Root Cause**: The search called `resizeImage(file)`, which took a `File` and so reloaded and decoded it each time. The specs faked the decoder and compared only output sizes, so the cost was invisible.
+**Fix**: `97eb1c4d` decodes once with `createImageBitmap(file, { imageOrientation: 'from-image' })`, draws once onto a canvas capped at 4096 px, encodes once (one retry at 0.7 from the same canvas), closes the bitmap and empties the canvas. The spec counts decodes. The 48 MP photo now takes 1,182 ms with 576 ms blocked in 1 task and comes out at 3072x4096 (2.63 MB). `e2e/spotting-report.spec.ts` keeps one real-browser orientation case (`e2e7a28b`).
+**Prevention**: Bound the output by capping pixels instead of searching on bytes, reuse the decoded bitmap, count decodes in specs, and keep one real-browser case for orientation, since jsdom has no decoder. Open: the 9 MB threshold; a worker for the remaining 0.4 to 0.6 s block; Safari 15.x and 16.1 are reported to ignore the Exif orientation when they decode a Blob (a documented shortcut in `decode()`); Firefox and Safari were not exercised; photos over 8192 px on the long edge are downscaled more than 2x with the default smoothing and were not judged by eye.
+
+## [2026-11-14] profile: a measurement quoted without a saved harness, and a handoff that claimed a no-op rebase it had not checked (F420, F252)
+
+**Problem**: F420 and F252 quoted precise dev-stack timings and row sizes with nothing saved. The handoff said staging was still `5a4a9dbb` when it was 110 commits ahead and had changed the very documents the branch moved (F351), so a staging spec failed after the rebase.
+**Root Cause**: The figures were copied from scratch-script console output, and the staging tip was not re-read before the handoff. Re-measuring showed the profile card 0.2 to 0.5 s later, not 0.10 to 0.15 s, and that a busy machine (load 15 on 12 cores) doubles every figure.
+**Fix**: The harness and the raw per-round output were saved next to the gate logs (`wt/.logs/profile/evidence`), the commit messages were reworded to the saved figures, and the branch was rebased and re-gated (`39ea7e91`, `a32294e2`, `488753bd`).
+**Prevention**: Save the harness, the command, the worker count, the machine load and the raw output before you quote a number. Time a parallel-fetch change with the requests really in flight together, and report the request that got slower. Run `git rev-list --count HEAD..staging` before you call a rebase a no-op.
+
+## [2026-11-14] tooling/measuring: a local SSR server and browser probes reach production telemetry (F245, F122)
+
+**Problem**: Local probes of the built SSR server and of development builds filed events and page views in production tools. The built server's Sentry (production DSN) sends straight to ingest. The browser's Sentry tunnel POST is a CORS simple request, so CORS blocks reading the response, not sending it. GA and Firebase installations also fire from `localhost`. Outside App Hosting the server's runtime config falls back to the production API and Firestore URLs, so a local run reads them too.
+**Root Cause**: Node's `fetch` ignores `http(s)_proxy`, but `@sentry/node-core` honours it, so a dead proxy blocks the server's Sentry ingest and leaves its own fetches alone.
+**Fix**: Not a code fix. The tracker package disclosed its unguarded runs: the implementer's first baseline run and about 12 early headless loads, one `firebase.googleapis.com` webConfig request (403) in a hydrate check, and 9 Playwright page loads of the development build, whose Sentry tunnel is `api-community.mlptf.org.my/sentry/`. The platform package made a few read-only requests per route to the production API and Firestore. All of it carries environment `development` or `production` from `localhost` and may have filed a few sampled transactions or page views.
+**Prevention**: Start the server with `https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9`. In Playwright, abort `/sentry/`, `sentry.io`, `google-analytics.com`, `googletagmanager.com`, `firebaseinstallations.googleapis.com`, `firebase.googleapis.com`, `firebaselogging` and `events.mapbox.com`. See also the 2026-10-22 `ci/smoke` entry.
+
+## [2026-11-14] tooling/measuring: a local SSR measurement can run against the wrong backend or the wrong server without failing (F201, F244)
+
+**Problem**: Two silent ways to measure the wrong thing. (a) A build made with the default `npm run generate` reads `https://api-community.mlptf.org.my`, which is not reachable from the sandbox, so `/spotting/4` rendered the error state: ng-state 3.6 kB and HTML 68 kB instead of 40 kB and 165 kB. (b) A failed listen (`EADDRINUSE`) is silent in `nohup` output, so the measurement ran against a sibling worktree's build.
+**Root Cause**: The SSR build bakes the backend URL at build time. Sibling agents share the machine's ports, and a server that fails to listen exits quietly while an older one keeps answering.
+**Fix**: Not a code fix. A measurement build sets `BACKEND_URL=http://localhost:8000/ BACKEND_GRAPHQL_URL=http://localhost:8000/graphql/` for `npm run generate`, then runs `npx ng build` directly, and runs `npm run generate` again afterwards so the generated configs are production again.
+**Prevention**: Before you measure, check with `ss -ltnp` that the listening PID is yours, start the server on a private port, and stop it by PID afterwards. Read the ng-state and HTML sizes against a known good page, because an error state is small.
+
+## [2026-11-14] tooling/measuring: the service worker, pre-hydration events and a raw-byte local server distort chunk-load measurements (F065, F121)
+
+**Problem**: `page.route` did not see requests made through the Angular service worker of a production build. A throttle set to the link rate made chunks look about 5 times slower than a real link, and a pointer event before hydration was lost (focus is replayed late).
+**Root Cause**: The Angular worker prefetches every hashed `.js` and answers from its cache. The local Express server sends raw bytes, so each rate is the link rate times 5.1. Listeners attach only at hydration.
+**Fix**: Not a code fix. The F065 and F121 harnesses use `browser.newContext({ serviceWorkers: 'block' })`, wait for `app-root[ng-version]` plus about 1.5 s, and scale the throttle.
+**Prevention**: Block service workers when you count requests or time chunk loads. For a before/after baseline build without touching git metadata, `git archive staging | tar -x` into a scratch directory, symlink `node_modules`, then `npm run generate` and `npx ng build` (generate tolerates no git). The development build takes about 16 s and also writes `dist/web/server/server.mjs` for a development SSR hydration check, which logs NG05xx where production does not.
+
 ## [2026-10-24] core/time: a naive Kuala Lumpur string subtracted from `Date.now()` is off by the viewer's zone (F090, F358, F438)
 
 **Problem**: "x ago" and elapsed times were wrong for every viewer outside UTC+8. On a UTC server at 12:24 MYT, `humanizeSince` of a 09:00 MYT wall time said "less than a minute ago", and a Kuala Lumpur browser said "3 hours ago". A date-only value was counted in hours on the UTC server. The incident card's "Ongoing for" and "Lasted", and My Spottings' 3-day delete window, read the naive wall time in the browser's zone, so a UTC viewer saw a 10-minute-old ongoing incident as "Ongoing for 7 hours, 50 minutes".
@@ -102,7 +382,7 @@
 **Problem**: A truncated JPEG left compression pending forever and Submit stuck. A null `canvas.toBlob` became a `File` containing the text 'null'. A PNG over the limit was rejected. The re-attached Exif kept its Orientation, so a viewer could rotate the photo a second time. The size search could return a step over the limit. A re-encoded PNG kept its old extension, although the backend names the stored file by extension. `addToQueue` saved a photo that was still compressing, so a resumed record would send the uncompressed original.
 **Root Cause**: `getUint16` threw inside a `FileReader` `load` listener, which does not reject the surrounding promise. `retrieveExif` rejected anything that was not a JPEG and read no bounds. Nothing checked the `toBlob` result, and the queue saved every entry unconditionally.
 **Fix**: `63ba5a7`: every marker is bounds-checked and the file is read with `blob.arrayBuffer()`; a null `toBlob` throws; a non-JPEG is re-encoded; Orientation is reset to 1; the search returns the last size that fit. `462699c`: a re-encoded non-JPEG is renamed `.jpg`, and the size limit is documented as excluding the Exif segment. `7b5e081`: `addToQueue` saves only `!toCompress || isCompressed`.
-**Prevention**: A callback that parses bytes must be wrapped so a throw rejects the promise. Spec the service with crafted buffers (Exif in both byte orders, PNG, truncations, an empty file, a null `toBlob`). A record that a later session resumes must be in its final sendable state when it is saved. Still open: the search re-decodes the file at every step (F197, F260), and the picker keeps the owner's choice to upload the original (`c955733`).
+**Prevention**: A callback that parses bytes must be wrapped so a throw rejects the promise. Spec the service with crafted buffers (Exif in both byte orders, PNG, truncations, an empty file, a null `toBlob`). A record that a later session resumes must be in its final sendable state when it is saved. The picker keeps the owner's choice to upload the original (`c955733`). The search that re-decoded the file at every step (F197, F260) is replaced: `97eb1c4d` decodes once and caps the longest edge at 4096 px (see the 2026-11-14 `core/upload` entry).
 
 ## [2026-10-22] core/analytics: the first `page_view` was counted twice and carried the previous page's title (F069)
 
@@ -186,7 +466,7 @@
 **Problem**: A `git stash pop` in a `wt/` worktree took a sibling's stash. Fixed log names (`gate2.log`, `t2.log`, `b2.log`) in the shared scratchpad were overwritten by a sibling's run and gave false results. In one worktree the lint-staged pre-commit hook did not run, so formatting landed in a separate commit. An unquoted `$(...)` list was not word-split in zsh.
 **Root Cause**: `refs/stash` is shared by all worktrees of one repository. The scratchpad is shared by sibling agents. `core.hooksPath` is `.husky/_` and was not active in that worktree. zsh does not split an unquoted command substitution.
 **Fix**: None in code.
-**Prevention**: Never use `git stash` in a worktree; copy files to the scratchpad or use `git diff > patch`. Use a per-package log directory. Run `npx prettier --check` before committing. Pass file lists to eslint through `xargs`. Gate runs took 110 to 190 s per test run and 2 to 4 min per build under machine load, and staging moved up to five times during one integration.
+**Prevention**: Never use `git stash` in a worktree; copy files to the scratchpad or use `git diff > patch`. Use a per-package log directory. Run `npx prettier --check` before committing. Recurred on 2026-11-13 (F120): `core.hooksPath` is the relative `.husky/_`, which is gitignored and absent in `wt/*` worktrees, so lint-staged (Prettier and ESLint) silently does not run; run both by hand. Two more zsh traps (F136): a loop variable named `path` overwrites `PATH`, and `echo ======` fails (`=` expansion). Pass file lists to eslint through `xargs`. Gate runs took 110 to 190 s per test run and 2 to 4 min per build under machine load, and staging moved up to five times during one integration.
 
 ## [2026-10-22] ui/sheet: a closed `HlmSheet` stays mounted, so its focus trap and its dialog role must follow its open state (F294)
 
@@ -263,7 +543,7 @@
 **Problem**: A full `npm test` failed at random in files that pass alone, and a rerun passed. `rt-marker-layer.controller` and `tracker-map` failed at file level with `The "obj" argument must be an instance of Blob`. `gtfs-static` failed with `expected vi.fn() to be called at least once`. `line-overview` counted four toasts.
 **Root Cause**: `@angular/build:unit-test` runs Vitest with `isolate: false`, so one worker runs many spec files on one jsdom window and one module cache, and a leak fails only for the files that meet in a worker. Vitest runs the previous run's failed files first, which is why a rerun passes. Three leaks were found. (1) `my-spottings.component.spec.ts` and `photo-picker.component.spec.ts` deleted `URL.createObjectURL`. The test DOM's `URL` has its own, which converts a jsdom Blob for Node. Without it, Node's inherited static rejects a jsdom Blob, `mapbox-gl` calls it at import and Node caches the failed import, so every later file that loads `@antv/l7` fails. (2) `vi.mock` registrations are per file but the module cache is not. A unit first loaded by another file keeps its real imports (`gtfs-static` kept the real Sentry), and a unit first loaded under a mock stays bound to it for the next file (`rt-marker-layer.controller` got the `tracker-map` L7 mock, and a real `AuthService` would be built on `about.page.spec`'s stubbed `firebase/app`). (3) `toastState` of `@spartan-ng/brain/sonner` is a process-wide singleton in `node_modules`, and `app.spec.ts` leaves three toasts behind.
 **Fix**: `375bbae`: both specs spy and restore. `107594c`, `db5f799`: the five specs that `vi.mock` a shared module start with `vi.hoisted(() => vi.resetModules())` and end with `afterAll(() => vi.resetModules())`. `adb0196`, `290bf32`: `src/test-setup.ts` empties the toast list in a global `beforeEach`. `66fd878`: `src/test-hygiene.spec.ts` fails the suite for a `vi.mock` without the pair and for a `delete` or `Reflect.deleteProperty` on a member of `URL`, and checks its rules against 11 fixtures.
-**Prevention**: Treat "passes alone, fails in the suite" as a leak and not as a flake. Restore what a spec changes: spy and restore, never `delete`. Give a spec that `vi.mock`s a shared module the reset pair, or stub a TestBed seam (`LOAD_FEEDBACK`, `UPLOAD_ERROR_REPORTER`) where the unit has one. Specs are not asked to empty the toast list, because ordinary app code writes to it. The guard reads source with regexes, so a leak written another way (an aliased `vi`, an `Object.defineProperty` that is never restored, `vi.doMock`) slips past. Chase those with a one-worker seeded shuffle: a throwaway `--runner-config` with `test: { maxWorkers: 1, fileParallelism: false }` and `sequence: { shuffle: { files: true }, seed: 11 }` runs the suite in about 90 to 110 s (recipe in `docs/COMPONENTS.md` -> Unit-test isolation). `ng test --isolate` removes the whole class but ran in 342 s against 111 s. `isolate: false` is now pinned in `angular.json` (`projects.web.architect.test.options`), so a future builder default change cannot flip it silently.
+**Prevention**: Treat "passes alone, fails in the suite" as a leak and not as a flake. Restore what a spec changes: spy and restore, never `delete`. Give a spec that `vi.mock`s a shared module the reset pair, or stub a TestBed seam (`LOAD_FEEDBACK`, `UPLOAD_ERROR_REPORTER`) where the unit has one. Specs are not asked to empty the toast list, because ordinary app code writes to it. The guard reads source with regexes, so a leak written another way (an aliased `vi`, an `Object.defineProperty` that is never restored, `vi.doMock`) slips past. Chase those with a one-worker seeded shuffle: a throwaway `--runner-config` with `test: { maxWorkers: 1, fileParallelism: false }` and `sequence: { shuffle: { files: true }, seed: 11 }` runs the suite in about 90 to 110 s (recipe in `docs/COMPONENTS.md` -> Unit-test isolation). `ng test --isolate` removes the whole class but ran in 342 s against 111 s. `isolate: false` is now pinned in `angular.json` (`projects.web.architect.test.options`), so a future builder default change cannot flip it silently. Recurred on 2026-11-13 (F244): a server spec that renders with DOM emulation off writes into the shared jsdom document (`Meta.updateTag` leaves og tags that break `station.page.spec`'s "no og:title" expectation), so `renderOnServer` in `src/testing/server-render.ts` restores `document.head` and `body` itself, not each spec (`aeeb5195`). The same family inside one file (F218): a stub that records `removeEventListener` in a file-level list reset in `afterEach` receives the previous test's late fixture teardown, because TestBed destroys fixtures after the spec's `afterEach`; keep such lists in the stub's closure (`bc68ca72`).
 
 ## [2026-10-22] testing/globals: `matchMedia` and `indexedDB` stubs that some specs leave installed for the rest of the worker
 
@@ -276,8 +556,8 @@
 
 **Problem**: Correct tests timed out at random in a full run. A component's first render took 0.4 to 1.5 s alone and up to 8 s while other test runs shared the machine. A test's reported time includes its hooks, so a 7 s line can be a pass. After the limits were raised, a `vi.waitFor` that covers a slow first render can still fail after 1 s.
 **Root Cause**: Vitest's defaults of 5 s a test and 10 s a hook sit inside the normal variation of one worker per core on a shared box. `vi.setConfig` has no `waitFor` option (TS2353), so the `vi.waitFor` default of 1 s cannot be raised globally, and `vi.waitFor` has about 165 call sites. A hook's timeout is read when the hook is registered, so a `beforeEach` registered above `vi.setConfig` kept the old 10 s limit.
-**Fix**: `31693d4`: `src/test-setup.ts` sets 15 s and 30 s. `290bf32`: `vi.setConfig` runs above the global `beforeEach`.
-**Prevention**: Pass `{ timeout }` to a `vi.waitFor` that waits for a slow first render. Re-run a timeout on a quiet machine before you read it as a fault in the code. The raised limits make a test that really hangs fail three times later, so it shows up as a slow suite.
+**Fix**: `31693d4`: `src/test-setup.ts` sets 15 s and 30 s. `290bf32`: `vi.setConfig` runs above the global `beforeEach`. Recurred on 2026-11-13 (F245): the first `overrideComponent` compile in a worker loads the JIT compiler, and `compileComponents` took 9,970 ms alone on a busy machine, more while a gate shared the CPUs. So `tracker-shell.page.spec.ts`'s `beforeEach` failed once with "Hook timed out in 30000ms" (the same tree passed before and after), and `e335a06a` gives that hook 90 s.
+**Prevention**: Pass `{ timeout }` to a `vi.waitFor` that waits for a slow first render. A spec whose `beforeEach` uses `overrideComponent` on a large component raises its own hook timeout, and the tests column of a verbose run shows the cold cost (later tests in that file take under 100 ms). Re-run a timeout on a quiet machine before you read it as a fault in the code. The raised limits make a test that really hangs fail three times later, so it shows up as a slow suite.
 
 ## [2026-10-22] specs: object mocks, exact-list pins and shared jsdom storage break when a feature adds a member
 
@@ -291,7 +571,7 @@
 **Problem**: `app.routes.ts` listed `HomeStore`, `HomeViewModeService` and `LineStatusSheetService` as the `""` route's `providers`. Those imports put the home data layer, the methodology registry (21 kB) and Firebase Auth (through `AuthService`, 108 kB of metafile bytes) into `main` for every route, and the initial total was 997.74 kB against the 1,000 kB error budget. A lazy version of that route has its own trap: without `pathMatch: "full"` the router fetches the home chunk on every first navigation, for any URL.
 **Root Cause**: `providers` in an eagerly loaded route table are static imports with their whole import chain. An empty path is a prefix of every URL, so a lazy `""` route with children is tried for each one.
 **Fix**: `14e4f5c`: the page and its providers moved to `features/home/home.routes.ts`, loaded with `loadChildren` and `pathMatch: "full"`. The initial total fell to 841.90 kB and `main` from 393.21 kB to 237.37 kB. `26fe6bc`: `app.routes.spec.ts` walks the static imports from `main.ts` and fails when they reach `features/`, `shell/` or `core/{auth,graphql,preferences,methodology}/` (and later `core/offline/`). Removing `pathMatch` fails 7 of its 10 route tests.
-**Prevention**: Put route-scoped providers on a lazy child route, never in `app.routes.ts`. A lazy `""` route needs `pathMatch: "full"`. The walk is a regex over source text: a plain import that is used only as a type counts as eager (write `import type`), and an import that is not relative is not followed. A spec that reads source files types `process.getBuiltinModule("node:fs")` by hand, because the spec type-check has no Node types. To measure, `npx ng build --stats-json` writes `dist/web/browser-stats.json` (not `dist/web/browser/stats.json`). Walk that esbuild metafile from `main-*.js` through its `import-statement` imports, and expect its `bytesInOutput` to overstate the emitted size by about a fifth, so quote the sizes the build prints. `dist/web/prerendered-routes.json` is empty because nothing is prerendered, so an SSR HTML comparison needs the built server running. A cold load of `/` now fetches 46 files for the same bytes (42 before). The next candidates (markdown, reCAPTCHA, Analytics, Sentry) are in `docs/COMPONENTS.md` -> Initial bundle.
+**Prevention**: Put route-scoped providers on a lazy child route, never in `app.routes.ts`. A lazy `""` route needs `pathMatch: "full"`. The walk is a regex over source text: a plain import that is used only as a type counts as eager (write `import type`), and an import that is not relative is not followed. A spec that reads source files types `process.getBuiltinModule("node:fs")` by hand, because the spec type-check has no Node types. To measure, `npx ng build --stats-json` writes `dist/web/browser-stats.json` (not `dist/web/browser/stats.json`). Walk that esbuild metafile from `main-*.js` through its `import-statement` imports, and expect its `bytesInOutput` to overstate the emitted size by about a fifth, so quote the sizes the build prints. `dist/web/prerendered-routes.json` is empty because nothing is prerendered, so an SSR HTML comparison needs the built server running. A cold load of `/` now fetches 46 files for the same bytes (42 before). The next candidates (markdown, reCAPTCHA, Analytics, Sentry) are in `docs/COMPONENTS.md` -> Initial bundle. Markdown and reCAPTCHA left `main` on 2026-11-13 (F120, `42301496`, `d1e7b247`; see the 2026-11-14 entry on root providers) and Analytics followed on 2026-11-14 (F555, `4a38fc43`), so Sentry is next.
 
 ## [2026-10-22] core/graphql: the SSR transfer cache keys on method, URL and body, so a signed-in reader could get the anonymous answer (`isMine`, F292)
 
@@ -543,7 +823,7 @@
 **Problem**: Updating the Angular family to 22.2.3 for the SSR advisories (F015) pushed the production build past the 1 MB initial error budget (about 1.15 MB raw). Before the update the budget reported 388 kB while the real eager JS was about 1.05 MB (F072).
 **Root Cause**: `@angular/build` 22.2 counts eagerly loaded shared chunks as initial; older versions left them out, so the budget measured only the entry chunk.
 **Fix**: `698b61a` (lockfile only; all 12 `@angular/*` packages at 22.2.3, `angular.json` untouched). The build now passes at 984.76 kB raw (257 kB transfer) only because Session Replay and the feedback widget left the first load (F002). The 500 kB warning budget fires on every build; it is a warning, not an error.
-**Prevention**: About 15 kB of headroom remained after the fix pass. On 2026-10-22 the service worker took the initial total to 993.98 kB (about 6 kB of headroom, Angular counting 1 kB as 1000 bytes). Staging measured 994.97 kB before the insiden package, and its two eager incident `MetricDoc`s add about 2.5 kB raw. A build of staging at `f162b7e`, with all six packages of that day merged, gave 997.49 kB (the build table reads 997.74 kB), so about 2.5 kB of headroom was left. Moving the front page's store and providers into its lazy route (`14e4f5c`) then cut the total to 841.65 kB by the budget calculation (the table reads 841.90 kB), and the methodology registry became a lazy shared chunk with it. The packages merged after it added 0.14 kB (`styles` 100.88 to 101.01 kB, `main` unchanged at 237.37 kB), so the table reads 842.04 kB at `0a57ec4`. The wave 2 packages (the station page, the line alerts and the typical week) then added 1.63 kB, so the table reads 843.67 kB at `28bc9b2`, the final gate of the feature pass. `docs/COMPONENTS.md` -> Initial bundle lists what is still eager. Read `npm run build`'s initial total after any dependency bump or eager import, and move heavy code behind `loadComponent`, `@defer` or a dynamic `import()` instead of raising the budget. Treat the 500 kB warning as the known baseline: a jump in its figure is the signal.
+**Prevention**: About 15 kB of headroom remained after the fix pass. On 2026-10-22 the service worker took the initial total to 993.98 kB (about 6 kB of headroom, Angular counting 1 kB as 1000 bytes). Staging measured 994.97 kB before the insiden package, and its two eager incident `MetricDoc`s add about 2.5 kB raw. A build of staging at `f162b7e`, with all six packages of that day merged, gave 997.49 kB (the build table reads 997.74 kB), so about 2.5 kB of headroom was left. Moving the front page's store and providers into its lazy route (`14e4f5c`) then cut the total to 841.65 kB by the budget calculation (the table reads 841.90 kB), and the methodology registry became a lazy shared chunk with it. The packages merged after it added 0.14 kB (`styles` 100.88 to 101.01 kB, `main` unchanged at 237.37 kB), so the table reads 842.04 kB at `0a57ec4`. The wave 2 packages (the station page, the line alerts and the typical week) then added 1.63 kB, so the table reads 843.67 kB at `28bc9b2`, the final gate of the feature pass. `docs/COMPONENTS.md` -> Initial bundle lists what is still eager. Read `npm run build`'s initial total after any dependency bump or eager import, and move heavy code behind `loadComponent`, `@defer` or a dynamic `import()` instead of raising the budget. Treat the 500 kB warning as the known baseline: a jump in its figure is the signal. The performance pass of 2026-11-13 and 2026-11-14 took the total to 679.82 kB | 184.91 kB at `96a1baa2`: the tracker package moved the map stylesheet out of `styles` (97.02 kB to 82.08 kB, `3fae4314`), F120 took 99.45 kB out of `main` (`42301496`, `d1e7b247`), F555 moved the Firebase Analytics SDK out (-47.41 kB, `4a38fc43`), and the nav lost its resize logic (about -2.25 kB, `f80bf26e`).
 
 ## [2026-10-21] repo/ts: TypeScript 6 defaults to `strict` — `AGENTS.md` said it was off (F073)
 
@@ -571,7 +851,7 @@
 **Problem**: Each failed poll threw from every `data()` / `errors()` reader (a Sentry `ResourceValueError` per poll), and the home board fell back to its empty state during an outage (it emptied after about 60 s of HTTP 500 in a browser run). On the gallery, a failed year-count request made `data()` throw inside the template and the viewer block after it stopped updating.
 **Root Cause**: `httpResource().value()` throws while the request is in its error state and is `undefined` while a retry is in flight. `data()` and `errors()` were plain `computed`s over it, with no `hasValue()` guard and no memory of the last answer.
 **Fix**: `b10af41`. `data()` and `errors()` read `hasValue()` first and are total; `data()` keeps the last good payload through a failed or retrying refresh of the SAME request (a `linkedSignal` keyed on query + variables) and drops it when the request changes. `219c3e2`: `HomeStore.isStale` lets the retry banner say the old board is still showing, and `lastWeekCount` follows `data()`.
-**Prevention**: Never read `value()` of a resource that can fail inside a bare `computed`: read `hasValue()` first. Keep stale data only for the same request key, never under another request's variables. A widget that must hide on failure checks the failure flag, not `data()`, which stays populated.
+**Prevention**: Never read `value()` of a resource that can fail inside a bare `computed`: read `hasValue()` first. Keep stale data only for the same request key, never under another request's variables. A widget that must hide on failure checks the failure flag, not `data()`, which stays populated. Recurred on 2026-11-13 (F315): the footer's backend build line read `value()` of a `/version/` `httpResource`. `d0ed733f` reads it only in the browser and through a `hasValue()` computed, because Angular 22's `value()` throws `ResourceValueError` in the error state, and a spec pins no throw on a 503.
 
 ## [2026-10-21] ui/sheet: projected forms are created while the sheet is closed — defer them, and mind the cold-open gaps (F035/F017)
 
@@ -654,8 +934,8 @@
 
 **Problem**: The first staging response after an idle period takes ~17s to first byte; server-timing shows ~7s in the SSR render. The staging response had no `content-encoding` and no `cache-control` before the change.
 **Root Cause**: Not fully confirmed. Observed: `apphosting.yaml` ran `runConfig.concurrency: 80` with `minInstances: 0`, so one instance queued requests behind a slow render and cold starts paid the whole boot.
-**Fix**: _Partial._ `concurrency` 80→20 in `apphosting.yaml`; `src/server-cache-control.ts` sets `public, s-maxage=20, stale-while-revalidate=60` on `GET /` 200 responses only (wired in `src/server.ts`). `minInstances` is still 0, so cold starts remain. 2026-10-21: `/` no longer runs or waits on the closed sheets' reference reads during SSR (F035, `355b460`: HTML 236,470 to 109,088 B); the cold start was not re-measured.
-**Prevention**: Read server-timing per phase before changing concurrency. Keep the cache header on `GET /` only so authenticated and other routes never inherit it. Treat `minInstances` as a cost trade-off, not a code change.
+**Fix**: _Partial._ `concurrency` 80→20 in `apphosting.yaml`; `src/server-cache-control.ts` sets `public, s-maxage=20, stale-while-revalidate=60` on `GET /` 200 responses only (wired in `src/server.ts`). `minInstances` is still 0, so cold starts remain. 2026-10-21: `/` no longer runs or waits on the closed sheets' reference reads during SSR (F035, `355b460`: HTML 236,470 to 109,088 B); the cold start was not re-measured. 2026-11-14: HTML and JavaScript are compressed (F122, `206a309f`) and more routes have an edge policy (F123, `9fd5ecf1`; see the 2026-11-14 SSR server entry). The cold start was not re-measured.
+**Prevention**: Read server-timing per phase before changing concurrency. Cache a route only if its server render is the same for every visitor: `ssrCacheControl()` reads a path-to-policy table now, and authenticated routes (all `RenderMode.Client`) never get a row. Treat `minInstances` as a cost trade-off, not a code change. F405 keeps it open: Cloud Run metrics are unreachable until the owner runs `gcloud auth login` (`gcloud run services describe` fails with `invalid_grant`).
 
 ## [2026-10-08] app-nav: `router.url.split("/")[1]` keeps the query string
 
@@ -682,7 +962,7 @@
 
 **Problem**: The intermediate `bareTrigger` implementation (an `ng-template` wrapping `<ng-content/>`, stamped by `ngTemplateOutlet`) passed the whole unit suite, including bare-mode specs, but the live DOM showed `<span class="inline-flex"></span>` with zero pins, on both hydration re-render and client navigation. Server HTML was correct and default-branch projections rendered fine.
 **Root Cause**: Projection inside an embedded view stamped under an `ngSkipHydration` component is unreliable at runtime: it re-renders without materialising the projected nodes. Unit tests and SSR never exercise that path.
-**Fix**: Replaced with the `triggerTpl` input, a plain `ngTemplateOutlet` stamping consumer markup with no projection (one raw `ng-content` remains only in the default button branch).
+**Fix**: Replaced with the `triggerTpl` input, a plain `ngTemplateOutlet` stamping consumer markup with no projection (one raw `ng-content` remains only in the default button branch). Update 2026-11-14: `InfoPopover` no longer sets `ngSkipHydration` (F580, `b4a60b22`), and its panel extras are an `extraTpl` `TemplateRef` input, so the projection-under-skip case no longer applies to it.
 **Prevention**: For an opt-in alternate trigger shape, pass a `TemplateRef` input rather than moving `ng-content` into an `ng-template`. Confirm any `InfoPopover` structural change against the running dev server; unit tests did not catch this.
 
 ## [2026-10-07] ui/info-popover: a panel on a right-edge trigger overflowed the viewport, invisibly
@@ -731,8 +1011,8 @@
 
 **Problem**: After adding specs for the home report chooser the suite went from 114 files / 1455 tests green to 8 files / 84 failing, including four files the change never touched (`line-pulse-card`, `status-info-chip`, `insiden/link-form`, `spotting/report-form`), most with `Cannot configure the test module when the test module has already been instantiated`.
 **Root Cause**: One new spec opened the line-status sheet signed out on a known line, firing its lazy `STATION_LINES_QUERY`; the request was never flushed, so `httpMock.verify()` threw in `afterEach`. A throwing `afterEach` runs before TestBed's reset, leaving the module instantiated, so every later file's `configureTestingModule` refused and the real one-line failure was hidden.
-**Fix**: The spec flushes the request (helper `openSheetLoggedOut()` for every logged-out case; the close-then-reopen spec no longer reopens, since reopening re-issues the read).
-**Prevention**: `httpMock.verify()` is a cross-file assertion in this runner. Any spec that makes a lazy resource go live (opening a sheet with a known line/id) must flush it, even if irrelevant to its assertions. When a suite fails in files the change did not touch, read the FIRST failure in file order, not the last; a `TestBed.inject()` before `configureTestingModule()` throws the same misleading message.
+**Fix**: The spec flushes the request (helper `openSheetLoggedOut()` for every logged-out case; the close-then-reopen spec no longer reopens, since reopening re-issues the read). Recurred on 2026-11-14 in `gallery.page.spec.ts`, where one open request gave 62 failures with either `afterEach` order: `e17c8be6` restores the stubs first and resets TestBed in a `finally` around `verify()`, so one unflushed request fails one spec (checked by mutation).
+**Prevention**: In a top-level `afterEach`, restore the stubs first, call `verify()` in a `try`, and call `TestBed.resetTestingModule()` in the `finally`. `httpMock.verify()` is a cross-file assertion in this runner. Any spec that makes a lazy resource go live (opening a sheet with a known line/id) must flush it, even if irrelevant to its assertions. When a suite fails in files the change did not touch, read the FIRST failure in file order, not the last; a `TestBed.inject()` before `configureTestingModule()` throws the same misleading message.
 
 ## [2026-10-03] core/graphql: a `graphqlResource` is NOT lazy until first read — it evaluates its request immediately
 
@@ -911,7 +1191,7 @@
 
 **Problem**: (a) The console links queue's **Approve** must flip a row to `LIVE` and nothing else, but sending `{ status: "LIVE" }` blanks the title and strips every category, line, vehicle and station tag. (b) 2026-10-01: saving the shared edit sheet on a front-page link silently deleted its `vehicles`, `stations` and `categories`, with nothing visibly different on the feed (it never rendered the tags). `FEED_QUERY` did not select the three relations, so the sheet hydrated from a link carrying no tag data and the save path sent the complete set with `[]` for each. It went live when the same wave made conversation sublinks editable from the front page (a sublink is the row most likely to carry a vehicle tag).
 **Root Cause**: `update_social_media_link` assigns `title = write.title or ""` and `.set()`s the four id lists to whatever arrives (empty when omitted); only `status` / `description` / `incidentId` are genuinely `strawberry.Maybe` omit-means-unchanged, but the `?:` type mirror made the rest look like patches. For (b): a query document is a hand-written string no compiler checks against the type it populates, and that type describes a RESPONSE, so "the row type has `vehicles`" and "the server was asked for `vehicles`" are unrelated claims; the relations were optional on the feed row type, which is no contract (`?? []` compiled); a comment saying a missing list hydrates as `?? []` ("exactly what a link with no tags looks like") was true of the render and misleading about the write; a hand-written fixture can invent any field, so every spec passed.
-**Fix**: (a) `approveLink()` re-sends the row's current `url`, `title` and all four id lists next to `status: "LIVE"`; the `UpdateSocialMediaLinkVars.input` doc comment states full-replace semantics; a spec pins the full approve payload. (b) The three relations are selected at the root node and at every nested `sublinks` level, and in `SUBMIT_FEED_LINK_MUTATION`'s mirrored `link` selection (its payload type IS `FeedLink`), each with the minimal identifying pair (`vehicles { id identificationNo }`, `stations { id displayName }`, `categories { id name }`; the whole `Vehicle` scalar on every row of every page is a real fan-out cost) and now REQUIRED on `FeedLink`. `home.queries.spec.ts` strips `#` comments, brace-matches the selection set and asserts each relation is present with exactly its identifying pair at every level; the level count is the literal `EXPECTED_LINK_LEVELS`, not counted off the document, so shortening the chain is red (before this, deleting `sublinkCount` from one level compiled, passed the suite and rendered a 3-level conversation as 2).
+**Fix**: (a) `approveLink()` re-sends the row's current `url`, `title` and all four id lists next to `status: "LIVE"`; the `UpdateSocialMediaLinkVars.input` doc comment states full-replace semantics; a spec pins the full approve payload. (b) The three relations are selected at the root node and at every nested `sublinks` level, each with the minimal identifying pair (`vehicles { id identificationNo }`, `stations { id displayName }`, `categories { id name }`; the whole `Vehicle` scalar on every row of every page is a real fan-out cost) and now REQUIRED on `FeedLink`. `SUBMIT_FEED_LINK_MUTATION` is the one deliberate exception: it selects `link { id }` only and its payload is typed `Pick<FeedLink, "id">`, because the submit box reads just that id and the page reloads the feed through `reloadAll()`, so no edit sheet ever receives that row. The payload type is hand-written, so the document, not the schema, decides the shape; the earlier argument that its payload type IS `FeedLink` and so must mirror the five-level tree (9.2 kB of query text on every submit) did not hold (F350, `db7b3b44`). `home.queries.spec.ts` strips `#` comments, brace-matches the selection set and asserts each relation is present with exactly its identifying pair at every level; the level count is the literal `EXPECTED_LINK_LEVELS`, not counted off the document, so shortening the chain is red (before this, deleting `sublinkCount` from one level compiled, passed the suite and rendered a 3-level conversation as 2).
 **Prevention**: Before sending a partial update through any `*Input`, read the SERVICE, not just the GraphQL input, to see which fields it assigns unconditionally or `.set()`s; only fields it treats as optional are omit-means-unchanged. Same for `CalendarIncidentInput`'s chronology/asset lists. If an editor round-trips a row, every relation the input `.set()`s must be selected at every editable level; a type is a claim about a response, never a request, and an optional response key is not a contract. Substring tests are useless here (the document explains itself in `#` prose naming the fields); a test in front of a contract counts only if you delete the contract and watch it go red. **Tri-state (2026-09-30, `occurredAt`)**: `SocialMediaLinkInput.occurredAt` is `Maybe[datetime | None]`: key omitted → untouched; datetime → set; explicit `null` → reset the row to `link.created`. An editor that round-trips the row must re-send it verbatim: one `?? null` in `linkStatusInput` (the builder behind the console's Approve/Hide) would rewrite every clicked row's event time and re-sort the public feed, since every ordering keys on `occurredAt`. For a tri-state input "absent" is never a safe substitute for "unknown"; an editor that owns a visible control must send the key even when the control is empty.
 
 ## [2026-09-25] spotting/route-persistence: default route reuse destroyed retained page state
@@ -956,8 +1236,8 @@
 - (a) `StatusInfoChipComponent` projected `<div popoverExtra>` into `InfoPopover`'s `<ng-content select="[popoverExtra]" />` inside `@if (_open())`; the slot never exists on the server, so hydration annotation threw `NG0502` mid-stream, and `@angular/ssr`'s bare stream catch wrote a 22-byte fallback after the status line was already sent.
 - (b) `REQUESTS_CONTRIBUTE_TO_STABILITY` defaults `true`, so the server awaited the grid's `httpResource`/`graphqlResource` POST and rendered the desktop branch with real data; the client's viewport-conditional `@if` wanted the mobile branch.
 
-**Fix**: `ngSkipHydration: ""` on the `InfoPopover` host (covers every `[popoverExtra]` consumer, `f0954ac`) and on `VehicleSpottingGridComponent`; a `renderApplication` server spec reproduces (a) without the fix.
-**Prevention**: Never project content into a conditionally rendered slot; if you must, skip hydration and cover it with a server-render spec (a jsdom `TestBed` spec cannot catch it). Any first render depending on a browser-only signal while reading a resource needs `ngSkipHydration` with a comment naming the reason. A 22-byte 200 means the `@angular/ssr` stream catch fired; instrument the stream, nothing reaches the console.
+**Fix**: `ngSkipHydration: ""` on the `InfoPopover` host (covers every `[popoverExtra]` consumer, `f0954ac`) and on `VehicleSpottingGridComponent`; a `renderApplication` server spec reproduces (a) without the fix. Superseded 2026-11-14: (a) `InfoPopover` takes an `extraTpl` `TemplateRef` input instead of the projected slot and no longer skips hydration (F580, `b4a60b22`), and its `renderApplication` spec asserts that the host carries `ngh` and no `ngskiphydration`. (b) `VehicleSpottingGridComponent` no longer sets `ngSkipHydration` (F051 and F241, `ea687f1d`): its body renders only after a flag set in `afterNextRender`, so the server and the hydration render both produce a skeleton sized to the grid, and `vehicle-spotting-grid.server.spec.ts` pins the skeleton-only server HTML.
+**Prevention**: Never project content into a conditionally rendered slot; if you must, cover it with a server-render spec (a jsdom `TestBed` spec cannot catch it). Before you reach for `ngSkipHydration`, gate the viewport-dependent part on an `afterNextRender`-set signal, or start the `matchMedia` signal at the server's value and read the viewport in `afterNextRender` (`VehicleListComponent`, F218), so both renders agree and the server ships no markup the client throws away. A viewport-dependent `@if` pair starts at `null` and builds both branches until `afterNextRender` has measured (`injectIsDesktopLayout()`, F273). `ngSkipHydration` is the last resort and needs a comment naming the reason. A 22-byte 200 means the `@angular/ssr` stream catch fired; instrument the stream, nothing reaches the console.
 
 ## [2026-09-23] ui/combobox: text and value are two states — clear must clear, Enter must commit only a deliberate choice
 
