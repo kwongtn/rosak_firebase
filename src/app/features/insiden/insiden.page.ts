@@ -174,11 +174,12 @@ export class InsidenPage {
     variables: { filters: { ongoing: true } },
   }));
 
-  /** FULL, for the day list's cards: the incidents covering the selected day (`date.exact` is the
-   * backend's own "covers this day", the rule `incidentCoversDate` mirrors). */
+  /** FULL, for the day list's cards: the CLOSED incidents covering the selected day (`date.exact` is
+   * the backend's own "covers this day", the rule `incidentCoversDate` mirrors). The open-ended ones
+   * covering it are in the read above, so no incident is downloaded twice. */
   protected readonly dayResource = graphqlResource<InsidenIncidentsQueryData>(() => ({
     query: INSIDEN_INCIDENTS_QUERY,
-    variables: { filters: { date: { exact: this.selectedDate() } } },
+    variables: { filters: { date: { exact: this.selectedDate() }, ongoing: false } },
   }));
 
   private readonly incidentResources = [this.monthResource, this.ongoingResource, this.dayResource];
@@ -304,16 +305,25 @@ export class InsidenPage {
     () => unlistedLineIds(this.filterCriteria().lineIds, this.lineOptions()).length,
   );
 
-  /** Whether the selected day's cards are in hand: a picked day reads its cards, and the list shows a
-   * skeleton meanwhile instead of claiming "No incidents on this day". */
+  /** Whether the selected day's cards are in hand: a picked day reads its closed incidents, and the
+   * list shows a skeleton meanwhile instead of claiming "No incidents on this day". The unresolved
+   * read never changes its request, so only its first answer can be missing (`isLoading` covers it). */
   protected readonly dayLoaded = computed(() => this.dayResource.data() !== undefined);
 
   /** Everything covering the selected day (see calendar-date.util's coverage semantics —
-   * multi-day incidents show here on every day they span, not just their start day). The read
-   * already asks for exactly that; the client check keeps the rule in one visible place. */
+   * multi-day incidents show here on every day they span, not just their start day): the closed ones
+   * the day read returned plus the unresolved ones that had started by the day. By id, because the two
+   * reads are not simultaneous: an incident closed between them would be in both. */
   protected readonly dayIncidents = computed(() => {
     const date = this.selectedDate();
-    return this.narrowed(this.dayResource.data()?.calendarIncidents).filter((incident) =>
+    const byId = new Map<string, CalendarIncident>();
+    for (const incident of [
+      ...(this.ongoingResource.data()?.calendarIncidents ?? []),
+      ...(this.dayResource.data()?.calendarIncidents ?? []),
+    ]) {
+      byId.set(incident.id, incident);
+    }
+    return this.narrowed([...byId.values()]).filter((incident) =>
       incidentCoversDate(incident, date),
     );
   });

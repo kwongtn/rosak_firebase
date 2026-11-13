@@ -133,19 +133,24 @@ describe("InsidenPage incident filters", () => {
     body?: { query?: string; variables?: unknown } | null;
   }) => boolean;
   const isMonthRead: ReadMatcher = (request) => request.body?.query === INSIDEN_MONTH_QUERY;
-  /** The full read for one kind of card: `"ongoing"` (the pinned section) or `"date"` (the day). */
+  /** The full read for one kind of card: `"ongoing"` (the unresolved incidents) or `"date"` (the
+   * CLOSED incidents covering the selected day; the day read also carries `ongoing: false`). */
   const isCardRead =
-    (filter: "ongoing" | "date"): ReadMatcher =>
-    (request) =>
-      request.body?.query === INSIDEN_INCIDENTS_QUERY &&
-      Object.keys(
-        (request.body.variables as { filters?: Record<string, unknown> } | undefined)?.filters ??
-          {},
-      ).includes(filter);
+    (kind: "ongoing" | "date"): ReadMatcher =>
+    (request) => {
+      const filters = (
+        request.body?.variables as { filters?: { ongoing?: boolean; date?: unknown } } | undefined
+      )?.filters;
+      return (
+        request.body?.query === INSIDEN_INCIDENTS_QUERY &&
+        (kind === "ongoing" ? filters?.ongoing === true : filters?.date !== undefined)
+      );
+    };
 
   /** Answers the page's reads the way the API would from `incidents` (all in the month's window):
    * the month read with all of them, the unresolved read with the open-ended ones and the day read
-   * with the ones covering `day`. `ongoing: false` skips that read, which a new day does not repeat. */
+   * with the CLOSED ones covering `day`. `ongoing: false` skips that read, which a new day does not
+   * repeat. */
   function answerReads(
     incidents: CalendarIncident[],
     day: string,
@@ -160,7 +165,11 @@ describe("InsidenPage incident filters", () => {
       });
     }
     httpMock.expectOne(isCardRead("date")).flush({
-      data: { calendarIncidents: incidents.filter((entry) => incidentCoversDate(entry, day)) },
+      data: {
+        calendarIncidents: incidents.filter(
+          (entry) => entry.endDatetime !== null && incidentCoversDate(entry, day),
+        ),
+      },
     });
   }
 
@@ -254,6 +263,39 @@ describe("InsidenPage incident filters", () => {
       expect(note).toContain(`${CALENDAR_WINDOW_PAD_DAYS} days either side`);
       expect(note).toContain("ongoing");
       expect(note).toContain("not to all history");
+    });
+
+    it("lists an unresolved incident that had started by the day with the day's, not pinned", async () => {
+      // The day read returns closed incidents only; an open-ended one covers every day from its start,
+      // so it comes from the unresolved read and joins the day list.
+      await boot("/", [...INCIDENTS, incident("f", "MINOR", [AG], "2026-10-01T08:00:00", null)]);
+
+      expect(dayIds()).toEqual(["a", "b", "c", "e", "f"]);
+      expect(pinnedIds()).toEqual(["d"]);
+    });
+
+    it("shows an incident once when the unresolved read and the day read both hold it", async () => {
+      // The two reads are not simultaneous: an incident closed between them is open-ended in one
+      // answer and closed in the other, and the later (day) answer is the one on screen.
+      const open = incident("f", "MINOR", [AG], "2026-10-01T08:00:00", null);
+      const closed = { ...open, endDatetime: "2026-10-06T08:00:00" };
+      await router.navigateByUrl("/");
+      fixture = TestBed.createComponent(InsidenPage);
+      fixture.componentRef.setInput("date", "2026-10-05");
+      fixture.detectChanges();
+      TestBed.tick();
+      httpMock.expectOne(isMonthRead).flush({ data: { calendarIncidents: [closed] } });
+      httpMock.expectOne(isCardRead("ongoing")).flush({ data: { calendarIncidents: [open] } });
+      httpMock.expectOne(isCardRead("date")).flush({ data: { calendarIncidents: [closed] } });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(dayIds()).toEqual(["f"]);
+      expect(pinnedIds()).toEqual([]);
+      const card = cardsIn("October 5, 2026")[0];
+      expect((Reflect.get(card, "incident") as CalendarIncident).endDatetime).toBe(
+        "2026-10-06T08:00:00",
+      );
     });
 
     it("hands the calendar the same incidents it would have had before filters existed", async () => {

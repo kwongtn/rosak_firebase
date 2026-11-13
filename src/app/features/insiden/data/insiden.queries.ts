@@ -34,7 +34,9 @@ export type CalendarIncidentStatus =
  * every read:
  *
  * - INSIDEN_INCIDENTS_QUERY, FULL: only for the incidents that render as cards. /insiden reads it
- *   for the unresolved incidents (`ongoing: true`) and for the selected day (`date.exact`); the
+ *   for the unresolved incidents (`ongoing: true`) and for the CLOSED incidents covering the
+ *   selected day (`date.exact` with `ongoing: false`: `date.exact` alone also returns every
+ *   open-ended incident that had started by the day, which the first read already holds); the
  *   line tab of /spotting/:lineId/details reads it for the ids it shows.
  * - INSIDEN_MONTH_QUERY, LEAN: /insiden's month window, for the calendar's dots, the filter chips,
  *   the counts and "Export month".

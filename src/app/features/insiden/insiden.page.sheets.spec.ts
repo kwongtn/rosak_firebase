@@ -199,7 +199,13 @@ describe("InsidenPage incident sheet hosting", () => {
       reloads.push(...httpMock.match(isIncidentsRead));
       if (reloads.length < 3) throw new Error(`${reloads.length} of 3 reads again so far`);
     });
-    expect(reloads.map((read) => read.request.body.query === INSIDEN_MONTH_QUERY)).toContain(true);
+    // One of each: the lean month, the unresolved cards and the day's closed cards.
+    const kinds = reloads.map((read) => {
+      const { query, variables } = read.request.body;
+      if (query === INSIDEN_MONTH_QUERY) return "month";
+      return variables.filters.ongoing === true ? "ongoing" : "day";
+    });
+    expect(kinds.sort()).toEqual(["day", "month", "ongoing"]);
     for (const read of reloads) {
       read.flush({ data: { calendarIncidents: [] } });
     }

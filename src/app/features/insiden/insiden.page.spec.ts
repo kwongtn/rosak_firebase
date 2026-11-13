@@ -55,19 +55,22 @@ describe("InsidenPage incident reads", () => {
     request.flush({ data: { calendarIncidents: [] } });
   }
 
-  /** Answers the full read of the cards covering `date`. */
+  /** Answers the full read of the CLOSED incidents covering `date`. */
   function expectDay(date: string): void {
     const request = http().expectOne(
       (req) => req.body.query === INSIDEN_INCIDENTS_QUERY && req.body.variables.filters.date,
     );
-    expect(request.request.body.variables).toEqual({ filters: { date: { exact: date } } });
+    expect(request.request.body.variables).toEqual({
+      filters: { date: { exact: date }, ongoing: false },
+    });
     request.flush({ data: { calendarIncidents: [] } });
   }
 
   /** Answers the full read of the unresolved incidents (the pinned section's cards). */
   function expectOngoing(): void {
     const request = http().expectOne(
-      (req) => req.body.query === INSIDEN_INCIDENTS_QUERY && req.body.variables.filters.ongoing,
+      (req) =>
+        req.body.query === INSIDEN_INCIDENTS_QUERY && req.body.variables.filters.ongoing === true,
     );
     expect(request.request.body.variables).toEqual({ filters: { ongoing: true } });
     request.flush({ data: { calendarIncidents: [] } });

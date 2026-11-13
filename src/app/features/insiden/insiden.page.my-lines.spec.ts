@@ -113,7 +113,8 @@ describe("InsidenPage My lines with the real PreferencesService", () => {
     httpMock
       .expectOne(
         (request) =>
-          request.body?.query === INSIDEN_INCIDENTS_QUERY && request.body.variables.filters.ongoing,
+          request.body?.query === INSIDEN_INCIDENTS_QUERY &&
+          request.body.variables.filters.ongoing === true,
       )
       .flush({ data: { calendarIncidents: [] } });
     httpMock
