@@ -21,7 +21,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
 import { ToastService } from "../../../ui/toast/toast.service";
-import { FLEET_MAX_AGE_MS, SpottingFleetStore } from "../data/spotting-fleet.store";
+import {
+  FLEET_MAX_AGE_MS,
+  SpottingFleetStore,
+  type LineFleetResource,
+} from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import type { Line, VehicleType } from "../data/spotting.queries";
 import { LineOverviewPage } from "./line-overview.page";
@@ -226,6 +230,12 @@ describe("LineOverviewPage", () => {
     it("shows a line another page already loaded without asking for it again", async () => {
       await render("4", "browser", "/", loadLine4);
 
+      const shown = (
+        fixture.componentInstance as unknown as { vehicleTypesResource(): LineFleetResource }
+      ).vehicleTypesResource();
+      expect(shown).toBe(TestBed.inject(SpottingFleetStore).forLine("4"));
+      expect(shown.data()).toEqual({ vehicleTypes: [] });
+      expect(shown.isLoading()).toBe(false);
       expect(fleetRequests()).toHaveLength(0);
     });
 
