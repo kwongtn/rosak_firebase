@@ -1,4 +1,8 @@
-import { CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from "@angular/core";
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  ErrorHandler,
+  provideZonelessChangeDetection,
+} from "@angular/core";
 import {
   ComponentFixture,
   DeferBlockBehavior,
@@ -22,6 +26,7 @@ import { TrackerShellPage } from "./tracker-shell.page";
  */
 describe("TrackerShellPage map load", () => {
   const reloadForNewVersion = vi.fn();
+  const handleError = vi.fn();
   let fixture: ComponentFixture<TrackerShellPage>;
 
   const skeleton = () => fixture.debugElement.query(By.css("app-tracker-map-skeleton"));
@@ -36,12 +41,14 @@ describe("TrackerShellPage map load", () => {
 
   beforeEach(async () => {
     reloadForNewVersion.mockClear();
+    handleError.mockClear();
     await TestBed.configureTestingModule({
       imports: [TrackerShellPage],
       providers: [
         provideZonelessChangeDetection(),
         { provide: GtfsRealtimeService, useValue: { resumeAll: vi.fn(), pauseAll: vi.fn() } },
         { provide: NewVersionService, useValue: { reloadForNewVersion } },
+        { provide: ErrorHandler, useValue: { handleError } },
       ],
       deferBlockBehavior: DeferBlockBehavior.Manual,
     })
@@ -54,9 +61,13 @@ describe("TrackerShellPage map load", () => {
     fixture.detectChanges();
   });
 
-  it("shows the skeleton, and no error, while the map chunk loads", () => {
+  it("shows the skeleton, and no error, while the map chunk loads", async () => {
+    await fixture.whenStable();
+    fixture.detectChanges();
+
     expect(skeleton()).not.toBeNull();
     expect(errorBox()).toBeNull();
+    expect(handleError).not.toHaveBeenCalled();
   });
 
   it("replaces the skeleton with an error when the chunk fails to load", async () => {
@@ -64,6 +75,14 @@ describe("TrackerShellPage map load", () => {
 
     expect(errorBox().nativeElement.textContent).toContain("The map didn't load");
     expect(skeleton()).toBeNull();
+  });
+
+  it("reports the failure to the error handler once, since the error block hides it from Angular", async () => {
+    await renderChunkFailure();
+    fixture.detectChanges();
+
+    expect(handleError).toHaveBeenCalledTimes(1);
+    expect(handleError.mock.calls[0][0]).toEqual(new Error("The tracker map chunk failed to load"));
   });
 
   it("reloads from the error's Retry button, as the update prompt does", async () => {

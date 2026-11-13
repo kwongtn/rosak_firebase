@@ -1,4 +1,13 @@
-import { Component, ElementRef, OnDestroy, inject, signal, viewChild } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  ErrorHandler,
+  OnDestroy,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { NewVersionService } from "../../core/version/new-version.service";
 import { ErrorBoxComponent } from "../../ui/error-box/error-box";
 import { GtfsRealtimeService } from "./data/gtfs-realtime.service";
@@ -49,9 +58,9 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
       } @error {
         <!-- A defer block whose chunk cannot load (a dropped connection, or a tab left open across a
              deploy) shows nothing by itself, so without this the skeleton would say "Loading map…"
-             for ever. With an @error block Angular reports nothing to the ErrorHandler either. It
-             sits at the bottom: clear of the layer card (top-right, 60vh tall) and, below sm:,
-             above the layer sheet's bar. -->
+             for ever. With an @error block Angular reports nothing to the ErrorHandler either, so
+             the page does (see loadError below). It sits at the bottom: clear of the layer card
+             (top-right, 60vh tall) and, below sm:, above the layer sheet's bar. -->
         <div #loadError class="absolute inset-x-3 bottom-16 mx-auto max-w-sm">
           <app-error-box
             class="block"
@@ -77,6 +86,7 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
 export class TrackerShellPage implements OnDestroy {
   private readonly gtfsRealtime = inject(GtfsRealtimeService);
   private readonly newVersion = inject(NewVersionService);
+  private readonly errorHandler = inject(ErrorHandler);
 
   /** Tracks whether the map has finished initializing (L7 scene + Mapbox + first data fetch).
    * Used to show a skeleton placeholder during initial load for better perceived performance. */
@@ -92,6 +102,14 @@ export class TrackerShellPage implements OnDestroy {
    * whatever stale data/countdown was showing when `ngOnDestroy` paused everything below. */
   constructor() {
     this.gtfsRealtime.resumeAll();
+    // A defer block does not expose why its chunk failed, and with an `@error` block Angular
+    // reports nothing, so this is the one signal the team gets. The app's handler files it with
+    // Sentry; a template cannot do that itself.
+    effect(() => {
+      if (this.loadError()) {
+        this.errorHandler.handleError(new Error("The tracker map chunk failed to load"));
+      }
+    });
   }
 
   ngOnDestroy(): void {
