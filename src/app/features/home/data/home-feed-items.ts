@@ -11,7 +11,6 @@ import type { SocialMediaLinkStatus } from "./home.queries";
 export interface FeedLink {
   id: string;
   url: string;
-  normalizedUrl: string | null;
   title: string;
   created: string;
   /** "When did this happen" — the instant the card shows and every ordering in
@@ -94,21 +93,12 @@ export interface FeedLink {
 }
 
 /**
- * Everything a `FEED_QUERY` sublink level shares with its parent: the root's own fields minus the
- * two the nested selection does NOT request.
- *
- * `normalizedUrl` is dropped because the NESTED SELECTION DOES NOT REQUEST IT — nothing renders
- * it, and the document says so at the call site. Leaving it inherited would have this type claim a
- * REQUIRED key the document never sends, so a child could not be written by hand as a literal
- * without inventing a value the server did not send. It is omitted from the TYPE rather than added
- * to the query on purpose: adding a field no consumer reads to make a type look tidy trades a
- * harmless inaccuracy for a permanent cost on the wire. The root keeps `normalizedUrl` because
- * `FEED_QUERY` selects it at the root.
- *
- * `sublinks` is dropped here and re-added per level below, so each level's nesting depth is named
- * by a type rather than implied.
+ * Everything a `FEED_QUERY` sublink level shares with its parent: the root's own fields. Every
+ * level selects the same set, so a child is typed as the root minus `sublinks`, which is dropped
+ * here and re-added per level below, so each level's nesting depth is named by a type rather than
+ * implied.
  */
-type FeedLinkSublinkScalars = Omit<FeedLink, "normalizedUrl" | "sublinks">;
+type FeedLinkSublinkScalars = Omit<FeedLink, "sublinks">;
 
 /**
  * Level 1 — the DIRECT children of a feed root, as selected by `FEED_QUERY`'s outermost

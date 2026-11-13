@@ -43,7 +43,6 @@ function makeFeedLink(id: string, userVote = 0): FeedLink {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Link ${id}`,
     created: "2026-08-01T08:00:00",
     occurredAt: "2026-08-01T08:00:00",
@@ -68,10 +67,9 @@ function makeFeedLink(id: string, userVote = 0): FeedLink {
 }
 
 /**
- * One node of `FEED_QUERY`'s nested `sublinks` selection: the root's selection minus
- * `normalizedUrl` (which the document deliberately does not request at any level below the root),
- * plus that node's OWN tree scalars and its own children — because a level-1 sublink is itself the
- * head of a nested conversation.
+ * One node of `FEED_QUERY`'s nested `sublinks` selection: the root's selection, with that node's OWN
+ * tree scalars and its own children — because a level-1 sublink is itself the head of a nested
+ * conversation.
  *
  * Typed as the shallowest level on purpose. The four levels are four distinct types that differ
  * only in how deep their `sublinks` go, and a fixture that grows its tree uniformly (or stops one
@@ -350,8 +348,7 @@ describe("HomeStore", () => {
     // read is collapsed for the same reason the page is, and the loop walks the nesting — this
     // pins that the resulting map is keyed per id (root and member alike) and is exactly what the
     // page binds.
-    // A nested child is the root's selection minus `normalizedUrl` (see `FeedLinkSublink`), and it
-    // carries its OWN tree scalars, so the fixture builds it through `makeSublink`.
+    // A nested child carries its OWN tree scalars, so the fixture builds it through `makeSublink`.
     requestMock.mockResolvedValueOnce(
       feedData(
         [

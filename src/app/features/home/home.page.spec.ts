@@ -71,7 +71,6 @@ function makeFeedLink(id: string): FeedLink {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Feed link ${id}`,
     created: "2026-08-01T08:00:00",
     occurredAt: "2026-08-01T08:00:00",

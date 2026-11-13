@@ -43,7 +43,6 @@ export const FEED_QUERY = gql`
         node {
           id
           url
-          normalizedUrl
           title
           created
           # When the linked event HAPPENED, as opposed to created above ("when
@@ -77,8 +76,7 @@ export const FEED_QUERY = gql`
           # braces.
           #
           # Every level selects what the card renders for a CHILD: the same fields
-          # the root node selects minus normalizedUrl (nothing renders it — see
-          # FeedLinkSublink), and that includes the three scalar tree fields. The
+          # the root node selects, and that includes the three scalar tree fields. The
           # tree scalars are NOT optional-at-depth: a child that has children of its
           # own is itself the head of a nested conversation, and the in-card
           # affordance reads sublinkCount, so a level that omitted it could not be

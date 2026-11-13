@@ -185,10 +185,11 @@
       (`parentId == null`, also true of every ungrouped link), so it may not decide whether to draw an
       expand affordance. `sublinkCount` is a node's OWN publicly-visible descendants **at any depth**:
       size a conversation from the ROOT's count, never sum the column.
-    - Each sublink level selects what a card renders for a child: the root's fields minus
-      `normalizedUrl`; `created` stays (`LinkCardItem` requires it — a child without it renders a blank
-      time) and so do the tree scalars (a nested conversation can expand). Types are an intersection
-      chain over `Omit<FeedLink, "normalizedUrl" | "sublinks">`: `FeedLinkSublink`, `…Level2`,
+    - Each sublink level selects what a card renders for a child: the root's fields. `created` stays
+      (`LinkCardItem` requires it — a child without it renders a blank time) and so do the tree scalars
+      (a nested conversation can expand). `normalizedUrl` is selected at no level (nothing renders it;
+      `home.queries.spec.ts` pins that). Types are an intersection
+      chain over `Omit<FeedLink, "sublinks">`: `FeedLinkSublink`, `…Level2`,
       `…Level3`, `…Level4`. The document writes **four** `sublinks` blocks while the type stops at level
       3: the server's `MAX_THREAD_DEPTH = 3` counts a root as depth 0, so a level-4 node answers `[]`.
       The extra block is deliberate — nesting is a number checkable against the server constant, and

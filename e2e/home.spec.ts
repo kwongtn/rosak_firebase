@@ -72,7 +72,6 @@ function feedNode(overrides: Record<string, unknown> = {}): Record<string, unkno
   return {
     id: "42",
     url: "https://www.facebook.com/mlptf/posts/123",
-    normalizedUrl: "https://facebook.com/mlptf/posts/123",
     title: "Kelana Jaya Line disruption thread",
     created: new Date().toISOString(),
     status: "LIVE",

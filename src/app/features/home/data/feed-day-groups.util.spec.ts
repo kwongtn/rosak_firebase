@@ -9,7 +9,6 @@ function makeLink(id: string, occurredAt: string): FeedLink {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Link ${id}`,
     created: "2026-09-30T23:50:00",
     // Day grouping keys on the DISPLAYED instant (occurredAt ?? created); this fixture sets

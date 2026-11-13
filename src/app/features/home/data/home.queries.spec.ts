@@ -308,13 +308,10 @@ describe("FEED_QUERY selection", () => {
     },
   );
 
-  it("never selects normalizedUrl below the root — matching the Omit<> on the level types", () => {
-    // The mirror of a selection rule rather than a contract rule: nothing renders
-    // `normalizedUrl` for a child, so the nested levels omit it AND
-    // `FeedLinkSublinkScalars` omits it from the type. If either half moves alone, the other
-    // becomes a lie.
-    expect(feedLevel(0).fields).toContain("normalizedUrl");
-    for (const level of LEVEL_INDEXES.slice(1)) {
+  it("never selects normalizedUrl at any level — nothing renders it, and `FeedLink` has no such member", () => {
+    // A selection rule rather than a contract rule: the field costs bytes on every row of every
+    // feed page and no consumer reads it, so re-adding it is a deliberate, red change.
+    for (const level of LEVEL_INDEXES) {
       expect(feedLevel(level).fields).not.toContain("normalizedUrl");
     }
   });
