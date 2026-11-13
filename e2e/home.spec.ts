@@ -1142,8 +1142,8 @@ test.describe("community front page", () => {
 
     await page.goto("/");
 
-    // The headline's `app-info-popover`: hover the h1 trigger it wraps and read the panel.
-    await page.getByTestId("hero-headline").hover();
+    // The headline's `app-info-popover`: the h1 is its sibling, so hover the "i" trigger beside it.
+    await page.getByRole("button", { name: "What is Lines running normally?" }).hover();
     const panel = page.getByTestId("hero-headline-popover");
     await expect(panel).toBeVisible();
 
