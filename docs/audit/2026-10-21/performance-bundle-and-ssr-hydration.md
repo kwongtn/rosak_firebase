@@ -1119,6 +1119,8 @@ protected readonly backendVersion = httpResource<BackendVersion>(() => `${enviro
 
 **low** · effort S · performance · gap-3 · severity adjusted from medium
 
+**Status, performance pass 2026-11-14:** Partly fixed (`b3ee3e3b`, `8bb753ba`, `f960614c`). Every document in a `*.queries.ts` module is written with the new `gql` tag (`core/graphql/gql.ts`), which strips `#` comments and collapses whitespace once at module load and keeps string and block-string values byte for byte. `documents.spec.ts` fails for an exported document that is not minified and for a document literal written without the tag. The text of the 76 exported documents fell from 44,277 B to 17,675 B, and the home feed's first-page POST body from 11,706 B to 2,107 B (-82.0%). **Left:** the comments stay inside the literals beside the fields they explain, so they still ship in the lazy JS chunks: 5,329 B brotli over all documents, 1,584 B of it in the home chunk. The initial bundle is unchanged, because every document is in a lazy chunk. A GraphQL error's `locations` now count in the one-line document.
+
 **Where:** `src/app/features/home/data/home-feed.queries.ts:15`, `src/app/features/home/data/home-feed-mutations.queries.ts:12`, `src/app/features/insiden/data/insiden.queries.ts:34`, `src/app/features/insiden/data/social-links.queries.ts:146`
 
 **Problem.** Documents are plain template literals, so the long GraphQL # comments survive minification into the initial main chunk, and they are posted verbatim as the request body (requests are not compressed). The home page sends the 11 KB Feed document for the first page, the last-week page, every Load More, every 30-second poll beat, and the two vote-overlay reads for logged-in users. That is real upload cost on mobile connections for no information, and it grows every time someone documents a document.
@@ -1202,6 +1204,8 @@ Measured against the live backend for the busiest vehicle (id 58), limit 20: cur
 #### F353 · Smaller unread selections: lastUpdated, flat-link tree fields, normalizedUrl, StationLine.internalRepresentation, gallery totalCount
 
 **low** · effort S · data-fetching · gap-3 · partially confirmed
+
+**Status, performance pass 2026-11-14:** Fixed (`99a38d89`, `31a968ea`, `db436ad5`, `793a3dd4`, `b794e958`). The documents no longer select `lastUpdated`, the feed root's `normalizedUrl`, `StationLine.internalRepresentation` or the medias connection's `totalCount`, and their types, fixtures and e2e stubs lost them too. `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY` puts the four tree fields behind `$withTree: Boolean = false`; only My Links sends `withTree: true`, so the flat hosts keep their variables and TransferState keys. On the local backend the answers shrank: all 280 incidents 364,467 B to 352,427 B, a feed page of 8 roots 6,632 B to 6,119 B, line 4's station lines 2,646 B to 1,462 B, and a flat links host of 20 rows 13,477 B to 12,115 B. Lazy incident details stay with F038.
 
 **Where:** `src/app/features/insiden/data/insiden.queries.ts:61`, `src/app/features/console/insiden/data/insiden-console.queries.ts:38`, `src/app/features/insiden/data/social-links.queries.ts:201`, `src/app/features/insiden/data/social-links.queries.ts:226`, `src/app/features/spotting/data/spotting.queries.ts:162`, `src/app/features/gallery/data/gallery.queries.ts:12`
 
