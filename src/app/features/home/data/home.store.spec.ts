@@ -738,7 +738,11 @@ describe("HomeStore", () => {
 
     expect(store.lines().map((l) => l.id)).toEqual(["b"]);
     expect(store.feedLinks().map((l) => l.id)).toEqual(["y"]);
-    expect(httpMock.match(() => true).map((r) => r.request.body.query.split("\n")[1])).toEqual([]);
+    // A leaked request fails this by name: `query Feed(`, not just "a request was left over".
+    const leaked = httpMock
+      .match(() => true)
+      .map((r) => /(?:query|mutation) (\w+)/.exec(r.request.body.query)?.[1]);
+    expect(leaked).toEqual([]);
   });
 
   it("does not refetch on a first start — the constructor reads are the initial load", () => {
