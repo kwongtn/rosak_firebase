@@ -1,15 +1,15 @@
 import { Injectable } from "@angular/core";
 
-/** The longest edge, in pixels, of a re-encoded photo. 4096 x 4096 (16.7 MP) is the canvas area iOS
- * Safari allowed before iOS 18, and it keeps one retry at a lower quality enough for the picker's
- * 9 MB: in Chromium, uniform RGB noise (the JPEG worst case) at that size is 11.95 MB at quality
- * 0.85 and 8.82 MB at 0.7, and a photo is several times smaller. */
+/** The longest edge, in pixels, of a re-encoded photo. 4096 x 4096 (16.7 MP) is the canvas area
+ * older iOS Safari allowed (it logs "Canvas area exceeds the maximum limit" above 16,777,216
+ * pixels), and it keeps one retry at a lower quality enough for the picker's 9 MB: in Chromium,
+ * uniform RGB noise (the JPEG worst case) at that size is 11.95 MB at quality 0.85 and 8.82 MB at
+ * 0.7, and a photo is several times smaller. */
 export const MAX_EDGE = 4096;
 
 /**
- * Client-side image resize/compression, ported from
- * src/app/services/image-compression.service.ts. Used to shrink spotting-report
- * photos over MAX_MEGABYTE before upload (see ImageUploadService).
+ * Client-side photo re-encode: PhotoPickerComponent sends a photo over its 9 MB limit through
+ * `resizeToSize()` before the photo is queued for upload.
  */
 @Injectable({ providedIn: "root" })
 export class ImageCompressionService {
@@ -83,10 +83,14 @@ export class ImageCompressionService {
     });
   }
 
-  /** Decodes `file` once, upright. `imageOrientation: "from-image"` applies the Exif orientation
-   * to the pixels, so nothing may rotate them again. A browser that predates the value rejects it
-   * with a TypeError; its default decode applies the orientation too. Any other error (a format
-   * the browser cannot decode, such as HEIC) is final. */
+  /** Decodes `file` once, upright. `imageOrientation: "from-image"`, the HTML Standard's default,
+   * applies the Exif orientation to the pixels, so nothing may rotate them again. An older browser
+   * does not know the value and rejects it with a TypeError: it is asked again without it. Any
+   * other error (a format the browser cannot decode, such as HEIC) is final.
+   * shortcut: the retry trusts the default decode to apply the orientation, and the tag is reset to
+   * 1 afterwards. A Safari that ignores the tag when it decodes a Blob (reported for 15.x and 16.1,
+   * WebKit bugs 231063 and 223326) gives a sideways photo; read the tag and turn the canvas here if
+   * such browsers matter. */
   private async decode(file: File): Promise<ImageBitmap> {
     try {
       return await createImageBitmap(file, { imageOrientation: "from-image" });
