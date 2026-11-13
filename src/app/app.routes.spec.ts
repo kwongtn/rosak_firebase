@@ -142,21 +142,19 @@ const fs = (
   }
 ).process.getBuiltinModule("node:fs");
 
-/** A static value import or re-export. `import type` is erased, import() lazy. */
-const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\bfrom\s+)?["']([^"']+)["']/gm;
+/** A static value import or re-export of a relative path. `import type` is erased, import() lazy. */
+const STATIC_IMPORT =
+  /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\bfrom\s+)?["'](\.{1,2}\/[^"']+)["']/gm;
 
 /**
- * What `src/main.ts` reaches through static imports: every source file, as a path relative to the
- * project root (where `ng test` runs), and every package those files import. esbuild puts all of
- * them in the initial bundle.
- * shortcut: a regex over source text, so a value-style import used only as a type counts as eager,
- * a non-relative app import is not followed and a package's own imports are not seen (`marked`
- * comes in through `ngx-markdown`); walk `ng build --stats-json`'s metafile instead if any of
- * that ever matters.
+ * Every source file `src/main.ts` reaches through static imports, as paths relative to the project
+ * root (where `ng test` runs): esbuild puts all of them in the initial bundle.
+ * shortcut: a regex over source text, so a value-style import used only as a type counts as eager
+ * and a non-relative app import is not followed; walk `ng build --stats-json`'s metafile instead if
+ * either ever matters.
  */
-function eagerImports(): { files: string[]; packages: string[] } {
+function eagerSourceFiles(): string[] {
   const seen = new Set<string>();
-  const packages = new Set<string>();
   const queue = ["src/main.ts"];
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
     if (seen.has(file)) {
@@ -164,10 +162,6 @@ function eagerImports(): { files: string[]; packages: string[] } {
     }
     seen.add(file);
     for (const [, specifier] of fs.readFileSync(file, "utf8").matchAll(STATIC_IMPORT)) {
-      if (!specifier.startsWith(".")) {
-        packages.add(specifier);
-        continue;
-      }
       const base = new URL(specifier, `file:///${file}`).pathname.slice(1);
       const target = [`${base}.ts`, `${base}/index.ts`, base].find((path) => fs.existsSync(path));
       if (target === undefined) {
@@ -176,12 +170,12 @@ function eagerImports(): { files: string[]; packages: string[] } {
       queue.push(target);
     }
   }
-  return { files: [...seen], packages: [...packages] };
+  return [...seen];
 }
 
 describe("app routes: what main.ts pulls into the initial bundle", () => {
   it("statically reaches no page, shell, auth, GraphQL client, preferences, methodology, outbox or push code", () => {
-    const eager = eagerImports().files;
+    const eager = eagerSourceFiles();
 
     // The walk has to see the real graph, or the check below passes on an empty list.
     expect(eager).toEqual(
@@ -198,19 +192,24 @@ describe("app routes: what main.ts pulls into the initial bundle", () => {
       ),
     ).toEqual([]);
   });
+});
 
-  it("statically imports no package that only a lazy page uses: markdown, reCAPTCHA, forms", () => {
-    const { packages } = eagerImports();
+describe("app routes: which packages main.ts pulls into the initial bundle", () => {
+  it("imports none that only a lazy page uses: markdown, reCAPTCHA, forms", () => {
+    // A static value import or re-export of the package or one of its subpaths. In app.config.ts,
+    // provideMarkdown() kept ngx-markdown and marked (about 69 kB) in main for IncidentCardComponent
+    // alone, and the ng-recaptcha-2 providers kept it with @angular/forms (about 52 kB) for
+    // /console/spotting alone. Both are provided where they are used now. This reads app source
+    // only, so a package that another package imports is invisible to it: after adding a
+    // dependency to the eager graph, check the build's metafile (docs/COMPONENTS.md -> Initial bundle).
+    const lazyOnlyPackage =
+      /^\s*(?:import|export)\s+(?!type\b)(?:[^;]*?\bfrom\s+)?["'](?:ngx-markdown|marked|ng-recaptcha-2|@angular\/forms)(?:\/[^"']*)?["']/m;
 
-    // As above, the walk has to see the real imports.
-    expect(packages).toEqual(expect.arrayContaining(["@angular/core", "@sentry/angular"]));
-    // ngx-markdown with marked is about 69 kB, for IncidentCardComponent alone, which provides it.
-    // ng-recaptcha-2 brings @angular/forms, about 52 kB together, for /console/spotting alone,
-    // whose route provides it.
+    // The pattern has to match a real import, or the check below passes on any list.
+    expect(lazyOnlyPackage.test(`import { provideMarkdown } from "ngx-markdown";`)).toBe(true);
+    expect(lazyOnlyPackage.test(`import type { FormGroup } from "@angular/forms";`)).toBe(false);
     expect(
-      packages.filter((name) =>
-        /^(?:ngx-markdown|marked|ng-recaptcha-2|@angular\/forms)(?:\/|$)/.test(name),
-      ),
+      eagerSourceFiles().filter((file) => lazyOnlyPackage.test(fs.readFileSync(file, "utf8"))),
     ).toEqual([]);
   });
 });
