@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { VehicleRow, VehicleType } from "../../data/spotting.queries";
 import { VehicleSpottingGridComponent } from "./vehicle-spotting-grid.component";
+import { DAY_GRID_HEADER_H, ROW_H } from "./vehicle-spotting-grid.data.util";
 
 const LINE_ID = "1";
 
@@ -89,26 +90,18 @@ describe("VehicleSpottingGridComponent", () => {
   });
 
   afterEach(() => {
-    httpMock.verify();
-    vi.unstubAllGlobals();
+    try {
+      // A test that looks at the pending state leaves its grid query open; answer it, so a failed
+      // assertion cannot leave the stubs behind for the next test.
+      answerGridRequests();
+      httpMock.verify();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  async function render(matches: boolean): Promise<ComponentFixture<VehicleSpottingGridComponent>> {
-    stubMatchMedia(matches);
-    await TestBed.configureTestingModule({
-      imports: [VehicleSpottingGridComponent],
-      providers: [provideZonelessChangeDetection(), provideHttpClientTesting(), provideRouter([])],
-    }).compileComponents();
-
-    httpMock = TestBed.inject(HttpTestingController);
-    const fixture = TestBed.createComponent(VehicleSpottingGridComponent);
-    fixture.componentRef.setInput("lineId", LINE_ID);
-    fixture.componentRef.setInput("vehicleTypes", VEHICLE_TYPES);
-    fixture.componentRef.setInput("months", MONTHS);
-    fixture.componentRef.setInput("statusFilter", null);
-    fixture.componentRef.setInput("stickyOffset", 0);
-    fixture.detectChanges();
-
+  /** Answers every `LineSpottingGrid` request the grid has made so far. */
+  function answerGridRequests(): void {
     httpMock
       .match(
         (request) => request.method === "POST" && request.body.query.includes("LineSpottingGrid"),
@@ -126,9 +119,34 @@ describe("VehicleSpottingGridComponent", () => {
           },
         });
       });
+  }
 
-    await fixture.whenStable();
+  /** `answer: false` leaves the grid query pending, so the sizing skeleton is still on screen
+   * (`afterEach` answers it). */
+  async function render(
+    matches: boolean,
+    answer = true,
+  ): Promise<ComponentFixture<VehicleSpottingGridComponent>> {
+    stubMatchMedia(matches);
+    await TestBed.configureTestingModule({
+      imports: [VehicleSpottingGridComponent],
+      providers: [provideZonelessChangeDetection(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+
+    httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(VehicleSpottingGridComponent);
+    fixture.componentRef.setInput("lineId", LINE_ID);
+    fixture.componentRef.setInput("vehicleTypes", VEHICLE_TYPES);
+    fixture.componentRef.setInput("months", MONTHS);
+    fixture.componentRef.setInput("statusFilter", null);
+    fixture.componentRef.setInput("stickyOffset", 0);
     fixture.detectChanges();
+
+    if (answer) {
+      answerGridRequests();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
     return fixture;
   }
 
@@ -280,6 +298,48 @@ describe("VehicleSpottingGridComponent", () => {
     });
   });
 
+  describe("sizing skeleton (stands in for the body on the server and while a window loads)", () => {
+    interface SkeletonInternals {
+      skeletonHeight(): number;
+      toggleCollapsed(typeId: string): void;
+    }
+
+    /** The day header plus one row per section label and vehicle: 2 labels + 3 vehicles. */
+    const BODY_ROWS = 5;
+
+    function skeletonStyleHeight(fixture: ComponentFixture<VehicleSpottingGridComponent>): string {
+      const skeleton = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="spotting-grid-skeleton"]',
+      );
+      if (!skeleton) {
+        throw new Error("the grid shows no skeleton while its query is pending");
+      }
+      return skeleton.style.height;
+    }
+
+    it("is as tall as the desktop grid while the window loads", async () => {
+      const fixture = await render(true, false);
+
+      expect(skeletonStyleHeight(fixture)).toBe(`${DAY_GRID_HEADER_H + BODY_ROWS * ROW_H}px`);
+    });
+
+    it("is twice the row height below 768px, where every label and vehicle has a name row", async () => {
+      const fixture = await render(false, false);
+
+      expect(skeletonStyleHeight(fixture)).toBe(`${DAY_GRID_HEADER_H + BODY_ROWS * ROW_H * 2}px`);
+    });
+
+    it("leaves out the vehicle rows of a collapsed type but keeps its label", async () => {
+      const fixture = await render(false);
+      const internals = fixture.componentInstance as unknown as SkeletonInternals;
+
+      internals.toggleCollapsed("type-a");
+
+      // Alpha Class collapsed: its 2 vehicles go, 1 label + (1 label + 1 vehicle) are left.
+      expect(internals.skeletonHeight()).toBe(DAY_GRID_HEADER_H + 3 * ROW_H * 2);
+    });
+  });
+
   describe("hover tooltip (one delegated listener on the body)", () => {
     let fixture: ComponentFixture<VehicleSpottingGridComponent>;
     let root: HTMLElement;
@@ -336,6 +396,21 @@ describe("VehicleSpottingGridComponent", () => {
         hover(nextDay);
       }
       expect(tooltipText()).toContain("2026-08-11 · 0 spottings");
+    });
+
+    it("is dismissed by a page scroll and shown again by the next hover onto the cell or its pill", () => {
+      const cell = v1Aug10();
+      hover(cell);
+      window.dispatchEvent(new Event("scroll"));
+      fixture.detectChanges();
+      expect(tooltipText()).toBeUndefined();
+
+      const pill = cell.querySelector("div");
+      expect(pill).not.toBeNull();
+      if (pill) {
+        hover(pill);
+      }
+      expect(tooltipText()).toContain("2026-08-10 · 2 spottings");
     });
 
     it("clears on a totals cell and when the pointer leaves the body", () => {
