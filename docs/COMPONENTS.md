@@ -116,7 +116,8 @@ other components still use raw palette utilities.
   A request therefore posts the document and not its rationale: the home feed's first-page body is
   2.1 kB where it was 11.7 kB. Keep the explanation in `#` comments inside the literal, where it sits
   beside the field it explains; `documents.spec.ts` fails for any document that is not already
-  minified. The comments still ship in the JavaScript chunk, they just are not sent.
+  minified. The comments still ship in the JavaScript chunk, they just are not sent, and a GraphQL
+  error's `locations` count in the minified text (always line 1).
 - `core/http/auth.interceptor.ts` (eager, registered in `app.config.ts`): `authInterceptor` adds
   the signed-in viewer's Firebase ID token as `firebase-auth-key` to every request whose URL starts
   with `backendGraphqlUrl` or `backendUrl`, and sets `transferCache: false` on it (the SSR transfer
