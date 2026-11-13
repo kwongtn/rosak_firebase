@@ -107,7 +107,8 @@ function trackerChunkFetches(page: Page): () => Promise<{ shell: number; map: nu
   const bodies: Promise<string>[] = [];
   page.on("response", (response) => {
     if (new URL(response.url()).pathname.endsWith(".js")) {
-      bodies.push(response.text());
+      // A body that cannot be read (the page moved on) counts as one that holds nothing.
+      bodies.push(response.text().catch(() => ""));
     }
   });
   return async () => {
@@ -120,6 +121,32 @@ function trackerChunkFetches(page: Page): () => Promise<{ shell: number; map: nu
     };
   };
 }
+
+test("a finger landing on the sheet's Tracker entry fetches the shell and the map", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "needs the touch profile");
+  const fetched = trackerChunkFetches(page);
+  await page.goto(PAGE);
+  await page.locator("app-nav button[aria-expanded]").tap();
+  const entry = page.getByRole("link", { name: "Tracker", exact: true });
+  await expect(entry).toBeVisible();
+  expect(await fetched(), "opening the sheet fetches nothing").toEqual({ shell: 0, map: 0 });
+
+  // Touch start only: pointerenter fires as the finger lands, before any click.
+  const box = await entry.boundingBox();
+  if (!box) {
+    throw new Error("The sheet's Tracker entry has no box");
+  }
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await expect.poll(fetched).toEqual({ shell: 1, map: 1 });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+});
 
 test.describe("starting the tracker download", () => {
   test.beforeEach(({ isMobile }) => {

@@ -75,17 +75,17 @@ breakpoint). The server HTML therefore carries every module link, the first pain
 and nothing is measured with JavaScript. The logo link names itself with an `aria-label`, because
 its wordmark is hidden below 80rem. `container-type` applies style and inline-size containment but
 not layout containment (CSS Conditional 5), so the fixed sheets inside the bar still anchor to the
-viewport. `e2e/app-nav.spec.ts` pins the breakpoints, the touch sheet's anchor and what a hover
-fetches, in Chromium; Firefox and Safari have not been run. `TrackerPreloadService` (`shell/app-nav/`) imports the tracker's two chunks,
-`features/tracker/tracker-shell.page` (what `tracker.routes.ts` lazy-loads) and
-`features/tracker/map/tracker-map.component` (L7 and Mapbox GL, which the shell's `@defer` loads
-once it has rendered), when a pointer enters or focus reaches a Tracker link in the bar (a finger
-landing fires `pointerenter` too): once per page load, never while Data Saver is on
-(`navigator.connection.saveData`) or the browser is offline (a failed `import()` stays failed for
-the page load, so it would fail the click too), through the `LOAD_TRACKER` token so specs never
-load the map. The router has no preloading strategy. `<app-footer>` asks `{backendUrl}version/` in
-the browser only, so the server HTML has the frontend build line alone, and a failed request leaves
-the backend line out.
+viewport. `e2e/app-nav.spec.ts` pins the breakpoints, the touch sheet's anchor and what a hover or a
+finger landing fetches, in Chromium; Firefox and Safari have not been run. `TrackerPreloadService`
+(`shell/app-nav/`) imports the tracker's two chunks, `features/tracker/tracker-shell.page` (what
+`tracker.routes.ts` lazy-loads) and `features/tracker/map/tracker-map.component` (L7 and Mapbox GL,
+which the shell's `@defer` loads once it has rendered), when a pointer enters or focus reaches a
+Tracker link in the bar (a finger landing fires `pointerenter` too): once per page load, never while
+Data Saver is on (`navigator.connection.saveData`) or the browser is offline (a failed `import()`
+stays failed for the page load, so it would fail the click too), through the `LOAD_TRACKER` token so
+specs never load the map. The router has no preloading strategy. `<app-footer>` asks
+`{backendUrl}version/` in the browser only, so the server HTML has the frontend build line alone,
+and a failed request leaves the backend line out.
 
 `HlmCard`, `HlmCardContent`, `HlmSkeleton` and `HlmTr` merge a consumer `class`
 through `hlm()`, so a `gap-3 p-4` or `rounded-full` on them wins; the other card and table parts keep
