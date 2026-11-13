@@ -19,14 +19,15 @@
     <meta name="twitter:card" content="summary_large_image" />
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- Resource hints: see docs/COMPONENTS.md, "Resource hints". -->
+    <!-- Resource hints: see docs/COMPONENTS.md, "Resource hints". shortcut: production API origin
+       only; a staging build preconnects to it needlessly, upgrade when index.html is templated per
+       environment. -->
     <link rel="preconnect" href="https://api-community.mlptf.org.my" crossorigin />
     <link rel="dns-prefetch" href="https://api-community.mlptf.org.my" />
     <link rel="preconnect" href="https://i.imgur.com" />
     <link rel="dns-prefetch" href="https://i.imgur.com" />
     <link rel="dns-prefetch" href="https://firebase.googleapis.com" />
     <link rel="dns-prefetch" href="https://firebaseinstallations.googleapis.com" />
-    <link rel="dns-prefetch" href="https://firestore.googleapis.com" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="icon" type="image/x-icon" href="favicon.ico" />
     <!-- Installable app: public/manifest.webmanifest. The theme colours are the light and dark

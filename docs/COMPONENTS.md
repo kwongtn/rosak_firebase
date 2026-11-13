@@ -347,14 +347,17 @@ other components still use raw palette utilities.
 - **Resource hints** (`src/index.html`): `preconnect` with a `dns-prefetch` fallback for the API origin
   (`crossorigin`, because the app reads it with fetch, which sends no cookies and so uses its own
   connection) and for `i.imgur.com` (a plain one: images use the credentialed connection; the
-  gallery opens two dozen photos at once). `dns-prefetch` alone for `firebase.googleapis.com`,
-  `firebaseinstallations.googleapis.com` and `firestore.googleapis.com`. The list comes from a cold
-  load of each route in headless Chromium (Pixel 7 and desktop): every page reaches the Firebase config
-  and installations hosts, `googletagmanager.com` and `google-analytics.com` after the first render,
-  and the mobile profile also opens the Firebase Auth iframe (`apis.google.com`,
-  `rosak-7223b.firebaseapp.com`, `www.googleapis.com`) at once; `/about` and `/gdpr` read Firestore.
-  Only the API and Imgur are certain and early enough to earn a preconnect, and Analytics now starts at
-  idle. The API hint is the production origin: `BACKEND_URL` is a build-time value and `index.html` is
+  gallery opens two dozen photos at once). `dns-prefetch` alone for `firebase.googleapis.com` and
+  `firebaseinstallations.googleapis.com`. The list comes from a cold load of each route in headless
+  Chromium (Pixel 7 and desktop): every page reaches the Firebase config and installations hosts,
+  `googletagmanager.com` and `google-analytics.com` after the first render, and the mobile profile also
+  opens the Firebase Auth iframe (`apis.google.com`, `rosak-7223b.firebaseapp.com`,
+  `www.googleapis.com`) at once. `/about` and `/gdpr` read their Firestore document on the server (REST,
+  handed to the browser in the page state), so a cold load sends no request to
+  `firestore.googleapis.com` and that host has no hint; only a retry after a server 503 reads it. Only
+  the API and Imgur are certain and early enough to earn a preconnect. The Firebase hosts get a DNS
+  lookup, not a connection, because Analytics starts at idle and nothing on the render path waits for
+  them. The API hint is the production origin: `BACKEND_URL` is a build-time value and `index.html` is
   not templated, so a staging build opens one connection it never uses. The AdSense `<script async>`
   is the first request to its host and needs no hint. Every comment in `index.html` is shipped in
   every page, so keep them short and put the reasoning here. Delaying the AdSense loader is not done: it
