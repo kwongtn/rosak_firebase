@@ -273,6 +273,8 @@ Measured on /spotting/4/details SSR: the grid state entry holds 10,672 rows (693
 
 **medium** · effort S · performance · core-shell
 
+**Status, performance pass 2026-11-14:** Fixed (`bc38b070`, `50f94b37`). The old hover preload strategy is gone. The nav now starts the Tracker download on pointer enter, touch contact or focus over any Tracker link, and it fetches the shell and the map chunk together. It runs once per page load, and not under Data Saver or while offline. After a 1 s hover on a 4 MB/s link with 100 ms latency, the shell shows 385 ms after the click and the map 397 ms; with no preload they take 851 ms and 1,640 ms.
+
 **Where:** `src/app/core/routing/hover-preload.strategy.ts:33`, `src/app/core/routing/hover-preload.strategy.ts:45`, `src/app/features/tracker/tracker.routes.ts:6`, `src/app/app.routes.ts:40`, `src/app/shell/app-nav/app-nav.component.ts:298`
 
 **Problem.** Angular's RouterPreloader only calls strategy.preload() after a NavigationEnd event, so hovering or focusing the Tracker link merely adds a string to a Set and nothing is fetched until the next navigation completes, at which point an unrelated click can trigger a background download of the tracker route. Even when it does run, only the parent route's loadChildren (the tiny tracker.routes.ts file) is loaded; the child route that imports tracker-shell.page (the 3.71 MB raw / 678 KB transferred chunk) carries no data.preload, so the strategy returns of(null) for it. The result is that clicking Tracker on a phone still waits for the full chunk, and preloadSubjects and isPreloaded are dead code.
@@ -300,6 +302,8 @@ if (route.data?.["preload"] === "hover" && this.preloadedRoutes.has(route.path ?
 
 **medium** · effort S · ssr-hydration · home-ui
 
+**Status, performance pass 2026-11-14:** Fixed (`4fc6e011`, `b4a60b22`). The popover now hydrates in place (F580), and the headline sits beside an icon-only popover instead of inside its trigger button. The two tile labels stay popover text on purpose. On a 390x844 phone the headline vanished for one frame in 10 of 10 runs before and in 0 of 10 after. CLS on `/` was about 0.12 in 2 of 6 runs before and at most 0.0024 over 14 runs after.
+
 **Where:** `src/app/ui/info-popover/info-popover.ts:136`, `src/app/features/home/hero/home-hero.component.ts:138`, `src/app/features/home/hero/home-hero.component.ts:246`, `src/app/features/home/hero/home-hero.component.ts:267`
 
 **Problem.** InfoPopover opts out of hydration, so Angular discards the server markup inside every app-info-popover and rebuilds it on the client. The headline h1 and the two tile labels are projected content of exactly those hosts, so they disappear and come back. Everything below the hero, which is the board and the report CTAs, moves up by 54 to 70 px and then back, which is over the 0.1 CLS threshold, and a polite live region that is destroyed and recreated can also be announced again on every load.
@@ -323,6 +327,8 @@ Playwright at 390x844 against http://localhost:4321/, two runs, identical: layou
 **medium** · effort S · performance · performance
 
 **Status, feature pass 2026-10-22:** Partly fixed (`14e4f5c`, `26fe6bc`). Part 3 is done: the Home route's providers moved into the lazy `features/home/home.routes.ts`, `main` fell from 393.21 kB to 237.37 kB and the initial total from 997.74 kB to 841.90 kB. `app.routes.spec.ts` now fails if `main.ts` statically reaches `features/`, `shell/` or `core/{auth,graphql,preferences,methodology}/`. **Left:** parts 1 and 2, `provideMarkdown()` (about 69 kB) and the root reCAPTCHA providers with `@angular/forms` (about 52 kB). `docs/COMPONENTS.md` -> Initial bundle lists both as the next candidates.
+
+**Status, performance pass 2026-11-14:** Fixed (`42301496`, `d1e7b247`, `1ff1c5f6`). Parts 1 and 2 are done: the incident card provides the markdown service and the console `spotting` route provides reCAPTCHA, so neither is in `main`. `main` fell from 259.10 kB to 159.66 kB, and the initial total from 828.55 kB to 729.10 kB (223.65 kB to 199.37 kB transferred). Initial JS on disk is 99,444 B smaller on every route, and no route got larger. A spec fails if an eager file imports `ngx-markdown`, `marked`, `ng-recaptcha-2` or `@angular/forms`.
 
 **Where:** `src/app/app.config.ts:17`, `src/app/app.config.ts:18`, `src/app/app.config.ts:177`, `src/app/app.routes.ts:4`, `src/app/app.routes.ts:24`, `src/app/features/insiden/incident-card/incident-card.component.ts:15`
 
@@ -351,6 +357,8 @@ main-PHLJPND6.js (289,986 B) attributed bytes: marked 53,194; @angular/forms 47,
 
 **medium** · effort S · performance · performance
 
+**Status, performance pass 2026-11-14:** Fixed (`371ea966`, `97d303f5`). A hidden tab now stops the realtime polls and the countdown tickers, and a return fetches once if the deadline has passed. The ticker runs once a second, not every 100 ms. All 22 feed endpoints use the trailing-slash form, so a poll no longer takes a 301 redirect first. With the tab hidden for 25 s, feed requests fell from 12 to 0, live tickers from 6 to 0 and ring DOM mutations from 23/s to 0.
+
 **Where:** `src/app/features/tracker/data/gtfs-realtime.service.ts:15`, `src/app/features/tracker/data/gtfs-realtime.service.ts:71`, `src/app/features/tracker/data/gtfs-realtime.service.ts:109`, `src/app/features/tracker/data/layer-config.ts:28`, `src/app/core/polling/polling-source.ts:140`
 
 **Problem.** PollingSource (home, line pages) pauses on document.hidden, but RtSource, used by the tracker, only stops on route leave. A rider who opens the map and then switches apps keeps downloading and protobuf-decoding every enabled feed (up to 23 are selectable) every 30 s on the main thread. Each source also runs a 10 Hz setInterval that writes two signals, which keeps the main thread and battery busy even when the countdown ring is not visible or refresh is set to never. Separately, the layer-config endpoints for the data.gov.my API omit the trailing slash, which makes every poll take a 301 redirect marked cache-control: private before the real request.
@@ -378,6 +386,8 @@ No visibilitychange or document.hidden anywhere under src/app/features/tracker. 
 
 **medium** · effort S · performance · performance · already documented
 
+**Status, performance pass 2026-11-14:** Fixed (`206a309f`, `65939dfc`). The server compresses HTML and JavaScript responses and leaves images alone, and compressed responses carry `Vary: Accept-Encoding`. On the built server `/` is 155,500 B uncompressed and 25,717 B with gzip, and `main` is 141,498 B and 45,693 B. The tracker map chunk is 2,268,055 B and 597,412 B. Production still needs one check after the next rollout.
+
 **Where:** `src/server.ts:83`, `src/server.ts:94`, `MISTAKES.md:35`
 
 **Problem.** server.ts has no compression middleware, express.static serves files as stored, and Angular's SSR response is written as-is. If the App Hosting front end does not compress for you, every first visit transfers about 1.1 MB of identity-encoded JS and CSS plus up to 236 KB of HTML instead of about 330 KB total, which matters for the mostly-mobile audience. The earlier MISTAKES note recorded the missing header on staging but no fix was made. I could not test the real App Hosting edge from this sandbox, so this needs one production check.
@@ -403,6 +413,8 @@ MISTAKES.md:35  "The staging response had no `content-encoding` and no `cache-co
 #### F123 · Extend the edge cache policy beyond `/`: /methodology renders in 0.28 s of pure markup yet is never cached
 
 **medium** · effort S · performance · performance · already documented
+
+**Status, performance pass 2026-11-14:** Fixed (`9fd5ecf1`, `d3d96f75`). Before, only `/` had an edge cache. A path-to-policy table now sets one per route: `/` 20 s (60 s stale), `/methodology` 600 s (3,600 s stale), `/gallery`, `/insiden`, `/spotting` and `/station/:id` 30 s (300 s stale), `/about` and `/gdpr` 600 s. Error pages, redirects, `/tracker` and `/profile` get no header. A GraphQL page that renders a failed read still answers 200, so that failure is cached for 30 s plus up to 300 s stale.
 
 **Where:** `src/server-cache-control.ts:22`, `src/server.ts:101`, `MISTAKES.md:39`
 
@@ -430,6 +442,8 @@ MISTAKES.md:39  "Keep the cache header on `GET /` only so authenticated and othe
 
 **medium** · effort S · performance · performance
 
+**Status, performance pass 2026-11-14:** Fixed (`013d8584`, `483899ff`, `be00fdfc`). The viewer, and the page behind a shared `/gallery/:id` link, now load the 1024 px Imgur size (the 640 px size on a small screen), show the thumbnail as a placeholder and offer an Open original link. Opening a photo at 1440x900 downloads 208,999 B instead of 959,381 B, and 104,889 B at 360x740. The images on a shared link's page (the photo and the 24 tiles) fell from 1,454,159 B to 680,307 B at 1440x900, and from 1,176,382 B to 298,420 B at 360x740.
+
 **Where:** `src/app/features/gallery/media-viewer/media-viewer.component.ts:47`, `src/app/features/gallery/data/imgur.util.ts:9`, `src/app/features/gallery/data/gallery.queries.ts:21`
 
 **Problem.** The grid correctly uses the pre-sized m thumbnail, but the viewer (also the page behind every shared /gallery/:id deep link) loads the uploader's original, which can be 3000 px wide, into an element that is at most 70vh tall. The query already returns width and height, so the browser could reserve the box, and imgur.util.ts already knows the l (640 px) and h (1024 px) suffixes.
@@ -454,6 +468,8 @@ Measured /gallery/:id: 25 images, 1,428 KB total; the 24 grid thumbnails were 49
 #### F136 · Return-to-page revalidation fires for every retained page of the same kind, not only the one being shown
 
 **medium** · effort S · performance · spotting
+
+**Status, performance pass 2026-11-14:** Fixed (`94897539`, `37895ec9`). The return-to-page revalidation and the situasi and insiden polls now check the page's own line or vehicle, so only the page on screen revalidates or polls. Specs with two real pages (lines 4 and 6) pin it at the overview and situasi call sites. With line 4 retained and line 6 entered, no request went to line 4 before or after, because a hidden page's own reloads only queue. The change is for correctness, not for a measured request burst.
 
 **Where:** `src/app/core/routing/revalidate-on-return.ts:40`, `src/app/features/spotting/line-overview/line-overview.page.ts:267`, `src/app/features/spotting/vehicle-detail/vehicle-detail.page.ts:228`, `src/app/features/spotting/line-details/situasi-section/situasi-section.component.ts:161`
 
@@ -483,6 +499,8 @@ if (isSpottingDetailsRoute(urlPath(this.router.url))) { this.resource.reload(); 
 
 **medium** · effort S · performance · spotting
 
+**Status, performance pass 2026-11-14:** Fixed (`2121ca29`, `a923eba9`). The month-bounds query asks for `dateGroup: YEAR`, and the status trend loads only when its `<details>` first opens. For line 4 the bounds answer fell from 85,119 B (3,512 rows, 0.271 s) to 10,846 B (477 rows, 0.097 s), and the ng-state of `/spotting/4/details` from 169,155 B to 49,831 B. Back buttons now stop at January of the earliest year with data.
+
 **Where:** `src/app/features/spotting/line-details/line-details.page.ts:473`, `src/app/features/spotting/line-details/line-details.page.ts:488`, `src/app/features/spotting/line-details/vehicle-status-trend/vehicle-status-trend.component.ts:134`, `src/app/features/spotting/line-details/vehicle-status-trend/vehicle-status-trend.component.ts:294`
 
 **Problem.** The comment on the bounds query says it is cheap (about 180 rows), but it returns one row per vehicle per month, 3,512 for line 4, only to find one date. The 180-day status trend is requested, and embedded in SSR HTML, even though it sits in a closed <details> that most visitors never open. Both add to the cost of the details route.
@@ -507,6 +525,8 @@ Measured in SSR state: LineSpottingBounds = 3,512 rows (84,339 bytes); status tr
 #### F038 · The month query ships full details, chronologies, links and photos for every card, costing 48 KB and about 5 s per month
 
 **medium** · effort M · data-fetching · insiden-ui · second check set severity high → medium
+
+**Status, performance pass 2026-11-14:** Fixed (`0d8ae9fa`, `7d1ed9d9`, `0ebf9e6e`). The calendar and day list read a lean month window, and full cards load only for the selected day and the unresolved incidents. For March 2023, one full read of 43,323 B became a 17,209 B month read, a 6,205 B day read and a 33 B ongoing read. The day read now returns closed incidents only, so each open-ended incident downloads once: with 10 synthetic ones, ng-state on `/insiden` fell from 142,020 B to 77,630 B. Visited months are cached and read again only after a save.
 
 **Where:** `src/app/features/insiden/data/insiden.queries.ts:34-43`, `src/app/features/insiden/data/insiden.queries.ts:89`, `src/app/features/insiden/data/insiden.queries.ts:116`, `src/app/features/insiden/data/insiden.queries.ts:157`, `src/app/features/insiden/insiden.page.ts:92-100`
 
@@ -533,6 +553,8 @@ INSIDEN_INCIDENTS_QUERY selects `details`, `chronologies { ... voteBreakdown ...
 #### F051 · Details page SSR renders a throwaway 10k-cell desktop grid: 2.5 MB HTML, 8 s TTFB
 
 **medium** · effort M · performance · ux-spotting · second check set severity high → medium
+
+**Status, performance pass 2026-11-14:** Fixed (`ea687f1d`, `49ca55be`, `ceb4f8d8`). The details grid body renders in the browser only: the server and the hydration render emit one skeleton sized to the grid, and `ngSkipHydration` is gone from the grid. The HTML of `/spotting/4/details` fell from 1,815,587 B to 122,492 B (gzip 41,872 B to 23,094 B), the elements from 24,162 to 188 and the table cells from 11,223 to 0. Median server time fell from 1.74 s to 0.87 s on a loaded machine.
 
 **Where:** `src/app/features/spotting/line-details/vehicle-spotting-grid/vehicle-spotting-grid.component.ts:108`, `src/app/features/spotting/data/spotting.queries.ts:337`, `.omo/evidence/audit-2026-10-21/routes/spotting-details__mobile__light__viewport.png`
 
@@ -562,6 +584,8 @@ host: { ngSkipHydration: "" },  ...  vehicleSpottingTrends(start: $start end: $e
 
 **medium** · effort M · ssr-hydration · core-shell
 
+**Status, performance pass 2026-11-14:** Fixed (`f80bf26e`, `8fe8db0d`). The nav renders its inline link row and its collapsed menu together, and CSS picks one by the bar's own width. The resize observers, the resize listener and the fit measuring are deleted, and the logo link has an `aria-label` for the widths where its wordmark is hidden. The server HTML now holds the module links (it held none). Layout shift in the first 2.2 s at 1280 px fell from 0.0029 to 0.
+
 **Where:** `src/app/shell/app-nav/app-nav.component.ts:327`, `src/app/shell/app-nav/app-nav.component.ts:333`, `src/app/shell/app-nav/app-nav.component.ts:383`, `src/app/shell/app-nav/app-nav.component.ts:408`, `src/app/shell/app-nav/app-nav.component.ts:440`
 
 **Problem.** The server HTML for every page contains only a collapsed 'Home' dropdown trigger and a closed sheet, so the Tracker, Gallery, Insiden and About links do not exist in the markup that crawlers, link-preview bots and no-JS readers receive (the main sitewide internal links). On desktop, hydration then measures and swaps in the full link row, shifting the header. Because each of the 11 pages renders its own <app-nav /> instead of the nav living in app.html, the component is destroyed and recreated on every module navigation, so the collapsed-then-expanded flash repeats on every click. Each recreation also adds two ResizeObservers, a window resize listener and four layout-forcing scrollWidth reads per resize, plus setTimeout re-checks.
@@ -589,6 +613,8 @@ afterNextRender(() => { ... const measure = () => el.scrollWidth <= el.clientWid
 
 **medium** · effort M · performance · core-shell · partially confirmed
 
+**Status, performance pass 2026-11-14:** Partly fixed (`9942c6fc`). The fetch half landed under F035 and F017, where the report, link and incident forms wait for their sheet: `/` now sends 15,071 B of ng-state, against 141,213 B at audit time. Incremental hydration is already on by default in Angular 22, so `withIncrementalHydration()` would change nothing. No hydrate trigger was added: it would put the closed-sheet forms and the line-overview lists back into the server HTML, and a first trigger costs 6.62 kB of initial JS on every route (828.55 kB to 835.17 kB). **Left:** a per-page hydrate trigger stays an option where one pays; the Pro dashboard on `/` is the natural next one.
+
 **Where:** `src/app/app.config.ts:161`, `src/app/features/home/home.page.ts:496`, `src/app/features/spotting/report-form/report-form.component.ts:92`, `src/app/features/insiden/link-form/link-form.component.ts:249`
 
 **Problem.** No @defer is used outside the about editor and withIncrementalHydration() is not enabled, so everything on the landing page hydrates at load. The report form and link form sit inside sheets that are closed when the page loads, yet their graphqlResources run on the server and in the browser, and each fleet-wide response (about 68 KB) is inlined into the HTML as TransferState. The same lines->vehicles payload is fetched twice with slightly different field sets (report form vs insiden reference query), and the insiden page embeds a third copy (67.6 KB). ng-state is roughly 60 percent of the home document, which delays parsing and wastes mobile data for data most visitors never use.
@@ -615,6 +641,8 @@ provideClientHydration(withHttpTransferCacheOptions({ includePostRequests: true 
 
 **medium** · effort M · performance · deps-tooling · already documented
 
+**Status, performance pass 2026-11-14:** Partly fixed (`c727fbd2`, `b60ac326`, `96a1baa2`). A 32-line `runWithConcurrency` helper replaces `@supercharge/promise-pool`, which is now out of `package.json`, and `jszip` and `papaparse` load on demand (F574). The build no longer warns about the pool, so 3 of the audit's 4 warnings remain, and the upload service's lazy chunk fell from 15,533 B to 6,268 B (older base). **Left:** `gtfs-realtime-bindings` (236,601 B plus `long` 14,913 B in the tracker chunk), `jszip` and `papaparse` stay non-ESM on purpose; the last two are lazy chunks of 97,382 B and 19,536 B.
+
 **Where:** `src/app/features/tracker/data/gtfs-realtime.service.ts:2`, `src/app/features/tracker/data/geojson-storage.service.ts:6`, `src/app/features/tracker/data/gtfs-static.service.ts:5-6`, `src/app/core/upload/image-upload.service.ts:4`, `.omo/evidence/audit-2026-10-21/build/build.log (WARNING lines for gtfs-realtime-bindings, jszip, papaparse, @supercharge/promise-pool)`
 
 **Problem.** Angular warns that these four packages are CommonJS. Bundlers then include the whole module and cannot drop unused exports. gtfs-realtime-bindings alone brings a full protobuf runtime (237 KB raw) into the tracker chunk to read a feed that uses a handful of message types. The same warnings are recorded in the progress docs as accepted, which means they are known but never scheduled for work.
@@ -636,6 +664,8 @@ build.log: "Module 'gtfs-realtime-bindings' used by 'src/app/features/tracker/da
 #### F218 · Render either the table or the cards in the vehicle list, not both
 
 **medium** · effort M · performance · gap-1
+
+**Status, performance pass 2026-11-14:** Fixed (`d15c5f77`, `bc68ca72`). Each vehicle list renders the table or the cards, not both: the server always sends the table, and the browser switches to cards on a phone. The first vehicle type renders at once and the others wait for `@defer (on idle)`. On `/spotting/4` (5 types, 116 vehicles) the HTML fell from 397,726 B to 164,300 B and the elements from 3,215 to 767. A phone shows no roster rows until hydration swaps in the cards.
 
 **Where:** `src/app/features/spotting/line-overview/vehicle-list/vehicle-list.component.ts:277`, `src/app/features/spotting/line-overview/vehicle-list/vehicle-list.component.ts:353-354`
 
@@ -661,6 +691,8 @@ build.log: "Module 'gtfs-realtime-bindings' used by 'src/app/features/tracker/da
 #### F241 · Details grid renders 11,345 table cells (2.5 MB of HTML, 24,482 DOM nodes) with two listeners per cell, and up to ten such pages are kept alive
 
 **medium** · effort M · performance · performance · partially confirmed
+
+**Status, performance pass 2026-11-14:** Fixed (`ea687f1d`, `49ca55be`). One delegated `mouseover` and one `mouseleave` on the grid's `<tbody>` replace the per-cell pair, so hover listeners fell from 2 x 11,223 to 2 on `/spotting/4/details`. The grid body also renders in the browser only (F051). The router still keeps up to 10 detached pages alive.
 
 **Where:** `src/app/features/spotting/line-details/vehicle-spotting-grid/vehicle-spotting-grid-date-row.component.ts:24`, `src/app/features/spotting/line-details/vehicle-spotting-grid/vehicle-spotting-grid.component.ts:223`, `src/app/core/routing/reusable-route.strategy.ts:17`, `src/app/app.routes.server.ts:13`
 
@@ -691,6 +723,8 @@ Measured: /spotting/4/details = 2,525,685 B HTML (79 KB gzip), 11,345 <td>, tabl
 
 **medium** · effort M · ssr-hydration · performance · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`9a1ee04f`, `92a07090`, `aeeb5195`, `9fd5ecf1`). `/about` and `/gdpr` render on the server, and both pages are cached at the edge for 600 s. The server HTML holds the document text, and on `/about` the description and og tags. `/about` went from a 19,960 B empty shell to 96,988 B of HTML (ng-state 12,196 B), and `/gdpr` to 96,203 B (ng-state 20,335 B). A failed read answers 503, and server specs render the real pages to pin the handoff.
+
 **Where:** `src/app/app.routes.server.ts:29`, `src/app/app.routes.server.ts:35`, `src/app/features/about/about.page.ts:150`, `src/app/features/about/about.page.html:25`, `src/app/features/about/about.page.html:342`
 
 **Problem.** The comment gives the reason as no request-driven content, but the case for SSR here is not personalization, it is that the content is public and identical for every visitor. As client-only routes they return an 18 KB empty shell, load about 1.5 MB of scripts including the Firestore chunk before anything paints, and show two 96 px skeletons that are far shorter than the real page, which is where the 0.665 CLS comes from (the footer ad grid is the shifted element). Search crawlers that do not run JS and link-preview scrapers see no body text or per-page meta tags. /gdpr is the page a privacy reviewer will open first.
@@ -719,6 +753,8 @@ Measured: /about raw SSR 18,360 B with h1 0 (hydrated h1 1, h2 4), LCP 5,624 ms,
 
 **medium** · effort M · ssr-hydration · performance
 
+**Status, performance pass 2026-11-14:** Fixed (`75e009dc`, `3dd932c2`, `04778306`). `/tracker` renders on the server and the map sits in `@defer (on immediate)`, so the nav, layer card, sheet and a skeleton arrive in the HTML while the map loads from its own chunk. The HTML grew from a 19,960 B empty shell to 85,362 B. On a 10 Mbps link with 40 ms RTT, desktop first and largest contentful paint fell from 5,160 ms to 148 ms and 176 ms, and mobile first paint from 5.3-6.4 s to 300 ms. A map chunk that fails to load shows an error box and reaches the error handler.
+
 **Where:** `src/app/app.routes.server.ts:26`, `src/app/features/tracker/tracker-shell.page.ts:39`, `src/app/features/tracker/map/tracker-map.component.ts:61`
 
 **Problem.** The comment says the page cannot run during SSR because of WebGL. That is true of the map but not of the page: TrackerMapComponent already initializes only inside afterNextRender, and the rest (compact nav, status card, layer sheet, skeleton) is ordinary HTML. Making the whole route client-only means the status card and nav are not drawn until the 3.7 MB L7/Mapbox chunk has downloaded and parsed, which puts a button at 6.3 s LCP even on a fast local network. The map skeleton the app already has cannot help because it is also created in the browser.
@@ -743,6 +779,8 @@ Measured /tracker: SSR HTML 18,361 B (empty), TTFB 48 ms, LCP 6,336 ms (BUTTON),
 
 **medium** · effort M · data-fetching · profile-about-misc
 
+**Status, performance pass 2026-11-14:** Fixed (`488753bd`, `77bb8326`, backend `939f1a5`). A visitor's spotting history now loads 30 rows at a time behind a Load more button, and a private history makes no request. The heaviest spotter's 20,610 rows would be about 6.7 MB and 185,000 elements as one answer; the first page is 9.6 KB and 281 elements. The backend serves a page in 4 queries whatever its size: 27 ms for the first page and 34 ms at offset 20,000.
+
 **Where:** `src/app/features/profile/data/profile.queries.ts:88-109`, `src/app/features/profile/my-spottings/my-spottings.component.ts:174-185`, `/home/kwongtn/rosak/rosak_backend/common/schema/scalars.py:139-158`
 
 **Problem.** For a public profile with public history, the backend resolves the whole list through a dataloader and the client renders every row, grouped by day, inside one card. A prolific spotter (hundreds or thousands of entries) makes the response large, the first render slow on a phone, and the 'Load more' control exists only for the owner. The owner view paginates 30 at a time, so the two paths have very different cost profiles for the same data.
@@ -766,6 +804,8 @@ GET_PUBLIC_USER_QUERY selects `spottings { id spottingDate notes created status 
 #### F260 · Photo compression only kicks in above 9 MB, decodes the whole file repeatedly on the main thread, and can double-rotate images
 
 **medium** · effort M · performance · spotting · partially confirmed
+
+**Status, performance pass 2026-11-14:** Fixed (`97eb1c4d`, `e2e7a28b`). A photo is decoded once, drawn on one canvas capped at 4096 px on its longest edge and encoded once, and only a result that is still too big is encoded again. The EXIF orientation is reset to 1, so a viewer does not turn the photo a second time. For a 48 MP JPEG (24.5 MB) the compression time fell from 19,202 ms to 1,182 ms, the main thread was blocked for 576 ms instead of 14,165 ms, and the output fell from 8.98 MB to 2.63 MB. F197 reports the same repeated decode and is fixed by this change: 10 decodes and 9 encodes became 1 and 1.
 
 **Where:** `src/app/features/spotting/report-form/photo-picker/photo-picker.component.ts:6`, `src/app/core/upload/image-compression.service.ts:67`, `src/app/core/upload/image-compression.service.ts:99`, `src/app/core/upload/image-compression.service.ts:105`
 
@@ -797,6 +837,8 @@ while (true) { const pct = (top + bottom) / 2; output = await this.resizeImage(f
 
 **medium** · effort M · data-fetching · spotting · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`9df73b04`, `5758b6ff`, `e9c5927f`). A root `SpottingFleetStore` owns one fleet read per line, and the overview, details and vehicle pages share it. Across overview, details, vehicle, back and back, client `VehicleTypesByLine` requests fell from 4 to 0 and GraphQL calls from 12 to 8. The store skips a line id that is not a number.
+
 **Where:** `src/app/features/spotting/line-overview/line-overview.page.ts:218`, `src/app/features/spotting/line-details/line-details.page.ts:379`, `src/app/features/spotting/vehicle-detail/vehicle-detail.page.ts:170`
 
 **Problem.** Moving overview to details to a vehicle and back issues the same multi-second query up to three times for the same line, each with its own skeleton, plus a silent reload on every return. Pages cannot share results, so the vehicle page cannot paint the header from data the overview already has. The docs record 'no app-wide normalized cache' as a choice, but the cost is repeated blank states on the slowest endpoint in the feature.
@@ -822,6 +864,8 @@ Measured sizes and times: line 4 = 37,198 bytes in 4.6 s; line 6 = 28,676 bytes 
 
 **medium** · effort M · data-fetching · spotting
 
+**Status, performance pass 2026-11-14:** Fixed (`7105a482`, `96b546de`). The Insiden tab reads only its line's incident ids and shows ten cards at a time, and it stops at 200 cards with a note that older incidents are on the Insiden calendar. For line 4 a load and each poll now cost 9,025 B of ids plus 18,548 B for the first 10 cards, against 365,063 B before. The default poll runs every 2 minutes, where it ran every 30 s.
+
 **Where:** `src/app/features/spotting/line-details/insiden-section/insiden-section.component.ts:126`, `src/app/features/spotting/line-details/insiden-section/insiden-section.util.ts:10`, `src/app/features/spotting/line-details/insiden-section/insiden-section.component.ts:134`
 
 **Problem.** Opening Insiden on a quiet line still downloads chronologies, details and links for all incidents, and the default 30 second poll (10 seconds selectable) repeats it. The component then instantiates a full incident card for every match, unpaginated (up to 104 for line 4). On a phone this is a large, slow request for a handful of visible cards.
@@ -846,6 +890,8 @@ Measured: CalendarIncidents (no filter) = 394,617 bytes, 280 incidents, 24.6 s o
 #### F272 · Stop bundling two full map engines: the tracker chunk contains both mapbox-gl and maplibre-gl
 
 **medium** · effort M · performance · tracker-gallery · partially confirmed · severity adjusted from high
+
+**Status, performance pass 2026-11-14:** Fixed (`dae6822c`, `5ad3287e`, `892f4cb1`). The tracker imports L7 per package, so MapLibre GL is no longer in any browser JS. The one tracker chunk of 3.71 MB (677.14 kB transferred) became a 2.27 MB map chunk plus a 362.63 kB shell, about 2.63 MB (514.9 kB) in all: 1.08 MB less raw and 162 kB less transferred. A spec fails the suite on any import of the `@antv/l7` barrel.
 
 **Where:** `src/app/features/tracker/map/tracker-map.component.ts:10`, `src/app/features/tracker/map/tracker-map.component.ts:67`, `package.json:42`
 
@@ -876,6 +922,8 @@ mapbox-gl 982 KB | maplibre-gl 967 KB | @antv/l7-component 710 KB | @antv/l7-lay
 
 **medium** · effort M · performance · tracker-gallery · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`03d1bcd8`, `97d303f5`). The status card and the layer sheet build their layer UI only while that layout is on screen. The countdown ticker runs once a second, not every 100 ms, and only while a poll is scheduled. On a phone with the sheet closed, ring DOM mutations fell from 22/s to 0 and DOM nodes from 499 to 230; on desktop, mutations fell from 19.8/s to 6.3/s. The server HTML stays the same size (85,362 B before, 85,468 B after), because both hosts still build until the browser measures the layout.
+
 **Where:** `src/app/features/tracker/data/gtfs-realtime.service.ts:15`, `src/app/features/tracker/status-card/status-card.component.ts:32`, `src/app/features/tracker/status-card/countdown-ring.component.ts:36`, `src/app/features/tracker/status-card/mobile-layer-sheet.component.ts:19`
 
 **Problem.** Every active RtSource writes two signals ten times a second. In a zoneless app each write that is read by a template schedules a change detection pass. `StatusCardComponent` is rendered unconditionally and merely hidden by CSS below the `sm` breakpoint, so on a phone the full desktop `LayerChecklistComponent` (and its countdown rings and a second `TrackerInfoPanelComponent`) stays mounted and keeps re-rendering ten times per second per source for UI nobody can see, in parallel with the mobile sheet. With six feeds that is 60 ticks per second of avoidable work on exactly the devices with the least headroom.
@@ -901,6 +949,8 @@ const TICK_MS = 100;  // two signals written per source every tick (secondsRemai
 #### F276 · The info panel renders unbounded tables and highlights megabyte JSON for large stop lists
 
 **medium** · effort M · performance · tracker-gallery · partially confirmed
+
+**Status, performance pass 2026-11-14:** Fixed (`dd83c059`, `776dee40`, `61ce57d1`). The info panel table pages 100 rows with Show more and a text filter, and the raw JSON view previews 200 entries with a Download full JSON button. On the 4,106-stop RapidBus KL layer the table renders 500 cells instead of 20,530, and the JSON preview is 53,160 characters instead of 1,101,095. Highlighting and layout at 4x CPU throttle took 334 ms median for the preview and 6,659 ms for the full view. CSV export defuses formula cells, and a refused clipboard shows a toast.
 
 **Where:** `src/app/features/tracker/info-panel/tracker-info-panel.component.ts:332`, `src/app/features/tracker/info-panel/tracker-info-panel.component.ts:512`, `src/app/features/tracker/info-panel/tracker-info-panel.component.ts:517`, `src/app/features/tracker/info-panel/tracker-info-panel.component.ts:351`
 
@@ -929,6 +979,8 @@ protected readonly highlightedJson = computed(() => highlightJson(this.jsonText(
 #### F278 · Deliver gallery images responsively: srcset by tile width, eager first row, and a mid-size image in the viewer
 
 **medium** · effort M · performance · tracker-gallery · partially confirmed
+
+**Status, performance pass 2026-11-14:** Fixed (`013d8584`, `e1c38dd3`, `be00fdfc`). Each grid tile offers its photo as a `srcset` of the `m` and `l` sizes, chosen by the tile's width. The tiles are sharper and cost more bytes: the first 24 tiles take 752,071 B at 1440x900 (494,778 B before) and 1,636,925 B on 2x and 3x screens. Behind a shared photo the grid stays at `m` and lazy, at 494,778 B. `TILE_SIZES = ["m"]` in the grid component is the one-line way back.
 
 **Where:** `src/app/features/gallery/justified-grid/justified-grid.component.ts:41`, `src/app/features/gallery/justified-grid/justified-grid.component.ts:86`, `src/app/features/gallery/media-viewer/media-viewer.component.ts:48`, `src/app/features/gallery/data/imgur.util.ts:9`
 
@@ -960,6 +1012,8 @@ i.imgur.com/gi8QmSx.jpeg = 959,381 B; ...gi8QmSxm.jpeg = 23,460 B (320 px); ...g
 
 **medium** · effort M · performance · ux-rest · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`18294fd1`, `8ef50e41`). The About skeleton follows the page's real layout, and `<main>` is at least a screen tall on `/about` and `/gdpr` in every state. Layout shift on a mobile client navigation to `/about` fell from 0.198 to 0, and on a desktop navigation to `/gdpr` from 0.035 to 0. A mobile hard load of `/about` shifts 0 (it shifted 0.199), because the server path has no skeleton swap.
+
 **Where:** `src/app/features/about/about.page.html:25`, `src/app/features/about/about.page.ts:166`, `src/app/app.routes.server.ts:32`
 
 **Problem.** The page is RenderMode.Client and fetches `public/about` through the Firestore SDK after hydration, so the h1 appears alone on first paint, two small skeleton bars show, and then search, chips, cards and ads push everything down. Combined with three ad slots of 250 px minimum, shifts are large and readers lose their place. Search engines and link previews see an empty shell.
@@ -983,6 +1037,8 @@ Measured CLS 0.665 on /about (div.grid.gap-3, the worst in the audit set); LCP 5
 #### F300 · Sequence-button state is recomputed with O(N) scans per row on every change-detection pass
 
 **low** · effort S · performance · console · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`0229274b`, `62f54083`). Each link's sequence place comes from one map built in a single pass, and the ticked ids are one `Set`, so the per-row bindings are constant-time lookups. With 5,000 links, one pass over the sequence bindings took 476.3-529.3 ms before and 0.349-0.372 ms after. With every row ticked, one pass over the selection bindings took 2,753.5-5,281.3 ms before and 0.227-0.579 ms after (2 runs, shared machine).
 
 **Where:** `src/app/features/console/insiden/links/links.component.html:142`, `src/app/features/console/insiden/links/links.component.html:148`, `src/app/features/console/insiden/links/link-tree.util.ts:239`, `src/app/features/console/insiden/links/link-tree.util.ts:255`
 
@@ -1010,6 +1066,8 @@ _Original suggestion (corrected by the verifier):_ Add one `computed` that walks
 
 **low** · effort S · data-fetching · console · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`46e67f34`, `5a5327b7`). A root `InsidenReferenceStore` owns the one reference read. It starts when a form is created, the links page loads or a pending row opens, so the approval queue reads nothing until a row opens. A console session of pending, links, then pending again went from 3 reads to 1, and `/insiden` with both forms opened from 2 reads to 1. One read is about 67.5 KB raw (8.2 KB gzip).
+
 **Where:** `src/app/features/console/insiden/pending/pending.component.ts:201`, `src/app/features/console/insiden/links/links.component.ts:610`, `src/app/features/insiden/incident-form/incident-form.component.ts:149`, `src/app/features/insiden/link-form/link-form.component.ts:250`
 
 **Problem.** Four components create their own resource for the same all-lines/vehicles/stations/categories payload. On the pending page it is only needed after a row is opened, yet it is requested at page load; switching between console tabs refetches it each time, and each component rebuilds its own lookup maps.
@@ -1032,6 +1090,8 @@ measured response for the query on localhost: 67,536 bytes raw, 8,205 bytes gzip
 #### F315 · Footer fetches /version/ during every SSR render and formats build times in the viewer's/server's time zone
 
 **low** · effort S · performance · core-shell
+
+**Status, performance pass 2026-11-14:** Fixed (`d0ed733f`). The footer asks the backend for `/version/` in the browser only, so SSR no longer waits on that request and the server HTML carries the frontend build line alone. The backend line fills in after hydration, and a failed request leaves it out. Each SSR page's ng-state lost a 346 B entry (`/methodology` from 2,139 B to 1,793 B). Staging already shows the build times in Kuala Lumpur time (+0800), and this change leaves them alone.
 
 **Where:** `src/app/shell/app-footer/app-footer.component.ts:117`, `src/app/shell/app-footer/app-footer.component.ts:62`, `src/app/shell/app-footer/app-footer.component.ts:93`
 
@@ -1086,6 +1146,8 @@ main-PHLJPND6.js in the production build contains "query Feed(\n    $first: Int!
 
 **low** · effort S · data-fetching · gap-3 · partially confirmed · severity adjusted from medium · already documented
 
+**Status, performance pass 2026-11-14:** Fixed (`db7b3b44`). The submit mutation selects only `ok`, `isDuplicate`, `duplicateOfId`, `userVote` and `link { id }`, and the five-level link tree is gone. The query text sent on every submit fell from 9,243 B to 192 B. A spec pins the exact fields.
+
 **Where:** `src/app/features/home/data/home-feed-mutations.queries.ts:12`, `src/app/features/home/data/home-feed-mutations.queries.ts:19`, `src/app/features/home/feed/link-submit-box.component.ts:233`, `src/app/features/home/data/home-feed.queries.ts:88`, `src/app/features/home/data/home-feed.queries.ts:226`, `src/app/features/home/data/home-feed.queries.ts:44`
 
 **Problem.** After a submit, the component reads three scalars and link.id, then reloads the feed; the returned link tree is never used. MISTAKES.md justifies the full mirror by saying the payload type is FeedLink, but that type is hand-written, so the document, not the schema, decides the shape and the rationale does not hold. Separately, the identical selection pasted at four depths (and again in the mutation) is a maintenance trap: the spec has to pin 'every level has the relations' because nothing structural guarantees it.
@@ -1114,6 +1176,8 @@ normalizedUrl is selected at the FEED_QUERY root (line 44) but nothing renders i
 #### F351 · VEHICLE_EVENTS_QUERY selects ten fields the history list never reads (30% of the payload, 2.4x slower)
 
 **low** · effort S · data-fetching · gap-3 · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Partly fixed (`dc312669`, `a3a1f5f2`). The console and profile event lists no longer select `isMine` or the vehicle status, and specs now pin their exact field lists. For 20 rows the console document fell from 10,316 B to 9,496 B (820 B, 7.9%) and the profile one from 9,840 B to 9,019 B (821 B, 8.3%). The vehicle history query is unchanged on purpose: its list shows `runNumber`, `mediaCount`, `isMine` and `wheelStatus`, so the finding's seven-field cut would blank four visible elements. **Left:** the vehicle history document stays at 5,728-5,729 B for 20 rows (6,089 B at audit time, before its location block went under F043); `mediaCount` costs about 120 ms of its 170-290 ms, and a backend count annotation or prefetch would remove it.
 
 **Where:** `src/app/features/spotting/data/spotting.queries.ts:185`, `src/app/features/spotting/data/spotting.queries.ts:197`, `src/app/features/spotting/data/spotting.queries.ts:201`, `src/app/features/spotting/vehicle-detail/spotting-history/spotting-history.component.ts:50`
 
@@ -1163,6 +1227,8 @@ spotting.queries.ts:162 internalRepresentation is selected but never read; galle
 
 **low** · effort S · ssr-hydration · home-data · partially confirmed · severity adjusted from medium
 
+**Status, performance pass 2026-11-14:** Fixed (`6f69abbe`, `87a11780`, `b33b5e9a`). The server HTML no longer says 'Refreshing in 0s' beside an empty ring: the label is invisible and prints the full 30 s until the browser seeds the timer, and the ring is drawn only then. The server also writes its fetch time into the page state (39 B), and the control stamps 'Last updated' from it, so a document held 45 s reads 'Last updated 48s ago'. At 11 widths from 320 to 480 px the headline height does not change on hydration, and page CLS stays between 0.00032 and 0.00065.
+
 **Where:** `src/app/features/home/refresh-control/home-refresh-control.component.ts:148`, `src/app/features/home/refresh-control/home-refresh-control.component.ts:457`, `src/app/core/polling/polling-source.ts:30`, `src/server-cache-control.ts:7`
 
 **Problem.** Two linked freshness problems. The server never starts a timer, so the SSR HTML shows a countdown of 0 seconds with an empty ring until hydration, which reads as a broken or stalled refresh for anyone on a slow phone, and the ring then sweeps in over one second. Separately, the CDN may serve this HTML up to 20 s fresh plus 60 s stale, TransferState suppresses the first fetch, and the first beat only fires 30 s after hydration, so data can be roughly 80 to 110 s old when the reader first looks, while the control stamps 'Last updated just now' at its first effect run. On a live disruption board the stamp is the one number readers trust.
@@ -1187,6 +1253,8 @@ if (firstRun) { firstRun = false; if (!isRefreshing && !pristineInitialLoad && !
 #### F393 · Reserve ad-slot space in the server HTML: boxes mounted after hydration shift the footer (CLS 0.03-0.66 on pages with ads)
 
 **low** · effort S · ux · performance · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`2fc6d42b`, `27ae46dd`, `573e0954`). A configured ad slot now renders its fixed-height invisible wrapper in the server HTML, so server and client hydrate the same block and the footer no longer moves when the ad mounts. The server HTML of `/about` holds 3 wrappers of 250 px, and layout shift on its hard load is 0 with AdSense blocked. An unfilled slot collapses only when it is below the viewport, and a later 'filled' report opens it again.
 
 **Where:** `src/app/ui/ad-slot/ad-slot.component.ts:195`, `src/app/ui/ad-slot/ad-slot.component.ts:211`, `src/app/ui/ad-slot/ad-slot.component.ts:215`, `src/app/features/gallery/gallery.page.html:76`, `src/app/features/about/about.page.html:342`
 
@@ -1214,6 +1282,8 @@ Measured CLS: /insiden app-footer 0.041; /insiden/2023-05-19 app-footer 0.032; /
 
 **low** · effort S · performance · performance · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`dd7a4698`, `f91e068a`). `index.html` now carries 2 preconnect hints (the production API origin and `i.imgur.com`) and 4 dns-prefetch hints (those two and the two Firebase hosts); it had none. Cold loads of `/about` and `/gdpr` reach no `firestore.googleapis.com` host, so that origin gets no hint. The AdSense loader is unchanged.
+
 **Where:** `src/index.html:92`, `src/app/core/ads/ads.config.ts:73`
 
 **Problem.** The AdSense loader is in the static head, so it is requested on every route, including /tracker, /console and /profile where no slot is placed, and it starts competing with the app bundle for bandwidth and main-thread time on first load. Because the sandbox blocks ad hosts I could not measure its real TBT or request cost, so this is a risk to verify with a real-device trace rather than a measured defect. Separately there are no preconnect hints for origins the page will certainly hit: the GraphQL API host (a different origin from the page), i.imgur.com on /gallery, and firestore.googleapis.com on /about.
@@ -1239,6 +1309,8 @@ rg for preconnect|dns-prefetch|rel="preload" under src: no matches. Console erro
 
 **low** · effort S · performance · platform · partially confirmed · severity adjusted from medium
 
+**Status, performance pass 2026-11-14:** Open. `apphosting.yaml` and `apphosting.staging.yaml` are unchanged, because tuning `runConfig` needs real Cloud Run metrics and `gcloud run services describe` fails with `invalid_grant` until the owner runs `gcloud auth login`. **Left:** read request latency, startup latency, memory use against 512 MiB and instance count for `rosak-backend` over a week or more, then decide `minInstances` and memory. The latest 100 log lines show `GET /` at 2.6-3.8 s warm, which may be SSR calls to the API rather than CPU (unverified), so check per-phase timing before paying for `minInstances`. Locally the built server listens after 0.24-0.31 s and serves its first `/` in 0.49-0.82 s.
+
 **Where:** `apphosting.yaml:11`, `apphosting.yaml:13`, `apphosting.yaml:15`, `src/server.ts:125`
 
 **Problem.** With minInstances 0 every visitor after an idle period pays about 3 s of process start plus about 3 s for the first render of each route (lazy route chunk load and JIT), so the first TTFB is 6 s or more. Twenty concurrent renders share one CPU, so queueing makes every request slower rather than faster, and the 512 MiB limit is already approached by a soaked process, which risks an out-of-memory restart that drops all in-flight requests. The server bundle is also large (202 files, about 34 MB in dist/web/server).
@@ -1262,6 +1334,8 @@ runConfig: minInstances: 0, maxInstances: 4, concurrency: 20, cpu: 1, memoryMiB:
 #### F407 · Reduce Sentry volume and cost: 10% session replay, no error filters, and failed-request capture on every 5xx
 
 **low** · effort S · performance · platform · partially confirmed
+
+**Status, performance pass 2026-11-14:** Fixed (`828712e3`, `22272a25`). The browser Sentry init now drops both `ResizeObserver` loop messages and `AbortError`, and errors from extension, AdSense, doubleclick and Google tag URLs; the server init does not use these filters. The replay rate stays at 10%, with the tuning recipe in `main.ts` and `docs/COMPONENTS.md`. A spec fails if `main.ts` stops spreading the filters or `server.ts` starts to. A `beforeSend` dedupe and the `/monitoring` tunnel were outside this change.
 
 **Where:** `src/main.ts:23`, `src/main.ts:39`, `src/main.ts:40`, `src/environments/environment.ts:34`
 
@@ -1287,6 +1361,8 @@ Sentry.httpClientIntegration(), ... replaysSessionSampleRate: 0.1, replaysOnErro
 
 **low** · effort S · performance · profile-about-misc · partially confirmed · severity adjusted from medium
 
+**Status, performance pass 2026-11-14:** Partly fixed (`7fffdd9e`). The nine tech icons are mirrored once as 64x64 WebP in `public/about-icons`, 10,454 B in all against 2,768,758 B hot-linked (the Firebase GIF alone is 2,530,664 B). The tech and community icons render at a fixed 32 px and load lazily, every About image sends no referrer, and a dead icon falls back to the name's initials. **Left:** a data step, not code: the `public/about` document still points at the third-party URLs, so no bytes are saved yet. An admin must set each `techStacks[].iconUrl` to its `/about-icons/<name>.webp` file and the avatars to their small variants (31,419 B in all against 3,177,438 B hot-linked today). Whether to mirror the avatars in the repo or build a Storage upload is an owner decision.
+
 **Where:** `src/app/features/about/about.page.html:180`, `src/app/features/about/about.page.html:273-283`, `src/app/features/about/about.page.html:316-326`, `src/app/features/about/editor/about-editor.component.html:117-123`
 
 **Problem.** The CMS stores arbitrary third-party URLs and the page renders them as is. On a phone this means up to roughly 5 MB of images for decorative 32 px icons, some hosts may be dead or slow (a broken icon shows as an empty gap since alt is ""), nine third-party origins receive the visitor's IP and referrer, and the images cannot be sized or cached by the app. The plain <img> has no srcset or optimisation.
@@ -1308,6 +1384,8 @@ Measured with curl against the live public/about document: https://i.imgur.com/r
 #### F420 · Stop serialising the profile load and fold votes-cast into the main query
 
 **low** · effort S · data-fetching · profile-about-misc
+
+**Status, performance pass 2026-11-14:** Fixed (`39ea7e91`, `a32294e2`). The owner's profile read now carries `myVotesCast`, and the owner's history and links load beside the profile read instead of after it. Owner requests fell from 5 to 4, and `GetUserData`, `GetMyEvents` and `PublicSocialMediaLinks` leave in the same turn. On a dev stack the page completes 3-15% sooner, but the profile card arrives 0.2-0.5 s later when quiet (up to 1.2 s when busy), because one worker serves the reads in turn.
 
 **Where:** `src/app/features/profile/profile.page.ts:73-98`, `src/app/features/profile/user-card/user-card.component.ts:251-274`, `src/app/features/profile/data/profile.queries.ts:8-112`
 
@@ -1333,6 +1411,8 @@ effect(() => { if (this.isOwnProfile()) { untracked(() => void this.loadVotesCas
 
 **low** · effort S · performance · profile-about-misc · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`14e4f5c3`, `f1cb6f69`). The Home providers moved into the lazy home route, so `methodology.content.ts` now sits in a lazy chunk (28,239 B) that only six lazy entries import, and no initial output contains it. This was re-checked on the current build by walking the import graph from `main`. `app.routes.spec.ts` fails if `main.ts` statically reaches `core/methodology/`.
+
 **Where:** `src/app/app.routes.ts:20-23`, `src/app/features/home/data/status-info.util.ts`, `src/app/core/methodology/methodology.content.ts`
 
 **Problem.** app.routes.ts imports HomeStore eagerly to list it in the home route's `providers`, which drags the home data layer and the whole methodology prose registry into main, so /tracker, /gallery, /about and /profile visitors download it for nothing. About 6% of the initial JS is copy that only the home page and /methodology read.
@@ -1354,6 +1434,8 @@ Measured from stats.json: main-PHLJPND6.js (289,986 bytes) contains 18,007 bytes
 #### F448 · Remove the L7 map CSS from the global stylesheet so every route stops paying for it
 
 **low** · effort S · performance · tracker-gallery
+
+**Status, performance pass 2026-11-14:** Fixed (`3fae4314`). The two L7 CSS imports and the `.l7-popup-*` and `.l7-control-logo` overrides left `src/styles.css`: the overrides ship with the map component, and L7 injects its own sheet on load. The global stylesheet fell from 97.02 kB (14.80 kB transferred) to 82.08 kB (12.41 kB), and holds no `.l7-` rule.
 
 **Where:** `src/styles.css:16`, `src/styles.css:17`
 
@@ -1382,6 +1464,8 @@ Built styles-2PWCLWTU.css = 94,752 B; the 160 rules containing `.l7-` total abou
 
 **low** · effort S · performance · tracker-gallery
 
+**Status, performance pass 2026-11-14:** Fixed (`3deef458`). The unused marker image is gone, the rail arrow is the self-hosted `/rail-arrow.svg` (429 B, cached for a year), and the rail line animation runs only when the visitor has not asked for reduced motion. With the map open, the only request left to `gw.alipayobjects.com` is L7's own logo image. With reduced motion on, idle animation frames fell from 3.6/s to 0.4/s.
+
 **Where:** `src/app/features/tracker/map/tracker-map.component.ts:80`, `src/app/features/tracker/map/tracker-map.component.ts:86`, `src/app/features/tracker/map/tracker-map.component.ts:120`
 
 **Problem.** The `"marker"` image is registered but nothing uses it (the only other occurrence of the string is a comment saying the marker shape was dropped), yet every visitor downloads it from an Alipay CDN in China. The arrow texture also depends on that third-party host, which is a reliability and privacy risk for a Malaysian audience and sits oddly with the GDPR page. The `animate` option on the rail LineLayer keeps a continuous WebGL render loop running even when the map is idle, which drains battery on phones, and it ignores `prefers-reduced-motion`.
@@ -1406,6 +1490,8 @@ this.scene.addImage("arrow", "https://gw.alipayobjects.com/zos/bmw-prod/ce83fc30
 #### F511 · Every links action refetches the whole queue and locks all row buttons while it runs
 
 **low** · effort M · data-fetching · console · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`037ac9a3`, `464537a9`, `b98b56cd`, `87cdf4f6`). Approve, Hide, Unhide and Mark completed now lock only their own row and patch the loaded row from the answer, so they no longer refetch the whole table. Requests per action fell from 3 to 2 for Approve and from 2 to 1 for the other three. Group, nest, ungroup and reorder still refetch, and their writes now wait for single-row writes in flight. The queue no longer shows other admins' changes until a filter change or reload.
 
 **Where:** `src/app/features/console/insiden/links/links.component.ts:1153`, `src/app/features/console/insiden/links/links.component.ts:1176`, `src/app/features/console/insiden/links/links.component.ts:1318`, `src/app/features/console/insiden/links/link-queue-row.component.html:152`
 
@@ -1432,6 +1518,8 @@ backend get_social_media_links: no pagination, no row cap
 #### F519 · Add a shared, keyed query cache so identical graphqlResource() queries are fetched once
 
 **low** · effort M · data-fetching · core-shell · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`46e67f34`). One root `InsidenReferenceStore` now serves the incident form, the link form and the two console pages, and no other code reads the reference query. The vehicle-type query is read only by `SpottingFleetStore` (F261). A console session of pending, links, then pending went from 3 reads to 1. F531, reported with this finding, is only half done: the store fixes its refetch half, but the pickers still download the whole fleet (about 922 vehicles and 226 stations, 67.5 KB raw, 8.2 KB gzip), and scoping that read needs a product decision first.
 
 **Where:** `src/app/core/graphql/graphql-client.ts:91`, `src/app/features/insiden/incident-form/incident-form.component.ts:149`, `src/app/features/insiden/link-form/link-form.component.ts:249`, `src/app/features/console/insiden/pending/pending.component.ts:201`, `src/app/features/console/insiden/links/links.component.ts:610`
 
@@ -1460,6 +1548,8 @@ const raw = httpResource<GraphQLResponse<TData>>(() => { ... body: { query: req.
 
 **low** · effort M · data-fetching · gap-3 · already documented
 
+**Status, performance pass 2026-11-14:** Fixed (`0851db13`, `09ecdff7`, backend `675af64`). The `medias` connection takes `filters: { createdYear }`, and a jump to an older year sends one request, `medias(first: 24, filters: { createdYear })`, whose rows replace the list. Jumping to 2023 on the dev data fell from 8 serial requests (226,025 B, 824 tiles, 5,603 ms) to 1 request (7,505 B, 24 tiles, 2,378 ms). Load more and the viewer's Next carry on in that year, then in the next older year. The list restarts at the jumped year, so newer photos come back through the slider.
+
 **Where:** `src/app/features/gallery/gallery.page.ts:43`, `src/app/features/gallery/gallery.page.ts:45`, `src/app/features/gallery/gallery.page.ts:258`, `src/app/features/gallery/data/gallery.queries.ts:9`
 
 **Problem.** Selecting an older year on the slider downloads every newer photo's metadata first, serially, up to 100 pages of 100 (about 2.7 MB), and the user waits on the 'Still loading' toast. The comment in the file already records the cause, so this is the same limitation, but it is worth backend work because mediasGroupByPeriod already knows the per-year counts.
@@ -1483,6 +1573,8 @@ Measured: first:100 page = 27,601 B; the data holds 1,626 photos for 2023 and 81
 #### F539 · Fetch official notices with a backend filter instead of the newest 50 full conversation trees
 
 **low** · effort M · data-fetching · home-data · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`1425b964`, backend `17a23fb`). `publicSocialMediaLinks` takes `automatedOnly: true`, and the Pro official-notices widget reads it through its own slim document with a page size of 20 instead of 50. Against the local API the request body fell from 11,678 B to 603 B, the response from 42,234 B to 2,385 B and the rows from 44 to 4 (the same four official ids, in the same order). Deploy the backend first: an older backend rejects `automatedOnly` and the widget hides itself.
 
 **Where:** `src/app/features/home/data/home-feed.util.ts:26`, `src/app/features/home/data/home-feed.util.ts:81`, `src/app/features/home/data/home.store.ts:643`, `src/app/features/home/pro/pro-official-widget.ts:67`
 
@@ -1509,6 +1601,8 @@ Measured on /?view=pro: the archive entry is 41,449 bytes for 44 links, of which
 #### F540 · Lazy-load and @defer the Pro dashboard so rider-mode visitors do not pay for it
 
 **low** · effort M · performance · home-data · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`df73f73c`, `a2ea952c`). The Pro branch of the home page and its embedded heat grid are deferred chunks (`@defer (on immediate)`). The home routes chunk fell from 197.75 kB to 129.71 kB (42.11 kB to 29.23 kB transferred), and `/?view=pro` HTML from 262,340 B to 83,783 B and ng-state from 59,418 B to 13,227 B. A failed chunk load shows an error state with Reload and Use the Rider view buttons.
 
 **Where:** `src/app/features/home/home.page.ts:166`, `src/app/features/home/pro/pro-dashboard.component.ts:176`, `src/app/features/home/pro/pro-dashboard.component.ts:187`, `src/app/features/home/pro/pro-dashboard.component.ts:195`
 
@@ -1537,6 +1631,8 @@ Build metafile: the home page chunk contains 47,491 of its 179,284 source bytes 
 
 **low** · effort M · ssr-hydration · home-ui · partially confirmed · severity adjusted from medium
 
+**Status, performance pass 2026-11-14:** Open. No code change: this is an owner decision, because a server-side view cookie would need `Vary: Cookie` or no `s-maxage` on `/`, which splits or disables the public cache for every reader. With a stored Pro preference the page swaps from Rider to Pro on the old and the new build alike, but layout shift measured 0.0006 in 3 of 3 runs, not the audit's 0.094. The decision is recorded in `docs/components/home.md`. **Left:** revisit with cookie and `Vary` handling only if Pro usage turns out to be significant.
+
 **Where:** `src/app/features/home/data/home-view-mode.service.ts:96`, `src/app/features/home/home.page.ts:165`, `src/app/core/preferences/preferences.service.ts:259`
 
 **Problem.** The stored preference is deliberately read in afterNextRender to avoid NG0500, so the server and the first client render always use the Rider default. Any returning Pro reader without ?view=pro in the URL therefore sees the Rider board and feed painted, hydrated, then destroyed and replaced by the Pro dashboard on every visit, with a large shift and wasted work (the rider board, feed and all their effects are built and thrown away).
@@ -1562,6 +1658,8 @@ Playwright with localStorage rosak:preferences:v1 = {"viewMode":"pro"}, no ?view
 #### F555 · Defer Firebase Analytics and Auth initialization out of the startup path
 
 **low** · effort M · performance · performance · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`4a38fc43`, `8cbf0656`, `bc14bff2`). `AnalyticsService` fetches `firebase/app` and `firebase/analytics` with `import()` after the first render and an idle callback, in parallel, and sends exactly one `page_view` per navigation. The initial total fell from 729.08 kB to 681.67 kB (199.29 kB to 185.37 kB transferred), and `main` from 159.63 kB to 141.50 kB. A visit that ends within about the first second is not counted in GA4. Firebase Auth is unchanged.
 
 **Where:** `src/app/core/analytics/analytics.service.ts:44`, `src/app/core/analytics/analytics.service.ts:50`, `src/app/app.config.ts:130`, `src/app/core/auth/auth.service.ts:2`, `src/app/core/auth/auth.service.ts:89`
 
@@ -1592,6 +1690,8 @@ main.js attributed bytes: @firebase/auth 85,475; @firebase/analytics 12,159; @fi
 
 **low** · effort M · performance · profile-about-misc · partially confirmed · severity adjusted from medium
 
+**Status, performance pass 2026-11-14:** Fixed (`9a1ee04f`, `92a07090`). `/about` and `/gdpr` read their `public/<name>` document once over the Firestore REST API, so visitors load no Firestore SDK and keep no live listener open. The Firestore chunk (420,656 B raw, 127,540 B gzip) is imported only by the admin save, and a first load of either page makes 0 requests to `firestore.googleapis.com`. Static route JS fell from 709,393 B to 253,158 B on `/about` and from 677,286 B to 218,419 B on `/gdpr`. The read has a 5 s limit on the server, and a failed server read answers 503.
+
 **Where:** `src/app/features/about/about.page.ts:6-12`, `src/app/features/about/about.page.ts:164-177`, `src/app/features/gdpr/gdpr.page.ts:3`, `src/app/features/gdpr/gdpr.page.ts:52-65`, `src/app/app.routes.server.ts:28-35`
 
 **Problem.** Two pages that show a document edited by hand every few months pay about 128 KB gzipped (432 KB parsed) of Firestore SDK and keep a live listener (WebChannel connection) open for the whole visit, only to read one public document. Because the SDK is browser-only, the routes are RenderMode.Client, so /about and /gdpr return an 18 KB empty shell: crawlers that do not run JavaScript, link-preview scrapers and AdSense reviewers see no content, and the visitor sees a skeleton until the SDK has downloaded, initialised and connected. The code comment justifies Client mode by 'no SSR benefit', which misses the SEO and perceived-load cost; the rules (allow read on public/**) already permit unauthenticated REST reads.
@@ -1618,6 +1718,8 @@ Server routes: { path: "about", renderMode: RenderMode.Client }, { path: "gdpr",
 #### F574 · Do not move protobuf decoding to a Worker; shrink the decoder and lazy-load jszip/papaparse instead
 
 **low** · effort M · performance · tracker-gallery · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Fixed (`b60ac326`). `jszip` loads with `import()` alongside the archive download, and `papaparse` loads when `stops.txt` is read, so both leave the tracker chunk. The tracker shell chunk fell from 362,661 B to 246,459 B (70.00 kB to 38.12 kB transferred); the lazy chunks are 97,382 B and 19,536 B. A visitor with the service worker still downloads them, because it prefetches every `.js`, so the gain is a smaller chunk to parse.
 
 **Where:** `src/app/features/tracker/data/gtfs-realtime.service.ts:120`, `src/app/features/tracker/data/gtfs-static.service.ts:1`, `src/app/features/tracker/data/geojson-storage.service.ts:5`
 
@@ -1646,6 +1748,8 @@ Tracker chunk: gtfs-realtime-bindings 232 KB, jszip 128 KB, papaparse 26 KB (bui
 
 **low** · effort M · ssr-hydration · ui-system · partially confirmed · severity adjusted from medium · already documented
 
+**Status, performance pass 2026-11-14:** Fixed (`b4a60b22`). `InfoPopover` takes a `TemplateRef` input, `extraTpl`, instead of the projected `[popoverExtra]` slot, and no longer sets `ngSkipHydration`. The `ngskiphydration` count in the server HTML fell from 11 to 0 on `/`, from 54 to 0 on `/?view=pro` and from 39 to 0 on `/methodology`. In a development build `/` hydrates 52 components and skips none. The annotations add 1,164 B to the HTML of `/` and 517 B to its ng-state.
+
 **Where:** `src/app/ui/info-popover/info-popover.ts:136`, `src/app/ui/info-popover/info-popover.ts:190`, `src/app/features/home/line-pulse/status-info-chip.component.ts:33`, `src/app/features/spotting/line-details/line-details.page.ts:269`
 
 **Problem.** Only two consumers use the [popoverExtra] slot, but the NG0502 workaround is applied to the shared component, so all 11 popovers on the home page (hero stats, status chips, network board) and their projected triggers are discarded and re-rendered on hydration rather than hydrated, which costs DOM work and risks a repaint of the most visible content. MISTAKES.md records the trade-off (2026-10-07 / the 22-byte 500 entry); the cost is not exempted by it, since the cause is fixable.
@@ -1672,6 +1776,8 @@ SSR output of / contains 11 <app-info-popover> elements, each with ngskiphydrati
 
 **low** · effort M · performance · ui-system · partially confirmed
 
+**Status, performance pass 2026-11-14:** Fixed (`7397c3fc`, `2b225fa4`). The line-status sheet and the report chooser build their bodies on the sheet's first open and keep them after a close. On `/` the line-status sheet alone saves 31 elements, 19 text nodes and 16 comment nodes per load, and the chooser body adds about 30 elements and 5 icon components. The nav's account and module-menu sheets still build eagerly.
+
 **Where:** `src/app/ui/sheet/sheet.ts:40`, `src/app/ui/sheet/sheet.ts:53`, `src/app/features/home/home.page.ts:491`, `src/app/features/spotting/spotting-shell/spotting-shell.page.ts:56`
 
 **Problem.** The class comment says the panel is 'not rendered-but-hidden' until first open, but content projected through ng-content is created and change-detected by its declaring view whether or not the slot renders. So the report form (about 17 KB of JS, signal forms, combobox, photo picker) and other sheet bodies are constructed on home and spotting pages for users who never open them, and a template reference such as #reportFormRef is what forces it for the footer.
@@ -1696,6 +1802,8 @@ _Original suggestion (corrected by the verifier):_ Let sheets take lazy content:
 #### F600 · Use a WebGL point layer or clustering instead of one DOM Marker and Popup per vehicle
 
 **low** · effort L · performance · tracker-gallery · partially confirmed · severity adjusted from medium
+
+**Status, performance pass 2026-11-14:** Partly fixed (`7c0c18aa`, `ef687f72`). Each vehicle's popup is created empty and builds its content when it opens, from the newest feed, and a popup that is open during a poll is reopened after the redraw. The new e2e test for an open popup surviving a refresh passes 3 of 3 runs on the new code and fails on the old controller. **Left:** a single `PointLayer` or clustering waits until feed sizes justify it, and ghost vehicles are out of scope (they live in `features/tracker/data/**`).
 
 **Where:** `src/app/features/tracker/map/rt-marker-layer.controller.ts:58`, `src/app/features/tracker/map/vehicle-marker-icon.ts:38`, `src/app/features/tracker/map/vehicle-marker-icon.ts:39`
 
