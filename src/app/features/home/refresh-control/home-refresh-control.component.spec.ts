@@ -1535,11 +1535,13 @@ describe("HomeRefreshControlComponent (real HomeStore ordering)", () => {
 });
 
 /**
- * The same component on the SERVER platform, against the store state a server render really has: the
- * beat never starts there, so `secondsRemaining` stays 0 while `intervalMs` is the 30s default. This is
- * the markup curl sees, and what the reader sees before the page hydrates.
+ * The same component on the SERVER PLATFORM (`PLATFORM_ID` "server" in the jsdom TestBed), against the
+ * store state a server render really has: the beat never starts there, so `secondsRemaining` stays 0
+ * while `intervalMs` is the 30s default. A fast check of the platform guards, NOT a server render: it
+ * produces no HTML and no serialized TransferState. The markup curl sees is rendered through the real
+ * server path in `home-refresh-control.component.server.spec.ts`.
  */
-describe("HomeRefreshControlComponent (server render)", () => {
+describe("HomeRefreshControlComponent (server platform, mocked store)", () => {
   let fixture: ComponentFixture<HomeRefreshControlComponent>;
 
   beforeEach(async () => {

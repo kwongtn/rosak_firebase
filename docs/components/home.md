@@ -900,6 +900,11 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
     `Date.now()`. A client-side navigation to `/` has no server time and stamps now, which is exact. The
     control never touches TransferState on the server (the store writes it there). No post-hydration
     reload is added to refresh the data: the stamp states the age rather than hiding it.
+  - Specs: the jsdom `home-refresh-control.component.spec.ts` (state machine, stamp, Last Week) and
+    `home-refresh-control.component.server.spec.ts`, which renders the control with the real
+    `HomeStore` through the real server path (`renderOnServer`): the serialized label is `invisible` and
+    never `0s`, no ring, and the serialized TransferState carries `home-server-fetched-at` (none when
+    the server's reads failed).
 
 ### Network board (`line-pulse/network-board.component.ts`)
 
