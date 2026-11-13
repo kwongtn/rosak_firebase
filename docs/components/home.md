@@ -881,8 +881,9 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
     limit: a tooltip left open across a whole beat does not re-render on its own.
   - The stamp is also set at **mount** when the store is already idle — the pristine fetch often settles
     BEFORE the control's effect first runs (warm cache, local API, late hydration), leaving `—` until
-    the first beat. Guarded on `!isRefreshing && !pristineInitialLoad && !hasError()` (a failed first
-    paint is not an update); a loading-at-mount page stamps through the pristine settle.
+    the first beat. Guarded on `!isRefreshing && !pristineInitialLoad`, and it stamps only while
+    `!hasError()` (a failed first paint is not an update); a loading-at-mount page stamps through the
+    pristine settle, under the same `hasError()` rule.
   - 🔴 **The first load's stamp is the SERVER's fetch time on a server-rendered page**
     (`_initialLoadStamp()`: `_serverFetchedAt ?? Date.now()`, used at both of the stamps above).
     `_serverFetchedAt` is `HOME_SERVER_FETCHED_AT` read out of TransferState, and removed, in the
