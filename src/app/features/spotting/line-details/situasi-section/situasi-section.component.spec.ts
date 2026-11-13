@@ -1,8 +1,8 @@
-import { provideZonelessChangeDetection } from "@angular/core";
+import { ApplicationRef, provideZonelessChangeDetection } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
-import { Router } from "@angular/router";
+import { Router, provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../../../core/auth/auth.service";
@@ -262,5 +262,62 @@ describe("SituasiSectionComponent polling", () => {
     vi.advanceTimersByTime(30_000);
     TestBed.tick();
     httpMock.expectOne(isLinksRequest).flush({ data: linksData([]) });
+  });
+});
+
+describe("SituasiSectionComponent (kept alive behind other pages)", () => {
+  it("reads again only for the line whose details page is shown again", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SituasiSectionComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: "**", children: [] }]),
+        {
+          provide: AuthService,
+          useValue: { isLoggedIn: () => false, isAdmin: () => false, user: () => null },
+        },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
+    const linksReads = (lineId: string) =>
+      httpMock.match(
+        (r) =>
+          r.method === "POST" &&
+          r.body.query.includes("PublicSocialMediaLinks") &&
+          r.body.variables.lineId === lineId,
+      );
+
+    // Two details pages that the router keeps after navigation: both hear every navigation.
+    for (const lineId of ["4", "6"]) {
+      const fixture = TestBed.createComponent(SituasiSectionComponent);
+      fixture.componentRef.setInput("lineId", lineId);
+      fixture.detectChanges();
+    }
+    TestBed.tick();
+    for (const lineId of ["4", "6"]) {
+      linksReads(lineId)[0].flush({ data: linksData([]) });
+    }
+    await TestBed.inject(ApplicationRef).whenStable();
+    // The first navigation each page sees is its own creation.
+    await router.navigateByUrl("/spotting/4/details/situasi");
+    await router.navigateByUrl("/elsewhere");
+
+    await router.navigateByUrl("/spotting/6/details/situasi");
+    TestBed.tick();
+    expect(linksReads("4")).toHaveLength(0);
+    linksReads("6")[0].flush({ data: linksData([]) });
+
+    // Line 6's details are another line's, not this one's own route, so this is a return for line 4.
+    await router.navigateByUrl("/spotting/4/details/situasi");
+    TestBed.tick();
+    expect(linksReads("6")).toHaveLength(0);
+    const returned = linksReads("4");
+    expect(returned).toHaveLength(1);
+    returned[0].flush({ data: linksData([]) });
+    await TestBed.inject(ApplicationRef).whenStable();
+    httpMock.verify();
   });
 });

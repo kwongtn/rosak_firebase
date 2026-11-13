@@ -274,6 +274,75 @@ describe("LineOverviewPage", () => {
   });
 });
 
+describe("LineOverviewPage (kept alive behind other pages)", () => {
+  const LINE_SIX: Line = { id: "6", code: "AGL", displayName: "Ampang Line", status: "ACTIVE" };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  it("asks again for the fleet of only the line whose overview is shown again", async () => {
+    // Only the clock, so a read can be "old" without waiting: both lines' reads are, below.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    TestBed.overrideComponent(LineOverviewPage, { set: { template: "", imports: [] } });
+    await TestBed.configureTestingModule({
+      imports: [LineOverviewPage],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: "**", children: [] }]),
+        {
+          provide: SpottingLinesStore,
+          useValue: {
+            isLoading: signal(false),
+            lines: signal([LINE, LINE_SIX]),
+            firstLineId: signal(LINE.id),
+            lineById: (id: string) => [LINE, LINE_SIX].find((line) => line.id === id),
+          },
+        },
+      ],
+    }).compileComponents();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
+    const fleetRequests = (lineId: string): TestRequest[] =>
+      httpMock.match(
+        (r) =>
+          r.method === "POST" &&
+          r.body.query.includes("VehicleTypesByLine") &&
+          r.body.variables.lineId === lineId,
+      );
+
+    // Two overviews that the router keeps after navigation: both hear every navigation.
+    for (const lineId of [LINE.id, LINE_SIX.id]) {
+      const fixture = TestBed.createComponent(LineOverviewPage);
+      fixture.componentRef.setInput("lineId", lineId);
+      fixture.detectChanges();
+    }
+    TestBed.tick();
+    for (const lineId of [LINE.id, LINE_SIX.id]) {
+      fleetRequests(lineId)[0].flush({ data: { vehicleTypes: [] } });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    TestBed.tick();
+    // The first navigation each page sees is its own creation.
+    await router.navigateByUrl("/spotting/4");
+    await router.navigateByUrl("/elsewhere");
+
+    vi.setSystemTime(Date.now() + FLEET_MAX_AGE_MS + 1_000);
+    await router.navigateByUrl("/spotting/6");
+    TestBed.tick();
+    expect(fleetRequests("4")).toHaveLength(0);
+    expect(fleetRequests("6")).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + FLEET_MAX_AGE_MS + 1_000);
+    await router.navigateByUrl("/spotting/4");
+    TestBed.tick();
+    expect(fleetRequests("6")).toHaveLength(0);
+    expect(fleetRequests("4")).toHaveLength(1);
+  });
+});
+
 describe("LineOverviewPage (vehicle types below the first)", () => {
   function vehicleType(id: string, vehicleIds: string[]): VehicleType {
     return {
