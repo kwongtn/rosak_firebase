@@ -92,6 +92,14 @@ describe("InsidenSectionComponent", () => {
     return root().querySelector<HTMLButtonElement>('[data-testid="show-more-incidents"]');
   }
 
+  function button(label: string): HTMLButtonElement | undefined {
+    return [...root().querySelectorAll("button")].find((candidate) =>
+      candidate.textContent?.includes(label),
+    );
+  }
+
+  const failure = { status: 500, statusText: "Server Error" };
+
   /** The cards read once it is sent (it follows the ids read's answer). */
   async function nextCardsRead(): Promise<TestRequest> {
     const found: TestRequest[] = [];
@@ -182,14 +190,106 @@ describe("InsidenSectionComponent", () => {
     const select = root().querySelector("select") as HTMLSelectElement;
     expect(select.value).toBe("120000");
 
-    [...root().querySelectorAll("button")]
-      .find((button) => button.textContent?.includes("Refresh now"))
-      ?.click();
+    button("Refresh now")?.click();
     TestBed.tick();
     httpMock.expectOne(isRefsRead).flush({ data: { calendarIncidents: refs(3) } });
     httpMock.expectOne(isCardsRead).flush({
       data: { calendarIncidents: ["3", "2", "1"].map(fullIncident) },
     });
     await fixture.whenStable();
+  });
+
+  it("skips the refresh beat while the details route is not the active one, and reads again on return", async () => {
+    await answerCards(await bootWith(refs(3)));
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl("/spotting/4");
+    button("Refresh now")?.click();
+    TestBed.tick();
+    httpMock.expectNone(isRefsRead);
+    httpMock.expectNone(isCardsRead);
+
+    await router.navigateByUrl("/spotting/4/details/insiden");
+    TestBed.tick();
+    httpMock.expectOne(isRefsRead).flush({ data: { calendarIncidents: refs(3) } });
+    httpMock.expectOne(isCardsRead).flush({
+      data: { calendarIncidents: ["3", "2", "1"].map(fullIncident) },
+    });
+    await fixture.whenStable();
+  });
+
+  it("starts again from one page when the line changes", async () => {
+    await answerCards(await bootWith(refs(25)));
+    showMoreButton()?.click();
+    await answerCards(await nextCardsRead());
+    expect(cardIds()).toHaveLength(20);
+
+    fixture.componentRef.setInput("lineId", "6");
+    fixture.detectChanges();
+    TestBed.tick();
+    const idsRead = httpMock.expectOne(isRefsRead);
+    expect(idsRead.request.body.variables).toEqual({ lineId: "6" });
+    idsRead.flush({ data: { calendarIncidents: refs(25) } });
+    const cards = await nextCardsRead();
+
+    expect(idsOf(cards.request.body.variables.filters)).toHaveLength(10);
+    await answerCards(cards);
+    expect(cardIds()).toHaveLength(10);
+    expect(showMoreButton()?.textContent?.trim()).toBe("Show more (15 left)");
+  });
+
+  it("stops at 200 cards and says where the older incidents are", async () => {
+    await answerCards(await bootWith(refs(250)));
+
+    // Nineteen more pages: 10 -> 200. The API refuses an id chain from about 480 ids.
+    for (let page = 1; page < 20; page++) {
+      showMoreButton()?.click();
+      await answerCards(await nextCardsRead());
+    }
+
+    expect(cardIds()).toHaveLength(200);
+    expect(showMoreButton()).toBeNull();
+    expect(
+      root().querySelector('[data-testid="incidents-capped"]')?.textContent?.replace(/\s+/g, " "),
+    ).toContain("Showing the first 200 of 250 incidents.");
+  });
+
+  describe("when a read fails", () => {
+    it("shows a retry banner when the ids cannot be read, and Try Now reads them again", async () => {
+      httpMock.expectOne(isRefsRead).flush({ message: "boom" }, failure);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(root().textContent).toContain("Couldn't load incidents for this line.");
+      expect(root().querySelector('[data-testid="incident-card-loading"]')).toBeNull();
+
+      button("Try Now")?.click();
+      TestBed.tick();
+      const idsRead = httpMock.expectOne(isRefsRead);
+      idsRead.flush({ data: { calendarIncidents: refs(3) } });
+      await answerCards(await nextCardsRead());
+
+      expect(root().textContent).not.toContain("Couldn't load incidents for this line.");
+      expect(cardIds()).toHaveLength(3);
+    });
+
+    it("keeps the cards on screen under a banner when a later cards read fails, and Try Now reads it again", async () => {
+      await answerCards(await bootWith(refs(25)));
+      showMoreButton()?.click();
+      (await nextCardsRead()).flush({ message: "boom" }, failure);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(root().textContent).toContain("Couldn't load these incidents.");
+      expect(cardIds()).toHaveLength(10);
+      expect(root().querySelectorAll('[data-testid="incident-card-loading"]')).toHaveLength(10);
+
+      button("Try Now")?.click();
+      TestBed.tick();
+      await answerCards(await nextCardsRead());
+
+      expect(root().textContent).not.toContain("Couldn't load these incidents.");
+      expect(cardIds()).toHaveLength(20);
+    });
   });
 });

@@ -20,6 +20,13 @@ import { incidentIdsFilter, orderLineIncidents } from "./insiden-section.util";
 /** How many cards the tab shows at first, and how many more each "Show more" adds. */
 const CARD_PAGE_SIZE = 10;
 
+/** The most cards the tab shows (a multiple of `CARD_PAGE_SIZE`). The cards read names every shown
+ * id as one nested `OR` chain, which the API refuses from about 480 ids ("maximum recursion depth
+ * exceeded"; 450 answer, local API). The busiest line has 104 incidents.
+ * shortcut: the tab stops at this many cards, the older ones are on the /insiden calendar; read the
+ * cards a page of ids at a time if a line ever needs more. */
+const MAX_CARDS = 200;
+
 /** The tab's default refresh. A line's incidents change slowly, and each beat reads two documents. */
 const DEFAULT_REFRESH_MS = 120_000;
 
@@ -135,16 +142,23 @@ function optionValueToRefreshInterval(value: string): number | null {
           }
         </div>
         @if (total() > shown()) {
-          <button
-            hlmBtn
-            variant="outline"
-            size="sm"
-            class="self-start"
-            data-testid="show-more-incidents"
-            (click)="showMore()"
-          >
-            Show more ({{ total() - shown() }} left)
-          </button>
+          @if (shown() < MAX_CARDS) {
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              class="self-start"
+              data-testid="show-more-incidents"
+              (click)="showMore()"
+            >
+              Show more ({{ total() - shown() }} left)
+            </button>
+          } @else {
+            <p class="text-muted-foreground text-sm" data-testid="incidents-capped">
+              Showing the first {{ MAX_CARDS }} of {{ total() }} incidents. The older ones are on
+              the Insiden calendar.
+            </p>
+          }
         }
       }
     </div>
@@ -154,6 +168,7 @@ export class InsidenSectionComponent {
   readonly lineId = input.required<string>();
 
   protected readonly REFRESH_INTERVAL_OPTIONS = REFRESH_INTERVAL_OPTIONS;
+  protected readonly MAX_CARDS = MAX_CARDS;
 
   /** The line's incidents as ids and dates, narrowed to the line by the API. */
   protected readonly refsResource = graphqlResource<LineIncidentIdsQueryData>(() => ({
@@ -174,7 +189,8 @@ export class InsidenSectionComponent {
     computation: () => CARD_PAGE_SIZE,
   });
   protected readonly shownRefs = computed(() => this.ordered()?.slice(0, this.shown()) ?? []);
-  /** Compared by value, so a refresh that leaves the shown ids alone does not read the cards again. */
+  /** Compared by value: a refresh reads the cards once (`reload()`), and when its ids answer leaves the
+   * shown ids alone, that answer does not make a second cards read. */
   private readonly shownIds = computed(() => this.shownRefs().map((ref) => ref.id), {
     equal: (a, b) => a.join() === b.join(),
   });
