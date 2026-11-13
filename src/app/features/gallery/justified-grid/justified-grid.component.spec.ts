@@ -69,6 +69,20 @@ describe("JustifiedGridComponent", () => {
     );
   });
 
+  it("offers the m file alone while told to use thumbnails only, and the sizes again after", () => {
+    fixture.componentRef.setInput("thumbnailsOnly", true);
+    const [img] = images(render([photo("a", 3000, 4000)]));
+    expect(img.getAttribute("src")).toBe("https://i.imgur.com/am.jpg");
+    expect(img.hasAttribute("srcset")).toBe(false);
+    expect(img.hasAttribute("sizes")).toBe(false);
+
+    fixture.componentRef.setInput("thumbnailsOnly", false);
+    fixture.detectChanges();
+    expect(img.getAttribute("srcset")).toBe(
+      "https://i.imgur.com/am.jpg 240w, https://i.imgur.com/al.jpg 480w",
+    );
+  });
+
   it("never offers the h size, which would cost a thumbnail twice the bytes of l", () => {
     const root = render([photo("a", 4000, 3000)]);
 

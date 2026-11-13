@@ -67,6 +67,9 @@ export class JustifiedGridComponent {
    * pass it only to the grid holding the page's top photos (about its first row), which are LCP
    * candidates; every other photo stays lazy. */
   readonly eagerCount = input(0);
+  /** Offer the `m` file alone, with no `srcset` of the sharper sizes: for a page that needs the
+   * bandwidth for something else, as the one behind a shared photo does. */
+  readonly thumbnailsOnly = input(false);
   readonly imageClick = output<MediaNode>();
 
   protected readonly GAP = GAP;
@@ -81,7 +84,10 @@ export class JustifiedGridComponent {
         aspect,
         label: mediaLabel(item),
         src: url ? imgurFit(url, item.width, item.height, "m") : NOT_FOUND,
-        srcset: url ? imgurSrcset(url, item.width, item.height, TILE_SIZES) : null,
+        srcset:
+          url && !this.thumbnailsOnly()
+            ? imgurSrcset(url, item.width, item.height, TILE_SIZES)
+            : null,
         sizes: `(max-width: ${basis}px) 100vw, ${basis}px`,
       };
     }),

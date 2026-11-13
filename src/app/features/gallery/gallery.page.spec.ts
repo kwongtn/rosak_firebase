@@ -374,6 +374,78 @@ describe("GalleryPage deep link", () => {
       expect(images.some((img) => img.hasAttribute("fetchpriority"))).toBe(false);
       expect(viewerOf(fixture)?.querySelector("img")?.getAttribute("fetchpriority")).toBe("high");
     });
+
+    it("keeps the grid behind a shared photo at the m size, so the photo has the bandwidth", async () => {
+      const fixture = createPage("server", "g2");
+      mediaByIdRequest().flush({ data: { media: six[2] } });
+      feedRequest().flush(feedOf(six));
+      await settle(fixture);
+
+      const images = gridImages(fixture);
+      expect(images).toHaveLength(6);
+      expect(images.map((img) => img.getAttribute("src"))).toEqual(
+        six.map((_, i) => `https://i.imgur.com/g${i}m.jpg`),
+      );
+      expect(images.some((img) => img.hasAttribute("srcset") || img.hasAttribute("sizes"))).toBe(
+        false,
+      );
+    });
+
+    it("holds the grid back from the first render of a shared link, while its photo is still on the way", async () => {
+      const fixture = createPage("server", "g2");
+      feedRequest().flush(feedOf(six));
+      await settle(fixture);
+
+      // The browser's first pass looks like this: the photo's own request is open, so there is no
+      // viewer yet, and the grid has to be what it will be (and what the server sent) all along.
+      const held = (): boolean =>
+        gridImages(fixture).every(
+          (img) =>
+            img.getAttribute("loading") === "lazy" &&
+            !img.hasAttribute("srcset") &&
+            !img.hasAttribute("fetchpriority"),
+        );
+      expect(viewerOf(fixture)).toBeNull();
+      expect(gridImages(fixture)).toHaveLength(6);
+      expect(held()).toBe(true);
+
+      mediaByIdRequest().flush({ data: { media: six[2] } });
+      await settle(fixture);
+      expect(viewerOf(fixture)).not.toBeNull();
+      expect(held()).toBe(true);
+    });
+
+    it("gives the grid its sharper sizes when the shared photo is closed, for good", async () => {
+      const fixture = createPage("server", "g2");
+      mediaByIdRequest().flush({ data: { media: six[2] } });
+      feedRequest().flush(feedOf(six));
+      await settle(fixture);
+
+      // The route after Close (or Back): no photo.
+      fixture.componentRef.setInput("mediaId", undefined);
+      await settle(fixture);
+      expect(viewerOf(fixture)).toBeNull();
+      expect(gridImages(fixture).every((img) => img.hasAttribute("srcset"))).toBe(true);
+
+      // A photo opened later (Forward, or a click) leaves the tiles as they are.
+      fixture.componentRef.setInput("mediaId", "g3");
+      await settle(fixture);
+      expect(viewerOf(fixture)).not.toBeNull();
+      expect(gridImages(fixture).every((img) => img.hasAttribute("srcset"))).toBe(true);
+    });
+
+    it("does not take the sizes from a grid whose photo is opened after the page", async () => {
+      const fixture = createPage("server");
+      feedRequest().flush(feedOf(six));
+      await settle(fixture);
+      expect(gridImages(fixture).every((img) => img.hasAttribute("srcset"))).toBe(true);
+
+      fixture.componentRef.setInput("mediaId", "g2");
+      await settle(fixture);
+
+      expect(viewerOf(fixture)).not.toBeNull();
+      expect(gridImages(fixture).every((img) => img.hasAttribute("srcset"))).toBe(true);
+    });
   });
 
   it("shows the not-found toast and falls back to /gallery when there is no such photo", async () => {

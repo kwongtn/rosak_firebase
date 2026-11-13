@@ -23,7 +23,8 @@
               <h2 class="text-lg font-semibold">{{ group.year }}</h2>
               <app-justified-grid
                 [items]="group.items"
-                [eagerCount]="$first && !selectedMedia() ? eagerImageCount : 0"
+                [eagerCount]="$first && !sharedLanding() ? eagerImageCount : 0"
+                [thumbnailsOnly]="sharedLanding()"
                 (imageClick)="onOpenMedia($event)"
               />
             </section>

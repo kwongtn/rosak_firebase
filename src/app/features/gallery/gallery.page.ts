@@ -113,6 +113,13 @@ export class GalleryPage {
   protected readonly skeletonRowHeight = TARGET_ROW_HEIGHT;
   protected readonly eagerImageCount = EAGER_IMAGE_COUNT;
   protected readonly selectedMedia = signal<MediaNode | null>(null);
+  /** True from a shared link's first render until its photo is closed. The link lands on one photo
+   * over a grid nobody has looked at, so that grid stays at the thumbnail size and lazy: its 24 tiles
+   * would otherwise take the sharper `l` (about 1.6 MB on a 2x or 3x screen) next to the photo's
+   * 0.2 MB. A photo opened from the grid, or later by Back or Forward, never sets it: those tiles are
+   * on screen already, and taking their sizes away would only fetch them again. */
+  protected readonly sharedLanding = signal(false);
+  private landed = false;
 
   protected readonly footerEndSlotId = resolveAdSlot("footerEnd");
   protected readonly footerEndRightSlotId = resolveAdSlot("footerEndRight");
@@ -194,10 +201,16 @@ export class GalleryPage {
     effect(() => {
       const id = this.mediaIdParam();
       untracked(() => {
+        // The first route the page sees decides it (see `sharedLanding`); closing ends it for good.
+        if (!this.landed) {
+          this.landed = true;
+          this.sharedLanding.set(!!id);
+        }
         if (id) {
           this.openMediaById(id);
         } else {
           this.selectedMedia.set(null);
+          this.sharedLanding.set(false);
         }
       });
     });
