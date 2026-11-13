@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
 import {
   FLEET_FAVOURITES_COUNT,
   GET_FLEET_PROGRESS_QUERY,
@@ -69,10 +70,25 @@ describe("profile queries", () => {
   it("asks for nothing a history row and the export do not read: no isMine, no vehicle status", () => {
     // `isMine` is always true on the owner's list and false on a public one, and the row shows the
     // spotting's own status, not the vehicle's. Both rode every page of 20 rows (about 820 bytes).
-    for (const query of [GET_MY_EVENTS_QUERY, GET_PUBLIC_USER_QUERY]) {
-      expect(flat(query)).not.toMatch(/\bisMine\b/);
-      expect(flat(query)).not.toMatch(/vehicle \{ id status\b/);
-    }
+    // The lists are exact, so no other field slips in.
+    const row = ["id", "spottingDate", "notes", "created", "status", "type", "runNumber"];
+    expect(selectedUnder(GET_MY_EVENTS_QUERY, "events")).toEqual([
+      ...row,
+      "mediaCount",
+      "originStation",
+      "destinationStation",
+      "vehicle",
+    ]);
+    expect(selectedUnder(GET_PUBLIC_USER_QUERY, "publicUser", "spottings")).toEqual([
+      ...row,
+      "mediaCount",
+      "vehicle",
+    ]);
+    const vehicle = ["id", "identificationNo", "vehicleType", "lines"];
+    expect(selectedUnder(GET_MY_EVENTS_QUERY, "events", "vehicle")).toEqual(vehicle);
+    expect(selectedUnder(GET_PUBLIC_USER_QUERY, "publicUser", "spottings", "vehicle")).toEqual(
+      vehicle,
+    );
   });
 
   it("selects the origin and destination stations the export writes, on the owner's history only", () => {
