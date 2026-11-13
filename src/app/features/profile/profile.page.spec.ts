@@ -301,6 +301,39 @@ describe("ProfilePage", () => {
 
       expect(history()?.historyPublic).toBe(false);
     });
+
+    it("create a visitor's history again for the next profile, and never point the loaded one at it", async () => {
+      // MySpottingsComponent reads its profile once per instance, so a list that stayed mounted
+      // across /profile/A -> /profile/B would keep A's rows under B's name.
+      requestMock.mockResolvedValueOnce(publicResponse("Alice", true));
+      await mount("alice");
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(history()).not.toBeNull();
+      });
+      const alices = history();
+      expect(alices?.profileId).toBe("alice");
+
+      const bob = deferred<GetPublicUserData>();
+      requestMock.mockReturnValueOnce(bob.promise);
+      fixture.componentRef.setInput("id", "bob");
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+      fixture.detectChanges();
+
+      // While Bob's profile is in flight Alice's list is gone, and was never handed Bob's id.
+      expect(history()).toBeNull();
+      expect(alices?.profileId).toBe("alice");
+
+      bob.resolve(publicResponse("Bob", true));
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(history()).not.toBeNull();
+      });
+      expect(history()).not.toBe(alices);
+      expect(history()?.profileId).toBe("bob");
+      expect(alices?.profileId).toBe("alice");
+    });
   });
 
   it("reloads when the id input changes while the page stays mounted", async () => {
