@@ -1,8 +1,9 @@
 /**
  * GraphQL document + hand-written types for the front page's line pulse list — the network
  * board's read. Field names are copied verbatim from the deployed Strawberry schema (the
- * backend is the source of truth); no codegen, no `gql` tag. Split out of the former
- * monolithic `home.queries.ts`.
+ * backend is the source of truth); no codegen, and the document is written with the `gql` tag
+ * (`core/graphql/gql.ts`), which only minifies it. Split out of the former monolithic
+ * `home.queries.ts`.
  */
 
 import { gql } from "../../../core/graphql/gql";

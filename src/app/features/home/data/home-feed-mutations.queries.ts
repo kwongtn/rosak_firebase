@@ -18,9 +18,9 @@ import type { PassengerStatus } from "./home.queries";
  *
  * It used to mirror `FEED_QUERY`'s node selection (five levels, edit tags and all) on the argument
  * that the payload's type is `FeedLink`. That type is a hand-written mirror, so the document, not the
- * schema, decides the shape; the tree cost 9.2 kB of query text on every submit (135 bytes as
- * posted now) for a value that was never read. A host that ever renders the payload must select
- * what it renders.
+ * schema, decides the shape; the tree cost 9.2 kB of query text on every submit (135 bytes of
+ * document text now) for a value that was never read. A host that ever renders the payload must
+ * select what it renders.
  */
 export const SUBMIT_FEED_LINK_MUTATION = gql`
   mutation SubmitFeedLink($input: FeedLinkInput!) {
