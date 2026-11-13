@@ -464,8 +464,10 @@ after adding a dependency to the eager graph.
   interceptor package (839.88 kB before it).
 - F120 moved markdown and reCAPTCHA out of `main` (2026-11-13, `npx ng build --stats-json` on the
   staging tip after the tracker package, then on the branch):
-  `Initial total | 828.55 kB | 223.65 kB` became `729.10 kB | 199.37 kB`, and `main` went from
-  259.10 kB to 159.66 kB. The other initial files did not change. By the metafile's
+  `Initial total | 828.55 kB | 223.65 kB` became `729.10 kB | 199.37 kB` (the raw total repeats
+  from build to build; the transfer size moves by about 0.03 kB with the build-info hash, and four
+  builds of the branch printed 199.34 to 199.37 kB), and `main` went from 259.10 kB to 159.66 kB.
+  The other initial files did not change. By the metafile's
   `bytesInOutput`, `main` held 53,313 bytes of `marked`, 15,878 of `ngx-markdown`, 47,957 of
   `@angular/forms` and 4,052 of `ng-recaptcha-2` before, and none of them after.
 - Lazy after F120: `ngx-markdown` and `marked` share one chunk with `IncidentCardComponent`
