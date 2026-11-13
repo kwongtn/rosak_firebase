@@ -37,7 +37,7 @@ const INDEX_HTML_TAGS: Record<string, string>[] = [
 ];
 
 const NO_MEDIAS: MediasFeedQueryData = {
-  medias: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, edges: [] },
+  medias: { pageInfo: { hasNextPage: false, endCursor: null }, edges: [] },
 };
 
 const PHOTO_URL = "https://i.imgur.com/m1.jpg";
@@ -136,7 +136,6 @@ describe("GalleryPage year jump", () => {
       .flush({
         data: {
           medias: {
-            totalCount: 1,
             pageInfo: { hasNextPage: false, endCursor: null },
             edges: [{ cursor: "c1", node }],
           },
@@ -238,7 +237,6 @@ function feedOf(
   return {
     data: {
       medias: {
-        totalCount: nodes.length,
         pageInfo: { hasNextPage, endCursor: nodes.length ? `c${offset + nodes.length}` : null },
         edges: nodes.map((node, i) => ({ cursor: `c${offset + i + 1}`, node })),
       },

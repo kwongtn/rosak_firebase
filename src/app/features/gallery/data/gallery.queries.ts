@@ -16,7 +16,6 @@ import { gql } from "../../../core/graphql/gql";
 export const MEDIAS_QUERY = gql`
   query MediasFeed($first: Int!, $after: String, $filters: MediaFilter) {
     medias(first: $first, after: $after, filters: $filters, order: { created: DESC }) {
-      totalCount
       pageInfo {
         hasNextPage
         endCursor
@@ -60,7 +59,6 @@ export interface MediaNode {
 
 export interface MediasFeedQueryData {
   medias: {
-    totalCount: number | null;
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
     edges: Array<{ cursor: string; node: MediaNode }>;
   };
