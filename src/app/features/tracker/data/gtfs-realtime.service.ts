@@ -31,7 +31,8 @@ export interface RtSourceConfig {
  * same rule as `PollingSource` (core/polling/polling-source.ts): on the return to visible, a
  * deadline that passed while hidden fetches once, and one still ahead is re-armed for the time
  * that remains. A hidden tab therefore costs no requests and no wakeups. The 1 s countdown ticker
- * runs only while a poll is actually pending: not for "Do not refresh", not while hidden.
+ * runs from the moment a poll is scheduled until the next one replaces it (so through that poll's
+ * fetch): never for "Do not refresh", never while hidden.
  */
 export class RtSource {
   private refreshIntervalMs: RefreshIntervalMs;
@@ -89,7 +90,9 @@ export class RtSource {
   /** Stops all timers without discarding any state (feed data, error, attempt count) — for
    * navigating away from /tracker, not for permanently discarding this source (that's just
    * dropping the reference; nothing here needs an explicit destroy beyond this). Also stops
-   * following the document's visibility, so a paused source never wakes up on its own. */
+   * following the document's visibility, so the tab becoming visible does not wake a paused
+   * source (a fetch already in flight still re-arms the poll when it lands: see the F148 case in
+   * gtfs-realtime.service.spec.ts). */
   pause(): void {
     this.doc?.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.stopTimers();
