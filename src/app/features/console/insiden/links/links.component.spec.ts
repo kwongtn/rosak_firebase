@@ -1589,6 +1589,33 @@ describe("SocialMediaLinksComponent", () => {
     expect(callsFor("socialMediaLinks")).toHaveLength(0);
   });
 
+  it("markCompleted judges the row on the loaded copy, not on an older copy the caller holds", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    await switchToAllView();
+    requestMock.mockClear();
+    answerWrites();
+    const done = makeLink({
+      id: "done",
+      completed: true,
+      completedAt: "2026-08-02T12:00:00",
+      completedBy: "Zul",
+    });
+    await renderRows([done]);
+
+    // The detail sheet's copy is as old as the moment it opened, so it can still read pending.
+    await component.markCompleted({
+      ...done,
+      completed: false,
+      completedAt: null,
+      completedBy: null,
+    });
+
+    // The server kept the first completion (the mutation is a no-op on a done row); so does the patch.
+    expect(component.links()).toEqual([done]);
+    expect(completeCalls()).toHaveLength(1);
+  });
+
   it("keeps the list untouched when the mutation fails", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();

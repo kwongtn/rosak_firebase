@@ -348,7 +348,7 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
       let completion: Partial<SocialMediaLinkRow> = {};
       try {
         await sendMarkCompleted(link);
-        completion = completionPatch(link);
+        completion = completionPatch(link.id);
       } catch (err) {
         toast.error(
           "Link approved, but not marked completed",
@@ -482,13 +482,15 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
   }
 
   /** What the server holds for the row after `markSocialMediaLinkCompleted`: completed now,
-   *  unless it already was (the mutation is a no-op then and keeps the first completion). The
-   *  mutation answers only `ok`, so `completedAt` is the Kuala Lumpur wall clock of this moment (a
-   *  naive minute, which is all the detail sheet prints) and `completedBy` stays as it was: the
-   *  completing admin's backend nickname is not known on this page, so the detail sheet names them
-   *  from the next load. */
-  function completionPatch(link: SocialMediaLinkRow): Partial<SocialMediaLinkRow> {
-    return link.completed ? {} : { completed: true, completedAt: klDateTimeLocal() };
+   *  unless it already was (the mutation is a no-op then and keeps the first completion). That is
+   *  judged on the LOADED row, never on the caller's copy: the detail sheet hands in its own, which
+   *  is as old as the moment the sheet opened. The mutation answers only `ok`, so `completedAt` is
+   *  the Kuala Lumpur wall clock of this moment (a naive minute, which is all the detail sheet
+   *  prints) and `completedBy` stays as it was: the completing admin's backend nickname is not
+   *  known on this page, so the detail sheet names them from the next load. */
+  function completionPatch(id: string): Partial<SocialMediaLinkRow> {
+    const loaded = queue.links().find((row) => row.id === id);
+    return loaded?.completed ? {} : { completed: true, completedAt: klDateTimeLocal() };
   }
 
   /** The single-request status-change path (Hide and Unhide). Shared so the
@@ -533,7 +535,7 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
     try {
       await sendMarkCompleted(link);
       toast.success("Link marked completed", link.url);
-      queue.patchLink(link.id, completionPatch(link));
+      queue.patchLink(link.id, completionPatch(link.id));
       return true;
     } catch (err) {
       toast.error("Couldn't mark completed", err instanceof Error ? err.message : "Unknown error");
