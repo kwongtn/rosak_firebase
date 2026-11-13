@@ -106,3 +106,49 @@ describe("test hygiene: spec files share a worker", () => {
     });
   });
 });
+
+/**
+ * `@antv/l7` is a barrel that re-exports every map adapter and is marked `sideEffects`, so one
+ * import from it bundles MapLibre GL, AMap and the rest next to the Mapbox GL the tracker runs:
+ * about 1 MB raw in the tracker map chunk (F272). L7 is imported per package instead
+ * (`@antv/l7-scene`, `@antv/l7-layers`, `@antv/l7-component`, `@antv/l7-maps/mapbox`).
+ */
+const L7_BARREL = /(?:\bfrom\s+|\bimport\s*\(?\s*)["']@antv\/l7["']/;
+
+/** Whether a source file imports the `@antv/l7` barrel; a comment line never counts. */
+function importsL7Barrel(source: string): boolean {
+  return source.split("\n").some((line) => !COMMENT.test(line) && L7_BARREL.test(line));
+}
+
+describe("bundle hygiene: L7 is imported per package", () => {
+  it("finds no import of the @antv/l7 barrel in the app", () => {
+    const sources = fs
+      .readdirSync("src", { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".spec.ts"));
+
+    // The walk has to see the tree, or the check below passes on an empty list.
+    expect(sources.length).toBeGreaterThan(100);
+    expect(
+      sources.filter((file) => importsL7Barrel(fs.readFileSync(`src/${file}`, "utf8"))),
+    ).toEqual([]);
+  });
+
+  describe("importsL7Barrel", () => {
+    it.each([
+      ["a named import", 'import { Scene } from "@antv/l7";'],
+      ["a side-effect import", 'import "@antv/l7";'],
+      ["a dynamic import", 'const l7 = await import("@antv/l7");'],
+      ["a multi-line import", 'import {\n  Scene,\n  PointLayer,\n} from "@antv/l7";'],
+    ])("flags %s", (_name, source) => {
+      expect(importsL7Barrel(source)).toBe(true);
+    });
+
+    it.each([
+      ["a per-package import", 'import { Scene } from "@antv/l7-scene";'],
+      ["the Mapbox adapter's own entry", 'import { Mapbox } from "@antv/l7-maps/mapbox";'],
+      ["an import named in a comment", '// import { Scene } from "@antv/l7";'],
+    ])("accepts %s", (_name, source) => {
+      expect(importsL7Barrel(source)).toBe(false);
+    });
+  });
+});
