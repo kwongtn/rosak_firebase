@@ -69,7 +69,9 @@ third-party GTFS-realtime feeds for the tracker.
 - **Data access**: reads go through `graphqlResource()` (SSR TransferState + backoff retry for
   free); mutations call `inject(GraphQLClient).request(query, variables, headers)` from an event
   handler — never `httpResource`, whose re-fetch-on-signal-change lifecycle is wrong for one-shot
-  writes.
+  writes. Write every document literal with the `gql` tag (`core/graphql/gql.ts`): it strips the
+  `#` comments and the indentation once at module load, so a request posts the document and not
+  its rationale. `core/graphql/documents.spec.ts` fails for a document written without it.
 - **Auth header**: `core/http/auth.interceptor.ts` signs every backend request (`backendUrl` /
   `backendGraphqlUrl`) with a signed-in viewer's `firebase-auth-key`. Never attach it by hand.
   `graphqlResource()` reads are anonymous unless `{ authenticated: true }`; an imperative public read
