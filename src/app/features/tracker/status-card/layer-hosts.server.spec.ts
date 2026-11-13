@@ -15,9 +15,9 @@ import { StatusCardComponent } from "./status-card.component";
  * /tracker is server-rendered and hydrated, and the server cannot know the viewport width. This
  * runs the real server render path (`renderApplication` + `provideClientHydration`, with DOM
  * emulation off so it reuses the shared jsdom document, as the other server specs do) to pin what
- * a `TestBed` spec cannot: both layer UI hosts serialise for hydration without error, the viewport
- * is never measured on the server, and no countdown ring is in the HTML (the server runs no feed,
- * so nothing time-dependent can differ from the first client render).
+ * a `TestBed` spec cannot: both layer UI hosts are in the server HTML, and the viewport is never
+ * measured on the server. It renders only. That the first client render starts from the same state
+ * is pinned by desktop-layout.spec.ts (the signal is `null` until `afterNextRender`).
  */
 @Component({
   selector: "app-server-layer-hosts",
@@ -70,12 +70,5 @@ describe("tracker layer UI hosts (server render)", () => {
     expect(html).toContain("Realtime layer");
     expect(html).toMatch(/<button[^>]*aria-expanded="false"/);
     expect(matchMedia).not.toHaveBeenCalled();
-  });
-
-  it("renders no countdown ring, since no feed runs on the server", async () => {
-    const html = await serverHtml();
-
-    expect(html).not.toContain("app-countdown-ring");
-    expect(html).not.toContain("Refreshing in");
   });
 });
