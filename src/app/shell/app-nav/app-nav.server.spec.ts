@@ -14,6 +14,7 @@ import { ImageUploadService } from "../../core/upload/image-upload.service";
 import { NewVersionService } from "../../core/version/new-version.service";
 import { ToastService } from "../../ui/toast/toast.service";
 import { NAV_LINKS } from "../nav-config";
+import { GENERIC_TITLE } from "./app-nav.util";
 import { AppNavComponent } from "./app-nav.component";
 
 /**
@@ -88,5 +89,13 @@ describe("AppNavComponent (server render)", () => {
     const paths = [...nav.matchAll(/href="([^"]*)"/g)].map(([, href]) => new URL(href).pathname);
     expect(paths).toEqual(expect.arrayContaining(NAV_LINKS.map((link) => link.path)));
     expect(nav).toContain('aria-expanded="false"');
+  });
+
+  it("names the logo link in the HTML, where its wordmark is hidden below 80rem", async () => {
+    const html = await serverHtml();
+
+    const nav = /<app-nav[\s\S]*<\/app-nav>/.exec(html)?.[0] ?? "";
+    const logo = [...nav.matchAll(/<a\b[^>]*>/g)].find(([tag]) => tag.includes('/spotting"'));
+    expect(logo?.[0]).toContain(`aria-label="${GENERIC_TITLE}"`);
   });
 });

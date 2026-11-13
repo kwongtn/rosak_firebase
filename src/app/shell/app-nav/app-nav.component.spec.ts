@@ -1,10 +1,4 @@
-import {
-  Component,
-  PLATFORM_ID,
-  output,
-  provideZonelessChangeDetection,
-  signal,
-} from "@angular/core";
+import { Component, output, provideZonelessChangeDetection, signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router, provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,8 +33,6 @@ interface RenderOptions {
   admin?: boolean;
   /** `(hover: hover) and (pointer: fine)`: a popover instead of the touch sheet. */
   hoverCapable?: boolean;
-  /** "server" renders as SSR does: no `afterNextRender`, no `matchMedia`. */
-  platform?: "browser" | "server";
 }
 
 describe("AppNavComponent", () => {
@@ -58,7 +50,7 @@ describe("AppNavComponent", () => {
   async function renderNav(
     options: RenderOptions = {},
   ): Promise<ComponentFixture<AppNavComponent>> {
-    const { url = "/gallery", admin = false, hoverCapable = false, platform = "browser" } = options;
+    const { url = "/gallery", admin = false, hoverCapable = false } = options;
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: hoverCapable,
       media: query,
@@ -74,7 +66,6 @@ describe("AppNavComponent", () => {
         providers: [
           provideZonelessChangeDetection(),
           provideRouter([{ path: "**", component: TestPage }]),
-          { provide: PLATFORM_ID, useValue: platform },
           // Stubs, not the real services: see compact-nav.component.spec.ts on the shared registry.
           { provide: AuthService, useValue: { isLoggedIn: signal(admin), isAdmin: signal(admin) } },
           { provide: ImageUploadService, useValue: { pendingCount: signal(0) } },
@@ -119,9 +110,11 @@ describe("AppNavComponent", () => {
     return button;
   }
 
+  // jsdom evaluates no container query, so what CSS then shows is checked in e2e/app-nav.spec.ts;
+  // the server HTML is checked in app-nav.server.spec.ts. These specs pin the markup it works on.
   describe("both link variants, for CSS to choose", () => {
-    it("renders every module link and the collapsed trigger in a server render", async () => {
-      const fixture = await renderNav({ platform: "server" });
+    it("renders every module link and the collapsed trigger in the first render", async () => {
+      const fixture = await renderNav();
       const root = fixture.nativeElement as HTMLElement;
 
       const [firstTracker] = anchorsTo(fixture, "/tracker");
@@ -134,8 +127,8 @@ describe("AppNavComponent", () => {
       expect(root.querySelectorAll("button[aria-expanded]")).toHaveLength(1);
     });
 
-    it("shows the inline row from 64rem of bar width, the trigger below it and the wordmark from 80rem", async () => {
-      const fixture = await renderNav({ platform: "server" });
+    it("puts the 64rem and 80rem container breakpoints on the row, the trigger and the wordmark", async () => {
+      const fixture = await renderNav();
       const root = fixture.nativeElement as HTMLElement;
 
       const inlineRow = anchorsTo(fixture, "/tracker")[0].parentElement as HTMLElement;
@@ -150,7 +143,7 @@ describe("AppNavComponent", () => {
       );
     });
 
-    it("hides the opened popover from 64rem on, as it does the trigger", async () => {
+    it("puts the 64rem breakpoint on the opened popover too, as on the trigger", async () => {
       const fixture = await renderNav({ hoverCapable: true });
 
       trigger(fixture).click();
@@ -160,15 +153,21 @@ describe("AppNavComponent", () => {
       expect(menuTracker.parentElement?.classList.contains("@5xl/nav:hidden")).toBe(true);
     });
 
-    it("keeps the same links after the browser's first render, with the trigger still labelled", async () => {
+    it("labels the collapsed trigger with the current module", async () => {
       const fixture = await renderNav({ url: "/insiden" });
 
-      expect(anchorsTo(fixture, "/tracker")).toHaveLength(1);
       expect(trigger(fixture).textContent).toContain("Insiden");
     });
 
+    it("names the logo link itself, since its wordmark is hidden below 80rem", async () => {
+      const fixture = await renderNav();
+
+      const [logo] = anchorsTo(fixture, "/spotting");
+      expect(logo.getAttribute("aria-label")).toBe(GENERIC_TITLE);
+    });
+
     it("adds Profile and Console to the inline row for an admin", async () => {
-      const fixture = await renderNav({ admin: true, platform: "server" });
+      const fixture = await renderNav({ admin: true });
       const root = fixture.nativeElement as HTMLElement;
 
       const inlineRow = anchorsTo(fixture, "/tracker")[0].parentElement as HTMLElement;

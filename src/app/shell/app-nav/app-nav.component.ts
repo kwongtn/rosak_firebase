@@ -99,7 +99,12 @@ import { GENERIC_TITLE, moduleLabelFor, routeSegmentOf } from "./app-nav.util";
   template: `
     <div class="flex items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8">
       <div class="flex min-w-0 items-center gap-2 sm:gap-4">
-        <a routerLink="/spotting" class="flex shrink-0 items-center gap-2">
+        <!-- The wordmark is hidden below @7xl, and the logo is aria-hidden, so the link names itself. -->
+        <a
+          routerLink="/spotting"
+          class="flex shrink-0 items-center gap-2"
+          [attr.aria-label]="GENERIC_TITLE"
+        >
           <svg app-brand-logo class="h-9 w-auto"></svg>
           <span class="hidden text-lg font-semibold whitespace-nowrap @7xl/nav:inline">{{
             GENERIC_TITLE

@@ -2,10 +2,9 @@
  * Global setup for the Vitest suite — wired through `angular.json` →
  * `projects.web.architect.test.options.setupFiles`.
  *
- * jsdom ships no `ResizeObserver`, and several components construct one unconditionally in
- * `afterNextRender` (`app-nav.component.ts`, `spotting-activity-heatmap.ts`). Every spec that
- * renders those otherwise repeats the same no-op stub, so one guarded no-op here replaces those
- * four duplicates.
+ * jsdom ships no `ResizeObserver`, and `spotting-activity-heatmap.ts` constructs one
+ * unconditionally in `afterNextRender`. Every spec that renders it otherwise repeats the same
+ * no-op stub, so one guarded no-op here replaces those duplicates.
  *
  * A plain assignment on purpose — NOT `vi.stubGlobal` — so a spec's own `vi.unstubAllGlobals()`
  * in `afterEach` cannot tear the polyfill back out from under the rest of its file.
