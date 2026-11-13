@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-11-14] GraphQL documents: specs that read a document by its line layout broke when the documents were minified (F349)
+
+**Problem**: Four specs found a document's fields by splitting its text on newlines and keeping one bare name per line, and two more dropped `#` lines before scanning. A leak check in `home.store.spec.ts` named a stray request by `query.split("\n")[1]`. Writing the documents with `gql` (F349) put each on one line, so the scanners read an empty selection and the leak check read `undefined`.
+**Root Cause**: The specs assumed the layout of the source literal, not the document's structure.
+**Fix**: Selections are read with `selectedUnder` (`src/testing/graphql-selection.ts`), including in the two specs that kept their own brace scanners (`5cface9c`, `94f60d07`), and the leak check names the operation with a regex (`34ea8cf5`).
+**Prevention**: Read a document's selection with a parser, never from its text layout. Write new documents with `gql`; `documents.spec.ts` fails for a document literal written without it (`8bb753ba`).
+
 ## [2026-11-14] SSR server: HTML and JavaScript left the origin uncompressed, and only `/` had an edge-cache policy (F122, F123)
 
 **Problem**: Production answered `GET /` and the main script with no `content-encoding` (2026-10-24: `main-7FWHKD45.js`, `content-length: 295683`). Cloud Run's request log of 2026-11-12 (build 2026-10-07) shows identity responses of 557 kB for `/` and 215 to 258 kB for `/spotting/<line>/vehicle/<id>`, each rendered per request (`/` 2.6 to 3.8 s, vehicle pages 1.9 to 2.6 s at the instance).
@@ -279,7 +286,7 @@
 
 ## [2026-11-14] tooling/measuring: a local SSR measurement can run against the wrong backend or the wrong server without failing (F201, F244)
 
-**Problem**: Two silent ways to measure the wrong thing. (a) A build made with the default `npm run generate` reads `https://api-community.mlptf.org.my`, which is not reachable from the sandbox, so `/spotting/4` rendered the error state: ng-state 3.6 kB and HTML 68 kB instead of 40 kB and 165 kB. (b) A failed listen (`EADDRINUSE`) is silent in `nohup` output, so the measurement ran against a sibling worktree's build.
+**Problem**: Two silent ways to measure the wrong thing. (a) A build made with the default `npm run generate` reads `https://api-community.mlptf.org.my`, which is not reachable from the sandbox, so `/spotting/4` rendered the error state: ng-state 3.6 kB and HTML 68 kB instead of 40 kB and 165 kB. (b) A failed listen (`EADDRINUSE`) is silent in `nohup` output, so the measurement ran against a sibling worktree's build. Recurred 2026-11-14 in the pass's own before and after numbers. The `c9b675dc` baseline was built with the default config, so it read the production API, whose schema lags staging. `/` and `/spotting/4` rendered GraphQL errors there, and after the pass `/gallery` rendered "No photos yet." (no `MediaFilter`). The final comparison rebuilt `5a4a9dbb` and `9157b82e` against the local API and served each on `:4200`, the local API's CORS origin.
 **Root Cause**: The SSR build bakes the backend URL at build time. Sibling agents share the machine's ports, and a server that fails to listen exits quietly while an older one keeps answering.
 **Fix**: Not a code fix. A measurement build sets `BACKEND_URL=http://localhost:8000/ BACKEND_GRAPHQL_URL=http://localhost:8000/graphql/` for `npm run generate`, then runs `npx ng build` directly, and runs `npm run generate` again afterwards so the generated configs are production again.
 **Prevention**: Before you measure, check with `ss -ltnp` that the listening PID is yours, start the server on a private port, and stop it by PID afterwards. Read the ng-state and HTML sizes against a known good page, because an error state is small.
