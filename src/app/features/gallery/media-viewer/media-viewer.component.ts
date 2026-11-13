@@ -53,8 +53,12 @@ const NOT_FOUND = "/image-not-found.png";
  * a screen too small to need more, and an Open original link for anyone who wants every pixel. The
  * `width` and `height` attributes reserve the photo's box before it arrives, and the `m`
  * thumbnail (cached already when the grid took `m`, a small request when it took `l`) fills that
- * box meanwhile, as a background that the photo then paints over: scaled up to the box it is the
- * blurred preview.
+ * box meanwhile, as a background that the photo then paints over: scaled up to the box it is a soft
+ * preview (no blur filter). From `lg` up `lg:w-auto` takes back the width the attribute gives, so
+ * the box is the photo's own shape, as before the attributes (their aspect ratio still reserves
+ * it: measured in Chromium, the same box before and after the photo arrives); below `lg` the
+ * attribute's width stays, because the Details column sits under the photo there and moves with
+ * its height.
  */
 @Component({
   selector: "app-media-viewer",
@@ -149,7 +153,7 @@ const NOT_FOUND = "/image-not-found.png";
               fetchpriority="high"
               [alt]="label()"
               [style.background-image]="image().placeholder"
-              class="max-h-[70vh] max-w-full rounded-lg bg-contain bg-center bg-no-repeat object-contain lg:max-h-full"
+              class="max-h-[70vh] max-w-full rounded-lg bg-contain bg-center bg-no-repeat object-contain lg:max-h-full lg:w-auto"
               (error)="onImageError($event)"
             />
           }

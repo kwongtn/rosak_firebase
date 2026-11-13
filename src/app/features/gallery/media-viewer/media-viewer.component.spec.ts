@@ -116,6 +116,15 @@ describe("MediaViewerComponent", () => {
       expect(img.getAttribute("height")).toBe("4000");
     });
 
+    it("takes its own shape from lg up, not the stage's width the width attribute would give it", async () => {
+      const img = image(await open(big("a")));
+
+      // jsdom lays nothing out, so this pins the class. Measured in Chromium (1440x900, a 3:4
+      // photo): the box is 613x816 with it, before and after the photo arrives, and 1128x816
+      // around a 612x816 picture without it.
+      expect(img.classList.contains("lg:w-auto")).toBe(true);
+    });
+
     it("leaves the size out for a photo that has none, as the incident card can pass", async () => {
       const img = image(await open({ ...big("a"), width: 0, height: 0 }));
 
