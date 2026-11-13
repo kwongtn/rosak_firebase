@@ -1,13 +1,13 @@
-import { Component, provideZonelessChangeDetection } from "@angular/core";
-import {
-  bootstrapApplication,
-  provideClientHydration,
-  type BootstrapContext,
-} from "@angular/platform-browser";
-import { renderApplication, ɵENABLE_DOM_EMULATION } from "@angular/platform-server";
+import { Component } from "@angular/core";
 import { provideRouter } from "@angular/router";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import {
+  renderOnServer,
+  reparsedBody,
+  sentBody,
+  type Answer,
+} from "../../../../../testing/server-render";
 import { VehicleRow, VehicleType } from "../../data/spotting.queries";
 import { VehicleListComponent } from "./vehicle-list.component";
 
@@ -52,40 +52,21 @@ class ServerVehicleListHost {
 }
 
 /**
- * The real server render path (`renderApplication` + `provideClientHydration`, DOM emulation off so
- * it reuses the shared jsdom document, as the status-info-chip server spec does): the server cannot
- * know the viewport, so it must serialize the table alone, which the client's first render matches.
+ * The real server render path (`renderOnServer`): the server cannot know the viewport, so it must
+ * serialize the table alone, which the client's first render matches.
  */
 describe("VehicleListComponent (server render)", () => {
-  beforeEach(() => {
-    document.body.innerHTML = "<app-server-vehicle-list-host></app-server-vehicle-list-host>";
-  });
-
-  afterEach(() => {
-    document.body.innerHTML = "";
-  });
+  const noRequests: Answer = (request) => {
+    throw new Error(`the roster makes no request, but the server asked ${request.url}`);
+  };
 
   it("serializes the desktop table and none of the cards", async () => {
-    const html = await renderApplication(
-      (context: BootstrapContext) =>
-        bootstrapApplication(
-          ServerVehicleListHost,
-          {
-            providers: [
-              provideZonelessChangeDetection(),
-              provideRouter([]),
-              provideClientHydration(),
-            ],
-          },
-          context,
-        ),
-      {
-        document: "<app-server-vehicle-list-host></app-server-vehicle-list-host>",
-        platformProviders: [{ provide: ɵENABLE_DOM_EMULATION, useValue: false }],
-      },
-    );
+    const { html } = await renderOnServer(ServerVehicleListHost, noRequests, {
+      providers: [provideRouter([])],
+    });
 
     expect(html.match(/<tr[\s>]/g)?.length).toBe(1 + VEHICLE_TYPE.vehicles.length);
     expect(html).not.toMatch(/<a[^>]*hlmcard/i);
+    expect(reparsedBody(html)).toBe(sentBody(html));
   });
 });
