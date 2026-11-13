@@ -10,6 +10,7 @@ const FALLBACK_ASPECT = 4 / 3;
 /** The sizes a tile chooses from. `l` (640 px) is the cap: a tile is at most a few hundred CSS px
  * wide, and `h` would cost twice the bytes of `l` for a thumbnail. */
 const TILE_SIZES: readonly ImgurFitSize[] = ["m", "l"];
+const NOT_FOUND = "/image-not-found.png";
 
 /**
  * A Flickr-style justified grid in CSS alone, so the server renders exactly what the client does:
@@ -79,7 +80,7 @@ export class JustifiedGridComponent {
         item,
         aspect,
         label: mediaLabel(item),
-        src: url ? imgurFit(url, item.width, item.height, "m") : "/image-not-found.png",
+        src: url ? imgurFit(url, item.width, item.height, "m") : NOT_FOUND,
         srcset: url ? imgurSrcset(url, item.width, item.height, TILE_SIZES) : null,
         sizes: `(max-width: ${basis}px) 100vw, ${basis}px`,
       };
@@ -88,8 +89,12 @@ export class JustifiedGridComponent {
 
   protected onImageError(event: Event): void {
     const img = event.target as HTMLImageElement;
+    // The placeholder itself failed: setting it again would only fail again, for good.
+    if (img.getAttribute("src") === NOT_FOUND) {
+      return;
+    }
     // A srcset outranks src, so the placeholder would never show with it still there.
     img.removeAttribute("srcset");
-    img.src = "/image-not-found.png";
+    img.src = NOT_FOUND;
   }
 }

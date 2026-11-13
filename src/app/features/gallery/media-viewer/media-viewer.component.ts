@@ -287,9 +287,14 @@ export class MediaViewerComponent implements OnDestroy {
   }
 
   /** A sized copy that will not load falls back to the file itself, and that to the placeholder.
-   * The srcset goes first: it outranks `src`, so a new `src` would be ignored while it is there. */
+   * The srcset goes first: it outranks `src`, so a new `src` would be ignored while it is there.
+   * A placeholder that will not load either ends it: there is nothing left to try, and going back
+   * to the file would start the chain again for good. */
   protected onImageError(event: Event): void {
     const img = event.target as HTMLImageElement;
+    if (img.getAttribute("src") === NOT_FOUND) {
+      return;
+    }
     const original = this.media().file?.url;
     img.removeAttribute("srcset");
     img.src = original && img.getAttribute("src") !== original ? original : NOT_FOUND;

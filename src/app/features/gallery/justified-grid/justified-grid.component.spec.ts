@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaNode } from "../data/gallery.queries";
 import { JustifiedGridComponent, TARGET_ROW_HEIGHT } from "./justified-grid.component";
 
@@ -20,6 +20,10 @@ describe("JustifiedGridComponent", () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [JustifiedGridComponent] }).compileComponents();
     fixture = TestBed.createComponent(JustifiedGridComponent);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   function render(items: MediaNode[], eagerCount?: number): HTMLElement {
@@ -237,5 +241,17 @@ describe("JustifiedGridComponent", () => {
     // A srcset outranks src in the browser (checked in Chromium), so it has to go for the
     // placeholder to show.
     expect(first.hasAttribute("srcset")).toBe(false);
+  });
+
+  it("does not set the placeholder again when the placeholder fails to load too", () => {
+    const [img] = images(render([photo("a", 400, 300)]));
+    const setSrc = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+
+    img.dispatchEvent(new Event("error"));
+    expect(setSrc).toHaveBeenCalledTimes(1);
+
+    // Nothing is left to try: setting it again would fail again, and fire another error, for good.
+    img.dispatchEvent(new Event("error"));
+    expect(setSrc).toHaveBeenCalledTimes(1);
   });
 });

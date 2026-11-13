@@ -201,6 +201,19 @@ describe("MediaViewerComponent", () => {
       expect(img.getAttribute("src")).toBe("/image-not-found.png");
     });
 
+    it("stops at the placeholder picture: if that fails too, it is not swapped for the file again", async () => {
+      const img = image(await open(big("a")));
+      img.dispatchEvent(new Event("error"));
+      img.dispatchEvent(new Event("error"));
+      expect(img.getAttribute("src")).toBe("/image-not-found.png");
+
+      // Without a stop this goes back to the file, and the next error to the placeholder, for good.
+      img.dispatchEvent(new Event("error"));
+
+      expect(img.getAttribute("src")).toBe("/image-not-found.png");
+      expect(img.hasAttribute("srcset")).toBe(false);
+    });
+
     it("has an Open original link to the file, in a new tab, which does not close the viewer", async () => {
       const viewer = await open(big("a"));
       let closed = 0;
