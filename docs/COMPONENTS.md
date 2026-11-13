@@ -374,6 +374,9 @@ measured" quotes the file sizes the build prints.
 
 - The framework, about 517 kB: Angular core, common, platform-browser, router and service worker,
   rxjs and Spartan Brain (the toaster), behind `App`, `app.config.ts` and its app initializers.
+- The `@defer (on idle)` trigger runtime, 0.2 kB of the Angular core chunk: `line-overview.page.ts`
+  renders every vehicle list below the first behind it. `on viewport` there would add 1.7 kB instead
+  (same local build on `5a4a9dbb`), so the trigger stays `on idle`.
 - Sentry's base SDK, about 200 kB (`@sentry/core` 112 kB, `@sentry/browser` 43 kB,
   `@sentry/browser-utils` 39 kB, `@sentry/angular` 6 kB): `main.ts` calls `Sentry.init()` before
   bootstrap and `AppErrorHandler` wraps `Sentry.createErrorHandler()`. Replay and feedback are lazy
