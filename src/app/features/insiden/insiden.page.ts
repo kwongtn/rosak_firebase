@@ -146,19 +146,25 @@ export class InsidenPage {
 
   /** Month key -> that month's lean window, kept for the page's life, so Prev and Next back to a
    * month already seen make no request. Filled by the effect in the constructor (a `computed` cannot
-   * hold it: the month read below consults it), emptied by a save (`reloadIncidents`). */
-  private readonly monthCache = signal<ReadonlyMap<string, CalendarIncidentSummary[]>>(new Map());
-  /** Bumped by a save, so the month read runs again even when the cache had answered it. */
+   * hold it: the month read below consults it). `reloads` is the `monthReloads` count the answer was
+   * read under: after a save an older entry is still SHOWN (the calendar never blanks) but no longer
+   * stands in for the read.
+   * shortcut: a cached month is never read again on Prev/Next, only after a save; add an expiry if
+   * a tab left open for hours shows stale dots. */
+  private readonly monthCache = signal<
+    ReadonlyMap<string, { reloads: number; incidents: CalendarIncidentSummary[] }>
+  >(new Map());
+  /** Bumped by a save, so every cached month is read again when it is next shown. */
   private readonly monthReloads = signal(0);
 
   /** The month window, LEAN: the calendar's dots, the filter chips, the counts and "Export month".
    * The shown month ±`CALENDAR_WINDOW_PAD_DAYS` days, OR unresolved (so the chips and counts cover
-   * the pinned section too). No request for a month already in `monthCache`. */
-  protected readonly monthResource = graphqlResource<InsidenMonthQueryData>(() => {
-    this.monthReloads();
+   * the pinned section too). `undefined` (no request) for a month the cache holds since the last save. */
+  private readonly monthRequest = computed(() => {
+    const reloads = this.monthReloads();
     const month = this.selectedMonth();
     // Untracked: caching an answer must not switch off the request that brought it.
-    if (untracked(this.monthCache).has(month)) {
+    if (untracked(this.monthCache).get(month)?.reloads === reloads) {
       return undefined;
     }
     return {
@@ -166,6 +172,9 @@ export class InsidenPage {
       variables: { filters: { date: { range: calendarMonthRange(month) }, OR: { ongoing: true } } },
     };
   });
+  protected readonly monthResource = graphqlResource<InsidenMonthQueryData>(() =>
+    this.monthRequest(),
+  );
 
   /** FULL, for the "Ongoing & Long-Running" cards: every unresolved incident. The same request for
    * every day and month, so picking a day never reloads (or blinks) that section. */
@@ -190,7 +199,7 @@ export class InsidenPage {
   );
   /** A month the cache answers made no request, so an earlier month's failure must not cover it. */
   private readonly monthHasError = computed(
-    () => this.monthResource.hasError() && !this.monthCache().has(this.selectedMonth()),
+    () => this.monthResource.hasError() && this.monthRequest() !== undefined,
   );
   protected readonly hasError = computed(
     () => this.monthHasError() || this.ongoingResource.hasError() || this.dayResource.hasError(),
@@ -259,7 +268,8 @@ export class InsidenPage {
   /** The shown month's window, from the cache or the read; `undefined` until it is in hand. */
   private readonly loadedMonth = computed(
     () =>
-      this.monthCache().get(this.selectedMonth()) ?? this.monthResource.data()?.calendarIncidents,
+      this.monthCache().get(this.selectedMonth())?.incidents ??
+      this.monthResource.data()?.calendarIncidents,
   );
   /** Everything the month's read returned, before any filter. The line chips come from THIS, so
    * narrowing to one line never removes the other lines' chips. */
@@ -375,20 +385,23 @@ export class InsidenPage {
   constructor() {
     // Caches each month's answer. `data()` only ever answers the CURRENT request, which is for
     // `selectedMonth()`, so an answer is never filed under another month. The write is untracked:
-    // this effect must not re-run (and re-file a stale answer) when a save empties the cache.
+    // this effect must not re-run (and re-file a stale answer) when a save bumps `monthReloads`.
     effect(() => {
       const incidents = this.monthResource.data()?.calendarIncidents;
       const month = this.selectedMonth();
       if (incidents) {
-        untracked(() => this.monthCache.update((cache) => new Map(cache).set(month, incidents)));
+        untracked(() =>
+          this.monthCache.update((cache) =>
+            new Map(cache).set(month, { reloads: this.monthReloads(), incidents }),
+          ),
+        );
       }
     });
   }
 
-  /** After a save: every read again, the month too even when the cache had answered it, and the
-   * other cached months dropped (the saved incident may belong to any of them). */
+  /** After a save: every read again. The month read runs even when the cache had answered it, and
+   * the other cached months are read when next shown (the saved incident may belong to any of them). */
   protected reloadIncidents(): void {
-    this.monthCache.set(new Map());
     this.monthReloads.update((count) => count + 1);
     this.ongoingResource.reload();
     this.dayResource.reload();
