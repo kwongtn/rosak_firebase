@@ -75,7 +75,7 @@ describe("ReportChooserComponent", () => {
   let lines: WritableSignal<LinePulse[]>;
   let navigate: ReturnType<typeof vi.fn>;
 
-  async function boot(viewportWide = true): Promise<HTMLElement> {
+  async function boot(viewportWide = true, openIt = true): Promise<HTMLElement> {
     fixture?.destroy();
     lines = signal<LinePulse[]>([
       makeLine("ok1"),
@@ -122,6 +122,9 @@ describe("ReportChooserComponent", () => {
     fixture.detectChanges();
     TestBed.tick();
     fixture.detectChanges();
+    if (!openIt) {
+      return fixture.nativeElement as HTMLElement;
+    }
     chooser.open();
     fixture.detectChanges();
     // 🔴 HlmSheet renders NO panel DOM until it has been open once, and the flag is set inside its
@@ -169,6 +172,31 @@ describe("ReportChooserComponent", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("builds the sheet body on the first open rather than with the page, and keeps it after a close", async () => {
+    // Projected content is created with its declaring view even while `hlm-sheet` mounts no panel,
+    // so the DOM cannot tell "not built" from "built but detached"; the latch behind the body can.
+    await boot(true, false);
+    const everOpened = (): boolean =>
+      (fixture.componentInstance as unknown as { _everOpened(): boolean })._everOpened();
+    expect(everOpened()).toBe(false);
+    expect(tile("chooser-tile-delay")).toBeNull();
+
+    chooser.open();
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(everOpened()).toBe(true);
+    expect(tile("chooser-tile-delay")).not.toBeNull();
+
+    // Closing slides the panel out but keeps what was built, as HlmSheet keeps its own panel.
+    chooser.setOpen(false);
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(everOpened()).toBe(true);
+    expect(tile("chooser-tile-delay")).not.toBeNull();
   });
 
   describe("the tiles", () => {
