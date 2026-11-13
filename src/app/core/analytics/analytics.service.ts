@@ -1,5 +1,6 @@
 import { Injectable, afterNextRender, inject } from "@angular/core";
 import { ActivatedRouteSnapshot, NavigationEnd, Router } from "@angular/router";
+import * as Sentry from "@sentry/angular";
 import { filter } from "rxjs";
 import { injectIsBrowser } from "../composables/is-browser";
 import { environment } from "../../../environments/environment";
@@ -60,7 +61,8 @@ function routePattern(root: ActivatedRouteSnapshot): string {
  * `requestIdleCallback`), so the gtag script and the Firebase config call do not compete with
  * bootstrap, and only when the browser can run Analytics at all (`isSupported()`: cookies and
  * IndexedDB on). A navigation that ends before then is queued, and sent in order once the SDK is
- * up, so each one is still logged exactly once.
+ * up, so each one is still logged exactly once. If the SDK cannot be fetched, the failure goes to
+ * Sentry and the visit goes unlogged.
  */
 @Injectable({ providedIn: "root" })
 export class AnalyticsService {
@@ -92,29 +94,38 @@ export class AnalyticsService {
   }
 
   private async start(): Promise<void> {
-    // One after the other: two imports at once of a module a spec mocks can hand back the real one.
-    const { getApps, initializeApp } = await import("firebase/app");
-    const sdk = await import("firebase/analytics");
-    if (!(await sdk.isSupported())) {
-      this.queued = undefined;
-      return;
-    }
-    const analytics = sdk.initializeAnalytics(
-      getApps().length ? getApps()[0] : initializeApp(environment.firebase),
-      { config: { send_page_view: false } },
-    );
-    // Off in development by default — same reasoning the old app's dev environment applied
-    // to Sentry before this session's own change to that: local runs shouldn't inflate real
-    // usage numbers. Unlike Sentry's dsn, though, there's no matching "the feature silently
-    // stops existing" risk here — logEvent() calls are always safe no-ops either way, so this
-    // is the one place in this app where dev genuinely should just stay quiet instead.
-    sdk.setAnalyticsCollectionEnabled(analytics, environment.production);
+    try {
+      // One after the other: two imports at once of a module a spec mocks can hand back the real one.
+      const { getApps, initializeApp } = await import("firebase/app");
+      const sdk = await import("firebase/analytics");
+      if (!(await sdk.isSupported())) {
+        this.queued = undefined;
+        return;
+      }
+      const analytics = sdk.initializeAnalytics(
+        getApps().length ? getApps()[0] : initializeApp(environment.firebase),
+        { config: { send_page_view: false } },
+      );
+      // Off in development by default — same reasoning the old app's dev environment applied
+      // to Sentry before this session's own change to that: local runs shouldn't inflate real
+      // usage numbers. Unlike Sentry's dsn, though, there's no matching "the feature silently
+      // stops existing" risk here — logEvent() calls are always safe no-ops either way, so this
+      // is the one place in this app where dev genuinely should just stay quiet instead.
+      sdk.setAnalyticsCollectionEnabled(analytics, environment.production);
 
-    this.send = (view) => sdk.logEvent(analytics, "page_view", view);
-    for (const view of this.queued ?? []) {
-      this.send(view);
+      this.send = (view) => sdk.logEvent(analytics, "page_view", view);
+      for (const view of this.queued ?? []) {
+        this.send(view);
+      }
+      this.queued = undefined;
+    } catch (error: unknown) {
+      // Reported here, never rethrown and never sent to the ErrorHandler: an unhandled "Failed to
+      // fetch dynamically imported module" would reach NewVersionService, which answers it with an
+      // offline or "page couldn't load" toast on a page that rendered fine. The visit goes
+      // unlogged and the queue is dropped, like the browser that cannot run Analytics.
+      this.queued = undefined;
+      Sentry.captureException(error);
     }
-    this.queued = undefined;
   }
 
   /** Sends a `page_view` at once, or queues it until the SDK is up. Dropped where there is no SDK. */

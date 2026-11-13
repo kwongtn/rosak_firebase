@@ -23,9 +23,11 @@ const sdk = vi.hoisted(() => ({
   setAnalyticsCollectionEnabled: vi.fn(),
 }));
 const app = vi.hoisted(() => ({ getApps: vi.fn(), initializeApp: vi.fn() }));
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 
 vi.mock("firebase/analytics", () => sdk);
 vi.mock("firebase/app", () => app);
+vi.mock("@sentry/angular", () => sentry);
 
 afterAll(() => vi.resetModules());
 
@@ -98,7 +100,9 @@ describe("AnalyticsService", () => {
     TestBed.resetTestingModule();
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    [...Object.values(sdk), ...Object.values(app)].forEach((mock) => mock.mockReset());
+    [...Object.values(sdk), ...Object.values(app), sentry.captureException].forEach((mock) =>
+      mock.mockReset(),
+    );
     document.title = "";
   });
 
@@ -254,6 +258,23 @@ describe("AnalyticsService", () => {
     TestBed.inject(ApplicationRef).tick();
     runIdle();
     await vi.waitFor(() => expect(sdk.isSupported).toHaveBeenCalledTimes(1));
+
+    await visit("/profile/abc");
+
+    expect(sdk.initializeAnalytics).not.toHaveBeenCalled();
+    expect(sdk.logEvent).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed SDK load to Sentry and gives the visit up, instead of an unhandled rejection that raises the new-version prompt", async () => {
+    const failure = new TypeError("Failed to fetch dynamically imported module: /chunk-ABC.js");
+    sdk.isSupported.mockRejectedValue(failure);
+    TestBed.inject(AnalyticsService);
+    await visit("/station/17");
+    TestBed.inject(ApplicationRef).tick();
+    runIdle();
+    await vi.waitFor(() =>
+      expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(failure),
+    );
 
     await visit("/profile/abc");
 

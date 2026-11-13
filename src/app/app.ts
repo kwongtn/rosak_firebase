@@ -15,7 +15,9 @@ export class App {
   protected readonly theme = inject(ThemeService);
 
   constructor() {
-    // Injected for its side effect: it starts `page_view` tracking once this first render is done.
+    // Injected for its side effect, and before the first navigation ends: it records each
+    // NavigationEnd from its constructor on, while the SDK itself starts after this first render
+    // and an idle callback.
     inject(AnalyticsService);
   }
 }
