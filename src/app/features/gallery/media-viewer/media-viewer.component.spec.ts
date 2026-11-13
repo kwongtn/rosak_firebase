@@ -160,6 +160,22 @@ describe("MediaViewerComponent", () => {
       expect(image(viewer).style.backgroundImage).toBe('url("https://i.imgur.com/bm.jpg")');
     });
 
+    it("is a new image for each photo, so a step does not leave the old photo on screen", async () => {
+      const viewer = await open(big("a"));
+      const first = image(viewer);
+
+      // The same photo again (the host's copy of it was replaced) keeps the image.
+      fixture.componentRef.setInput("media", { ...big("a") });
+      fixture.detectChanges();
+      expect(image(viewer)).toBe(first);
+
+      // Another photo does not: a reused image keeps painting the old file until the new one is in.
+      fixture.componentRef.setInput("media", big("b"));
+      fixture.detectChanges();
+      expect(image(viewer)).not.toBe(first);
+      expect(image(viewer).getAttribute("src")).toBe("https://i.imgur.com/bh.jpg");
+    });
+
     it("is left as it is for a URL that is not Imgur's, with no placeholder", async () => {
       const img = image(
         await open({ ...big("a"), file: { url: "https://cdn.example.com/photos/a.jpg" } }),

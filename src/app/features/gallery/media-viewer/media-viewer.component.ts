@@ -135,19 +135,24 @@ const NOT_FOUND = "/image-not-found.png";
           (pointerup)="onPointerUp($event)"
           (pointercancel)="onPointerCancel()"
         >
-          <!-- fetchpriority: this is what the visitor came for, and the LCP element of a shared link. -->
-          <img
-            [src]="image().src"
-            [attr.srcset]="image().srcset"
-            [attr.sizes]="image().srcset ? imageSizes : null"
-            [attr.width]="image().width"
-            [attr.height]="image().height"
-            fetchpriority="high"
-            [alt]="label()"
-            [style.background-image]="image().placeholder"
-            class="max-h-[70vh] max-w-full rounded-lg bg-contain bg-center bg-no-repeat object-contain lg:max-h-full"
-            (error)="onImageError($event)"
-          />
+          <!-- A one-photo loop, keyed by the photo: a step makes a new <img>. A reused one keeps
+               painting the old photo, in the new photo's box, until the new file is decoded, and
+               the placeholder behind it never shows.
+               fetchpriority: this is what the visitor came for, and the LCP element of a shared link. -->
+          @for (shown of [media()]; track shown.id) {
+            <img
+              [src]="image().src"
+              [attr.srcset]="image().srcset"
+              [attr.sizes]="image().srcset ? imageSizes : null"
+              [attr.width]="image().width"
+              [attr.height]="image().height"
+              fetchpriority="high"
+              [alt]="label()"
+              [style.background-image]="image().placeholder"
+              class="max-h-[70vh] max-w-full rounded-lg bg-contain bg-center bg-no-repeat object-contain lg:max-h-full"
+              (error)="onImageError($event)"
+            />
+          }
           @if (prev() || next()) {
             <button
               type="button"
