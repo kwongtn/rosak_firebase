@@ -81,11 +81,11 @@ finger landing fetches, in Chromium; Firefox and Safari have not been run. `Trac
 `tracker.routes.ts` lazy-loads) and `features/tracker/map/tracker-map.component` (L7 and Mapbox GL,
 which the shell's `@defer` loads once it has rendered), when a pointer enters or focus reaches a
 Tracker link in the bar (a finger landing fires `pointerenter` too): once per page load, never while
-Data Saver is on (`navigator.connection.saveData`) or the browser is offline (a failed `import()`
-stays failed for the page load, so it would fail the click too), through the `LOAD_TRACKER` token so
-specs never load the map. The router has no preloading strategy. `<app-footer>` asks
-`{backendUrl}version/` in the browser only, so the server HTML has the frontend build line alone,
-and a failed request leaves the backend line out.
+Data Saver is on (`navigator.connection.saveData`) or the browser is offline (the import would fail
+and raise the "You're offline" toast twice, for a page nobody has asked for yet), through the
+`LOAD_TRACKER` token so specs never load the map. The router has no preloading strategy.
+`<app-footer>` asks `{backendUrl}version/` in the browser only, so the server HTML has the frontend
+build line alone, and a failed request leaves the backend line out.
 
 `HlmCard`, `HlmCardContent`, `HlmSkeleton` and `HlmTr` merge a consumer `class`
 through `hlm()`, so a `gap-3 p-4` or `rounded-full` on them wins; the other card and table parts keep
