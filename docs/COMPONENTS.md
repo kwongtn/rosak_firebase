@@ -289,22 +289,31 @@ other components still use raw palette utilities.
 - **Sheet hosts** (home, `/insiden`, `/spotting`, every Situasi tab) mount the form of a closed sheet
   behind `@defer (when <sheet>.isOpen(); prefetch on idle)`, so its reads stay out of SSR and
   TransferState. Footers reach the form through a string-locator `viewChild`, null-safe.
-- **Hydration** (`provideClientHydration` in `app.config.ts`): Angular 22.2 enables incremental
-  hydration and event replay by default (only `withNoIncrementalHydration()` turns them off), so
-  adding `withIncrementalHydration()` changes nothing, and a `hydrate` trigger works with no config
-  change. No `@defer` block has one. The five that exist hold closed-sheet forms or the
-  client-rendered `/about` editor, and a `hydrate` trigger would make the server render the form
-  and its reads again. Measured 2026-10-24 against the local API: the `ng-state` script is
-  15,080 bytes on `/` (about 9.8 kB of it the line board's read, 3.0 kB hydration data), 46,282 on
-  `/spotting/4` (about 34.6 kB the line's own vehicle read, 9.0 kB hydration data) and 2,797 on
-  `/insiden`. About 2.2, 1.4 and 0.7 kB of those are the local API's `debugToolbar` field, which
-  production does not send. A trial `@defer (on immediate; hydrate on viewport)` around each vehicle
-  list on the line overview cut that page's median total blocking time from 3,968 ms to 2,773 ms
-  (six headless Chromium loads each at 4x CPU throttle, on a busy machine). It costs 6.63 kB more
-  initial JS on every route (the `hydrate` trigger runtime: 743.22 kB to 749.85 kB) and 3.4 kB more
-  HTML on that page, and lists below the fold stay static until scrolled to. Rendering one
-  vehicle-list layout instead of both (F218) removes about half of the same work, so measure again
-  after it before adding `hydrate` triggers.
+- **Hydration** (`provideClientHydration` in `app.config.ts`): Angular 22 enables incremental
+  hydration, and event replay with it, by default. `withNoIncrementalHydration()` turns it off, and
+  `withIncrementalHydration()` is deprecated since v22.0.0 (`provideClientHydration()` in
+  `packages/platform-browser/src/hydration.ts` of angular/angular, and the incremental hydration
+  guide on angular.dev). In the installed 22.2.3 the default call returns 7 more providers than
+  `provideClientHydration(withNoIncrementalHydration())`. So `withIncrementalHydration()` would
+  change nothing, and a `@defer (... hydrate on ...)` trigger works with no config change. None of
+  the six `@defer` blocks has one: four hold the form of a closed sheet (home, `/spotting`,
+  `/insiden`, the link sheet), one the client-rendered `/about` editor and one the line overview's
+  vehicle lists below the first (`on idle`, F218). On a sheet a `hydrate` trigger would make the
+  server render the form and its reads again, and on the lists it would bring back the markup F218
+  left out of the server HTML. It also costs initial JS on every route: adding
+  `hydrate on viewport` to the lists' `@defer` took `Initial total` from 828.55 kB to 835.17 kB
+  (+6.62 kB, 223.65 to 225.23 kB transferred). So none is used.
+  Measured 2026-11-13 on the rebased branch, a production build against the local API: the
+  `ng-state` script is 15,071 bytes on `/` (9,826 decoded for the lines board's read, 2,970 for
+  hydration data), 40,114 on `/spotting/4` (34,559 for the line's own vehicle read, 2,788 for
+  hydration data) and 4,720 on `/insiden` (1,698 for hydration data); the audit measured 141,213
+  on `/`. The HTML is 112,083, 165,167 and 84,316 bytes. About 2.2, 1.4 and 2.2 kB of that state
+  is the local API's `debugToolbar` field, which production does not send. To repeat it: run
+  `npm run generate` with `BACKEND_URL=http://localhost:8000/` and
+  `BACKEND_GRAPHQL_URL=http://localhost:8000/graphql/` set, then `npx ng build`, serve it with
+  `NG_ALLOWED_HOSTS=localhost PORT=43xx node dist/web/server/server.mjs`, fetch each page with
+  `curl -s` and measure its `<script id="ng-state">` element. Run `npm run generate` again
+  afterwards to restore the production config.
 - **Unit-test isolation** (no `core/` module): `@angular/build:unit-test` runs Vitest with
   `isolate: false` (its default; `ng test --isolate` flips it, at roughly three times the run time
   here). One worker process then runs many spec files on ONE jsdom window (DOM, storage,
