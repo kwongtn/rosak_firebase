@@ -2,8 +2,10 @@
  * The two kinds of text in a GraphQL document that need telling apart: a block string or a string,
  * which stay as they are, and a gap, which is any run of whitespace and `#` comments. The strings
  * come first so a `#` or a space inside one is never read as a comment or a gap. Inside a string
- * every alternative is decided by its first character (and one lookahead), so no input can make the
- * engine backtrack, even an unterminated string.
+ * every alternative is decided by its first character (and one lookahead), so the engine never has
+ * two ways to read the same text and the cost stays linear in the input. An unterminated string is
+ * the one case that makes it unwind (once, to give up on that string), and it is no slower per
+ * character.
  */
 const TOKEN =
   /"""(?:\\"""|\\(?!""")|[^"\\]|"(?!""))*"""|"(?:[^"\\\n\r]|\\.)*"|(?:[ \t\r\n]|#[^\n\r]*)+/g;

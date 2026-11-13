@@ -59,9 +59,11 @@ describe("minifyDocument", () => {
     expect(minifyDocument("\n  # nothing\n\t\n")).toBe("");
   });
 
-  it("answers at once for an unterminated block string full of escapes", () => {
+  it("stays linear on an unterminated block string full of escapes", () => {
+    // 80 kB takes a few milliseconds. A scan that restarted at every `\"""` would take seconds, so
+    // half a second leaves a wide margin for a loaded runner and still fails that case.
     const started = performance.now();
-    minifyDocument(`query { a(s: """${'\\"""'.repeat(30)} }`);
+    minifyDocument(`query { a(s: """${'\\"""'.repeat(20_000)} }`);
     expect(performance.now() - started).toBeLessThan(500);
   });
 });
