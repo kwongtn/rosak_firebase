@@ -1164,6 +1164,78 @@ describe("HomeRefreshControlComponent", () => {
     expect(tooltip()?.textContent).toContain("Last updated just now");
   });
 
+  /** The Last Week tab's first fetch: counted as a pristine load like the page's own (the effect
+   * excludes it from "Updating"), but a request THIS browser made. */
+  function settleLastWeekFirstFetch(): void {
+    store.isLoadingLastWeek.set(true);
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.isRefreshing.set(false);
+    store.isLoadingLastWeek.set(false);
+    fixture.detectChanges();
+  }
+
+  it("does not date the Last Week tab's first fetch with the server's time", async () => {
+    // The tab's first fetch takes the pristine-settle branch again. If the server's time outlived the
+    // page's own first stamp, a reader who opens the tab a minute in would see the freshly fetched
+    // data dated minutes ago, and the tooltip would move backwards.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.isLoading.set(true);
+    await render();
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.isRefreshing.set(false);
+    store.isLoading.set(false);
+    fixture.detectChanges();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated 1m ago");
+
+    settleLastWeekFirstFetch();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  it("spends the server's time on a first paint that failed too", async () => {
+    // A failed first load stamps nothing, but the server's time must not wait around for the next
+    // fetch to date: that one is this browser's own request.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.isLoading.set(true);
+    await render();
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.hasError.set(true);
+    store.isRefreshing.set(false);
+    store.isLoading.set(false);
+    fixture.detectChanges();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated —");
+
+    store.hasError.set(false);
+    settleLastWeekFirstFetch();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  it("spends the server's time when the control is built over an errored store, too", async () => {
+    // The missed-settle stamp is skipped on `hasError`, and the server's time goes with it.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.hasError.set(true);
+    await render();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated —");
+
+    store.hasError.set(false);
+    settleLastWeekFirstFetch();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
   it("takes the stamp out of TransferState, so a control mounted later cannot inherit it", async () => {
     // The route injector outlives the page: a client-side return to `/` builds a fresh control
     // against the retained store. The data it shows then is not the server's.

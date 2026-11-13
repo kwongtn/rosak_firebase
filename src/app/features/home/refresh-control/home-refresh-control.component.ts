@@ -410,10 +410,11 @@ export class HomeRefreshControlComponent implements OnDestroy {
   /**
    * The server's fetch time for this page's data (`HOME_SERVER_FETCHED_AT`), taken out of
    * TransferState when the control is built in the browser, or null when the page was not
-   * server-rendered. Only the pristine first load uses it: every later settle is a request this
-   * browser made, and is stamped with its own clock. It is removed from TransferState so that a
-   * control mounted later (a client-side return to `/`, which hands the retained store to a fresh
-   * page) cannot inherit a time that was never about its data.
+   * server-rendered or this time is already spent. The FIRST stamp spends it (`_initialLoadStamp`):
+   * every later settle, the Last Week tab's first fetch included, is a request this browser made and
+   * is stamped with its own clock. It is also removed from TransferState so that a control mounted
+   * later (a client-side return to `/`, which hands the retained store to a fresh page) cannot inherit
+   * a time that was never about its data.
    */
   private _serverFetchedAt: number | null = null;
 
@@ -456,9 +457,16 @@ export class HomeRefreshControlComponent implements OnDestroy {
    * honest answer here: the HTML may have been cached for a minute or more, and the browser reuses the
    * server's responses without a request of its own, so "now" would be a lie about their age. A page
    * the browser fetched itself (a client-side navigation) has no such time, and now is exact.
+   *
+   * 🔴 Spent on first use, whether or not that first load went well. The effect also counts the Last
+   * Week tab's first fetch as a "pristine" load, and that settle is this browser's own request: if
+   * the server's time outlived the first one, it would date the tab's fresh data minutes into the
+   * past and move the tooltip backwards.
    */
   private _initialLoadStamp(): number {
-    return this._serverFetchedAt ?? Date.now();
+    const stamp = this._serverFetchedAt ?? Date.now();
+    this._serverFetchedAt = null;
+    return stamp;
   }
 
   /** Latch: a refresh was actually observed IN FLIGHT, so the settle edge below has something to
@@ -516,11 +524,15 @@ export class HomeRefreshControlComponent implements OnDestroy {
       // this page's, so stamping it is honest rather than a guess. Guarded on idle precisely so the
       // loading-at-mount case keeps flowing through the branch below, and skipped on `hasError` so a
       // first paint that FAILED never stamps itself as an update. The stamp is the server's fetch time
-      // when the page was server-rendered, else now (see `_initialLoadStamp`).
+      // when the page was server-rendered, else now (see `_initialLoadStamp`, which spends the server's
+      // time even when the paint failed).
       if (firstRun) {
         firstRun = false;
-        if (!isRefreshing && !pristineInitialLoad && !this.store.hasError()) {
-          this._lastUpdatedAt.set(this._initialLoadStamp());
+        if (!isRefreshing && !pristineInitialLoad) {
+          const stamp = this._initialLoadStamp();
+          if (!this.store.hasError()) {
+            this._lastUpdatedAt.set(stamp);
+          }
         }
       }
 
@@ -582,8 +594,9 @@ export class HomeRefreshControlComponent implements OnDestroy {
         // like any other — it is simply where the "Last updated" clock starts. One-shot: consumed
         // here, so a later idle re-run of this effect cannot re-date it.
         this._sawPristineLoad = false;
+        const stamp = this._initialLoadStamp();
         if (!this.store.hasError()) {
-          this._lastUpdatedAt.set(this._initialLoadStamp());
+          this._lastUpdatedAt.set(stamp);
         }
       }
     });

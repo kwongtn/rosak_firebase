@@ -355,7 +355,8 @@ The single source of truth for page data.
   nothing is written for a render whose reads failed. The store writes nothing in the browser. The
   refresh control is the only reader: it takes the value out of TransferState (read and remove) when it
   is built in the browser and stamps "Last updated" from it (see Refresh control). It assumes the two
-  clocks agree within seconds; a client clock behind the server reads "just now", never a negative age.
+  clocks agree within seconds: a client clock behind the server reads "just now" (never a negative
+  age), and one AHEAD of it overstates the first age by the difference.
 - **Feed line filter** (`lineFilter` + `setLineFilter()`) derives from ONE signal, so a filtered list
   never sits beside an unfiltered denominator or a cursor from the wrong query: both resources and both
   `loadMore*` read it; the two overlay reads deliberately do NOT. `setLineFilter` **clears every
@@ -832,7 +833,8 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
      starts, so its "Refreshing in 0s" and empty ring read as a stalled refresh until hydration. On the
      server and through the browser's first render the label is **invisible, not absent** (`invisible`
      class, `visibility: hidden`) and prints the whole interval (`_countdownSeconds()`: the interval
-     until seeded, then `secondsRemaining()`), and the ring is not drawn. The label keeps its width
+     until seeded, then `secondsRemaining()`), and the ring is not drawn. So the server HTML still
+     contains "Refreshing in 30s", hidden, and never "0s". The label keeps its width
      because the headline beside it is a wrapping flex item: a label that appeared after hydration
      re-wrapped it (the 8px between "0s" and "30s" was enough at some phone widths). The server DOM and
      the first browser render are identical, so hydration has nothing to reconcile; the seeding flips a
@@ -888,11 +890,16 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
     return to `/` builds a fresh control against the retained store, and that control must not inherit
     a time that was never about its data. The HTML may be served from the CDN up to 80 seconds after its
     render (`s-maxage=20` + `stale-while-revalidate=60`) and the browser reuses the server's responses
-    without a request, so "just now" at mount claimed a freshness the data did not have. Every later
-    clean settle (a real refresh replaced the data) stamps `Date.now()`. A client-side navigation to `/`
-    has no server time and stamps now, which is exact. The control never touches TransferState on the
-    server (the store writes it there). No post-hydration reload is added to refresh the data: the stamp
-    states the age rather than hiding it.
+    without a request, so "just now" at mount claimed a freshness the data did not have. 🔴 **The
+    server's time is SPENT by the first stamp**: `_initialLoadStamp()` clears `_serverFetchedAt` as it
+    returns it, and both first-load sites call it whether or not that load went well (a failed first
+    paint stamps nothing, but the time goes too). The effect also counts the Last Week tab's first fetch
+    as a pristine load; a time that outlived the first stamp would date that fetch, which is this
+    browser's own request, minutes into the past and move the tooltip backwards. So every later
+    settle (a refresh that replaced the data, the Last Week tab's first fetch included) stamps
+    `Date.now()`. A client-side navigation to `/` has no server time and stamps now, which is exact. The
+    control never touches TransferState on the server (the store writes it there). No post-hydration
+    reload is added to refresh the data: the stamp states the age rather than hiding it.
 
 ### Network board (`line-pulse/network-board.component.ts`)
 

@@ -99,7 +99,8 @@ export const HISTORY_LINE_ID_CAP = 64;
  * `stale-while-revalidate=60`), and the first beat only fires 30 seconds after hydration. The control
  * stamps "Last updated" from this instead of from the moment it mounted. Both sides are assumed to
  * keep their clocks within seconds of each other, as phones do; a client clock that runs behind the
- * server reads "just now" (the control never shows a negative age).
+ * server reads "just now" (the control never shows a negative age), and one that runs ahead of it
+ * overstates the first age by the difference.
  */
 export const HOME_SERVER_FETCHED_AT = makeStateKey<number>("home-server-fetched-at");
 
