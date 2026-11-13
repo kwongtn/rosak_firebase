@@ -542,6 +542,55 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.vehicleOptions().map((option) => option.id)).toEqual(["v2", "v1"]);
   });
 
+  it("labels the tags of a saved link from the shared reference read", async () => {
+    (
+      fixture.componentInstance as unknown as { referenceResource: { reload(): void } }
+    ).referenceResource.reload();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.method === "POST")
+      .flush({
+        data: {
+          lines: [
+            {
+              id: "l9",
+              code: "AGL",
+              displayName: "Ampang Line",
+              vehicleTypes: [
+                {
+                  id: "t9",
+                  displayName: "Train",
+                  vehicles: [{ id: "v9", identificationNo: "42" }],
+                },
+              ],
+            },
+          ],
+          stations: [{ id: "s9", displayName: "Bandaraya", lines: [] }],
+          calendarIncidentCategories: [{ id: "c9", name: "Signal fault" }],
+        },
+      });
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    requestMock.mockResolvedValue({ updateSocialMediaLink: { ok: true } });
+    const component = asTestable(fixture);
+    // A link with no tags of its own, so a label can only come from the reference read.
+    const link = makeLink({ lines: [], vehicles: [], stations: [], categories: [] });
+    component.links.set([link]);
+    component.openLinkDetail(link);
+    component.selectedLineIds.set(["l9"]);
+    component.selectedVehicleIds.set(["v9"]);
+    component.selectedStationIds.set(["s9"]);
+    component.selectedCategoryIds.set(["c9"]);
+
+    await component.saveLinkEdit();
+
+    const saved = component.links()[0];
+    expect(saved.lines.map((line) => line.displayName)).toEqual(["Ampang Line"]);
+    expect(saved.vehicles.map((vehicle) => vehicle.identificationNo)).toEqual(["42"]);
+    expect(saved.stations.map((station) => station.displayName)).toEqual(["Bandaraya"]);
+    expect(saved.categories.map((category) => category.name)).toEqual(["Signal fault"]);
+  });
+
   it("debounces typing and refetches once with the trimmed term after 300ms", async () => {
     await initialLoadsSettled(asTestable(fixture));
     vi.useFakeTimers();
