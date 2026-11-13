@@ -716,8 +716,7 @@ describe("IncidentCardComponent incident links", () => {
     // This list is assembled from two documents, so "flat" has to be true of each of them — the
     // page-1 sub-select AND the root query its continuation pages come from (the same
     // two-document hazard the occurredAt/created pair already documents, one field over).
-    // Read off the documents rather than hand-copied: `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY` discusses
-    // `sublinks` in a `#` comment, so a substring assertion would match the explanation.
+    // Read off the documents rather than hand-copied, so the assertion follows what they select.
     const nested = nestedLinksNodeSelection();
     expect(nested).not.toContain("sublinks");
     // The nested sub-select carries no tree field at all — not even the scalars — so a row that IS

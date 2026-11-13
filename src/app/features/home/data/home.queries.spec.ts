@@ -51,11 +51,11 @@ import {
  *      like a `FeedLinkSublinkLevel3`, and TypeScript cannot see the string that
  *      populates it. Every fixture in the repo would keep passing, and a 3-level
  *      conversation would silently render 2.
- *   2. Substring matching is useless here. `FEED_QUERY` explains its own decisions in
- *      `#` prose that NAMES the fields — "sublinkCount", "parentId", "vehicles" — so
- *      `expect(doc).toContain("sublinks")` passes on a comment alone. Parsing the
- *      selection set and keeping only bare identifiers drops the comments, the arguments,
- *      and the sibling `cursor`/`pageInfo` selections in one pass.
+ *   2. Substring matching is useless here. A field name also turns up in the arguments and
+ *      in the sibling `cursor`/`pageInfo` selections, so `expect(doc).toContain("sublinks")`
+ *      cannot say which selection it found. (The document's `#` prose, which NAMES the fields,
+ *      is stripped by `gql` before the exported text is built.) Parsing the selection set
+ *      and keeping only bare identifiers drops the arguments and the siblings in one pass.
  *   3. A fixture cannot catch this. A hand-written fixture can invent any field it likes;
  *      the server will simply never send it. The only thing that knows what the server
  *      sends is the document.
@@ -69,19 +69,6 @@ interface SelectionSet {
   fields: string[];
   /** Field name -> its own parsed selection set. Absent for a scalar field. */
   nested: Record<string, SelectionSet>;
-}
-
-/** Drops every `#` comment line.
- *
- *  GraphQL's `#` comment runs to end of line, so these documents put one `#` at the
- *  start of each line of a block — which is what makes whole-line stripping correct here.
- *  A TRAILING `#` on a line of selection would defeat it, and stripping must happen
- *  BEFORE brace counting or the prose's own `{` characters unbalance the walk. */
-function withoutComments(document: string): string {
-  return document
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
 }
 
 /** Index of the `}` that closes the `{` whose body starts at `bodyStart`. Counts braces so
@@ -141,9 +128,8 @@ function parseSelectionSet(body: string): SelectionSet {
   return { fields, nested };
 }
 
-/** The selection set hanging off `<parent> { ... }` in a comment-stripped document. */
-function selectionUnder(rawDocument: string, parent: string): SelectionSet {
-  const document = withoutComments(rawDocument);
+/** The selection set hanging off `<parent> { ... }` in a document. */
+function selectionUnder(document: string, parent: string): SelectionSet {
   const marker = `${parent} {`;
   const open = document.indexOf(marker);
   if (open < 0) {
@@ -157,8 +143,7 @@ function selectionUnder(rawDocument: string, parent: string): SelectionSet {
  *
  *  `selectionUnder`'s marker is the literal `"<field> {"`, which a mutation root field with a
  *  variable argument (`upvoteSocialMediaLink(socialMediaLinkId: $id) {`) never produces. */
-function selectionUnderArgs(rawDocument: string, field: string): SelectionSet {
-  const document = withoutComments(rawDocument);
+function selectionUnderArgs(document: string, field: string): SelectionSet {
   const match = new RegExp(`\\b${field}\\s*(\\([^)]*\\))?\\s*\\{`).exec(document);
   if (!match) {
     throw new Error(`no "${field}" selection in the document`);
@@ -329,13 +314,8 @@ describe("FEED_QUERY selection", () => {
  * ---------------------------------------------------------------------- */
 
 describe("FEED_QUERY line filter", () => {
-  /** The comment-stripped document, so a prose line cannot satisfy a field assertion. */
-  function bare(document: string): string {
-    return withoutComments(document);
-  }
-
   it("declares $lineId and passes it to the connection", () => {
-    const document = bare(FEED_QUERY);
+    const document = FEED_QUERY;
     expect(document).toMatch(/\$lineId:\s*ID\b/);
     // Passing it, not just declaring it: a declared-but-unused GraphQL variable is a validation
     // error, so a document that declared it WITHOUT using it would be rejected outright — which is
@@ -344,7 +324,7 @@ describe("FEED_QUERY line filter", () => {
   });
 
   it("keeps collapseThreads in the same argument list — the six-read invariant is untouched", () => {
-    const document = bare(FEED_QUERY);
+    const document = FEED_QUERY;
     expect(document).toMatch(
       /publicSocialMediaLinks\([\s\S]*?collapseThreads:\s*\$collapseThreads/,
     );
@@ -374,17 +354,19 @@ describe("FEED_QUERY line filter", () => {
 
 describe("OFFICIAL_NOTICES_QUERY", () => {
   it("declares AND passes automatedOnly, so the backend decides who is official", () => {
-    const bare = withoutComments(OFFICIAL_NOTICES_QUERY);
-    expect(bare).toMatch(/\$automatedOnly:\s*Boolean\b/);
-    expect(bare).toMatch(/publicSocialMediaLinks\([\s\S]*?automatedOnly:\s*\$automatedOnly/);
+    const document = OFFICIAL_NOTICES_QUERY;
+    expect(document).toMatch(/\$automatedOnly:\s*Boolean\b/);
+    expect(document).toMatch(/publicSocialMediaLinks\([\s\S]*?automatedOnly:\s*\$automatedOnly/);
   });
 
   it("keeps the status and collapse flags, and sends no window argument", () => {
-    const bare = withoutComments(OFFICIAL_NOTICES_QUERY);
-    expect(bare).toMatch(/publicSocialMediaLinks\([\s\S]*?status:\s*\$status/);
-    expect(bare).toMatch(/publicSocialMediaLinks\([\s\S]*?collapseThreads:\s*\$collapseThreads/);
+    const document = OFFICIAL_NOTICES_QUERY;
+    expect(document).toMatch(/publicSocialMediaLinks\([\s\S]*?status:\s*\$status/);
+    expect(document).toMatch(
+      /publicSocialMediaLinks\([\s\S]*?collapseThreads:\s*\$collapseThreads/,
+    );
     // The archive is all-time: a window argument here would make it a day or a week.
-    expect(bare).not.toMatch(/currentServiceDayOnly|lastWeekOnly|alignPageToDay/);
+    expect(document).not.toMatch(/currentServiceDayOnly|lastWeekOnly|alignPageToDay/);
   });
 
   it("selects the edges only: the widget has no pager and shows no total", () => {
@@ -399,7 +381,7 @@ describe("OFFICIAL_NOTICES_QUERY", () => {
     const node = selectionUnder(OFFICIAL_NOTICES_QUERY, "node");
     expect(node.fields).toEqual(["id", "url", "title", "occurredAt", "lines"]);
     expect(node.nested["lines"]?.fields).toEqual(["id", "code"]);
-    expect(withoutComments(OFFICIAL_NOTICES_QUERY)).not.toMatch(
+    expect(OFFICIAL_NOTICES_QUERY).not.toMatch(
       /\b(sublinks|vehicles|stations|categories|voteBreakdown|isAutomated)\b/,
     );
   });
@@ -446,22 +428,22 @@ describe("the service-day history documents", () => {
     // side builds, so the backend's default of 3 (the 03:00→02:00 service day) applies. A declared
     // variable nothing references is a validation error, so "we never send it" can never quietly
     // become "we removed it" without the server rejecting the query.
-    const bare = withoutComments(NETWORK_STATUS_HISTORY_QUERY);
-    expect(bare).toMatch(/\$dayStartHour:\s*Int\b/);
-    expect(bare).toMatch(/dayStartHour:\s*\$dayStartHour/);
+    const document = NETWORK_STATUS_HISTORY_QUERY;
+    expect(document).toMatch(/\$dayStartHour:\s*Int\b/);
+    expect(document).toMatch(/dayStartHour:\s*\$dayStartHour/);
   });
 
   it("leaves dayStartHour off the multi-line read entirely, as the plan's document specifies", () => {
     // Only the network document declares it. The per-line document has no use for the argument, and
     // declaring a variable it never references would be a validation error — so the honest spelling is
     // absence, and the backend's default covers both windows identically anyway.
-    expect(withoutComments(LINES_STATUS_HISTORY_QUERY)).not.toContain("dayStartHour");
+    expect(LINES_STATUS_HISTORY_QUERY).not.toContain("dayStartHour");
   });
 
   it("declares lineIds as the only REQUIRED variable on the multi-line read", () => {
     // `[ID!]!` is non-null on the backend, so it has to be non-null here: a nullable declaration would
     // let a caller omit it and send the empty query the backend treats as "no lines at all".
-    expect(withoutComments(LINES_STATUS_HISTORY_QUERY)).toMatch(/\$lineIds:\s*\[ID!\]!/);
+    expect(LINES_STATUS_HISTORY_QUERY).toMatch(/\$lineIds:\s*\[ID!\]!/);
   });
 
   it("never asks for the history twice in one document — two roots would be a mistake", () => {
@@ -488,11 +470,11 @@ describe("LINE_STATUS_WEEK_PROFILE_QUERY", () => {
     // The strip sends `weeks` and `dayStartHour` as literals instead of relying on the backend's
     // defaults (see the document's note), so a variable that was declared and not passed on, or
     // passed on and not declared, would turn the read into a validation error.
-    const bare = withoutComments(LINE_STATUS_WEEK_PROFILE_QUERY);
-    expect(bare).toMatch(/\$lineId:\s*ID!/);
-    expect(bare).toMatch(/\$weeks:\s*Int\b/);
-    expect(bare).toMatch(/\$dayStartHour:\s*Int\b/);
-    expect(bare).toMatch(
+    const document = LINE_STATUS_WEEK_PROFILE_QUERY;
+    expect(document).toMatch(/\$lineId:\s*ID!/);
+    expect(document).toMatch(/\$weeks:\s*Int\b/);
+    expect(document).toMatch(/\$dayStartHour:\s*Int\b/);
+    expect(document).toMatch(
       /lineStatusWeekProfile\(\s*lineId:\s*\$lineId,\s*weeks:\s*\$weeks,\s*dayStartHour:\s*\$dayStartHour\s*\)/,
     );
   });
@@ -515,11 +497,11 @@ describe("LINE_STATUS_WEEK_PROFILE_QUERY", () => {
 
 describe("HOME_RECENT_INCIDENTS_QUERY", () => {
   it("declares AND passes both variables, so the read is the one the store issues", () => {
-    const bare = withoutComments(HOME_RECENT_INCIDENTS_QUERY);
-    expect(bare).toMatch(/\$filters:\s*CalendarIncidentFilter\b/);
-    expect(bare).toMatch(/\$order:\s*CalendarIncidentOrder\b/);
-    expect(bare).toMatch(/calendarIncidents\([\s\S]*?filters:\s*\$filters/);
-    expect(bare).toMatch(/calendarIncidents\([\s\S]*?order:\s*\$order/);
+    const document = HOME_RECENT_INCIDENTS_QUERY;
+    expect(document).toMatch(/\$filters:\s*CalendarIncidentFilter\b/);
+    expect(document).toMatch(/\$order:\s*CalendarIncidentOrder\b/);
+    expect(document).toMatch(/calendarIncidents\([\s\S]*?filters:\s*\$filters/);
+    expect(document).toMatch(/calendarIncidents\([\s\S]*?order:\s*\$order/);
   });
 
   it("sends the CONTINUING window, never a date this client computed", () => {
@@ -612,7 +594,7 @@ describe("SUBMIT_FEED_LINK_MUTATION selection", () => {
   it("selects no conversation tree and no edit tags: nothing renders the payload's link", () => {
     // The mirror it replaced existed because the payload type was `FeedLink`; the type is now
     // `Pick<FeedLink, "id">`, so the document must not grow a tree behind its back.
-    expect(withoutComments(SUBMIT_FEED_LINK_MUTATION)).not.toMatch(
+    expect(SUBMIT_FEED_LINK_MUTATION).not.toMatch(
       /\b(sublinks|vehicles|stations|categories|voteBreakdown)\b/,
     );
   });

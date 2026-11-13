@@ -27,13 +27,12 @@ import { SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
  *      absence — it is an instruction to erase the link's tags. `linkStatusInput` re-sends the
  *      whole row on every Approve and every Hide.
  *
- * THE TECHNIQUE, and why it is a parse rather than a substring match: this document explains
- * itself in `#` prose that NAMES the fields it is discussing — `sublinks`, `position`, `parentId`,
- * `sublinkCount` — so `expect(doc).toContain("position")` would pass on a comment alone. Whole-line
- * `#` comments are stripped FIRST (before any brace counting, because the prose carries its own
- * `{`/`}` and would unbalance the walk), then the selection set is scanned for bare field names,
- * recursively, so a nested `user { … }` / `lines { … }` cannot end the walk early. Same reasoning
- * as `links-section.component.spec.ts`'s `nodeSelectionOf` and `home.queries.spec.ts`'s
+ * THE TECHNIQUE, and why it is a parse rather than a substring match: the document's arguments
+ * name fields too (`occurredAfter`, `lineId`, …), so `expect(doc).toContain("lineId")` cannot say
+ * whether it found the argument or the selection. (The `#` prose that explains the document, and
+ * NAMES `sublinks`, `position` and `parentId`, is stripped by `gql` before the exported text is
+ * built.) The selection set is scanned for bare field names, recursively, so a nested
+ * `user { … }` / `lines { … }` cannot end the walk early. Same reasoning as `home.queries.spec.ts`'s
  * `parseSelectionSet`; this file needs the recursive form because this document's root selection
  * nests five relations under it.
  *
@@ -47,19 +46,6 @@ import { SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
 interface SelectionSet {
   fields: string[];
   nested: Record<string, SelectionSet>;
-}
-
-/** Drops every `#` comment line.
- *
- *  GraphQL's `#` comment runs to end of line, and both documents put one `#` at the start of each
- *  line of a block — which is what makes whole-line stripping correct here. A TRAILING `#` on a
- *  line of selection would defeat it, and stripping must happen BEFORE brace counting or the
- *  prose's own braces unbalance the walk. */
-function withoutComments(document: string): string {
-  return document
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
 }
 
 /** Index of the `}` that closes the `{` whose body starts at `bodyStart`. Counts braces so a
@@ -126,8 +112,7 @@ function parseSelectionSet(body: string): SelectionSet {
  *  `occurredBefore`) and the public document's root field carries six, so the argument list has to
  *  be walked out before the `{` is found — a plain `indexOf("socialMediaLinks {")` matches
  *  nothing. `node {` (the public document's per-row selection) is the no-arguments case. */
-function selectionUnder(rawDocument: string, field: string): SelectionSet {
-  const document = withoutComments(rawDocument);
+function selectionUnder(document: string, field: string): SelectionSet {
   const at = document.indexOf(field);
   if (at < 0) {
     throw new Error(`no "${field}" selection in the document`);
@@ -279,8 +264,8 @@ describe("SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
     // Absence is as load-bearing as presence here. This document already returns every link in the
     // conversation, so nesting would duplicate them in the payload and let a HIDDEN row's URL and
     // title travel inside a nested field — and the flat table has no expansion to render it in.
-    // Asserted on the PARSED selection, not on the raw string: the document's `#` block names
-    // `sublinks` three times while explaining why it is absent.
+    // Asserted on the PARSED selection, not on the raw string: the doc comment above the document
+    // names `sublinks` while explaining why it is absent.
     expect(queueRow().fields).not.toContain("sublinks");
   });
 
