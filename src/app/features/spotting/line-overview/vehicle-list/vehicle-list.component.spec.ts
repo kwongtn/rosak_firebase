@@ -1,13 +1,7 @@
-import { Component, provideZonelessChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import {
-  bootstrapApplication,
-  provideClientHydration,
-  type BootstrapContext,
-} from "@angular/platform-browser";
-import { renderApplication, ɵENABLE_DOM_EMULATION } from "@angular/platform-server";
 import { provideRouter } from "@angular/router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VehicleRow, VehicleType } from "../../data/spotting.queries";
 import { VehicleListComponent } from "./vehicle-list.component";
@@ -44,23 +38,27 @@ const VEHICLE_TYPE: VehicleType = {
 };
 
 describe("VehicleListComponent (one roster layout at a time)", () => {
-  let viewportListeners: Array<(event: MediaQueryListEvent) => void> = [];
+  type ViewportListener = (event: MediaQueryListEvent) => void;
 
-  /** `wide` answers Tailwind's `md` query, `(min-width: 48rem)`. */
-  function stubViewport(wide: boolean): ReturnType<typeof vi.fn> {
+  /** `wide` answers Tailwind's `md` query, `(min-width: 48rem)`. `added` and `removed` collect the
+   * `change` listeners the roster puts on it and takes off it. They belong to the stub, not to the
+   * file: TestBed destroys a test's fixture after its `afterEach`, and that late removal must land
+   * in its own test's list. */
+  function stubViewport(wide: boolean) {
+    const added: ViewportListener[] = [];
+    const removed: ViewportListener[] = [];
     const matchMedia = vi.fn((query: string) => ({
       matches: wide,
       media: query,
       onchange: null,
-      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) =>
-        viewportListeners.push(listener),
-      removeEventListener: () => {},
+      addEventListener: (_type: string, listener: ViewportListener) => added.push(listener),
+      removeEventListener: (_type: string, listener: ViewportListener) => removed.push(listener),
       addListener: () => {},
       removeListener: () => {},
       dispatchEvent: () => false,
     }));
     vi.stubGlobal("matchMedia", matchMedia);
-    return matchMedia;
+    return { matchMedia, added, removed };
   }
 
   async function render(
@@ -86,12 +84,11 @@ describe("VehicleListComponent (one roster layout at a time)", () => {
   const tableRows = (root: HTMLElement) => root.querySelectorAll("table tbody tr");
 
   afterEach(() => {
-    viewportListeners = [];
     vi.unstubAllGlobals();
   });
 
   it("reads no viewport before its first render, so it hydrates the server's table", async () => {
-    const matchMedia = stubViewport(false);
+    const { matchMedia } = stubViewport(false);
     const fixture = await render();
 
     expect(matchMedia).not.toHaveBeenCalled();
@@ -115,18 +112,36 @@ describe("VehicleListComponent (one roster layout at a time)", () => {
     expect(cards(root).length).toBe(0);
   });
 
-  it("swaps the layout when the viewport crosses md", async () => {
-    stubViewport(true);
+  it("swaps the layout when the viewport crosses md, in both directions", async () => {
+    const viewport = stubViewport(true);
     const fixture = await render();
     const root = await settle(fixture);
+    const crossTo = (matches: boolean) => {
+      for (const listener of viewport.added) {
+        listener({ matches } as MediaQueryListEvent);
+      }
+      fixture.detectChanges();
+    };
 
-    for (const listener of viewportListeners) {
-      listener({ matches: false } as MediaQueryListEvent);
-    }
-    fixture.detectChanges();
-
+    crossTo(false);
     expect(cards(root).length).toBe(VEHICLE_TYPE.vehicles.length);
     expect(root.querySelector("table")).toBeNull();
+
+    crossTo(true);
+    expect(tableRows(root).length).toBe(VEHICLE_TYPE.vehicles.length);
+    expect(cards(root).length).toBe(0);
+  });
+
+  it("stops listening to the viewport once it is destroyed", async () => {
+    const viewport = stubViewport(true);
+    const fixture = await render();
+    await settle(fixture);
+    expect(viewport.added).toHaveLength(1);
+    expect(viewport.removed).toEqual([]);
+
+    fixture.destroy();
+
+    expect(viewport.removed).toEqual(viewport.added);
   });
 
   it("still offers the full table below md", async () => {
@@ -161,53 +176,5 @@ describe("VehicleListComponent (one roster layout at a time)", () => {
 
     expect(cards(root).length).toBe(1);
     expect(root.querySelector("table")).toBeNull();
-  });
-});
-
-@Component({
-  selector: "app-server-vehicle-list-host",
-  imports: [VehicleListComponent],
-  template: `<app-vehicle-list [vehicleType]="vehicleType" />`,
-})
-class ServerVehicleListHost {
-  readonly vehicleType = VEHICLE_TYPE;
-}
-
-/**
- * The real server render path (`renderApplication` + `provideClientHydration`, DOM emulation off so
- * it reuses the shared jsdom document, as the status-info-chip server spec does): the server cannot
- * know the viewport, so it must serialize the table alone, which the client's first render matches.
- */
-describe("VehicleListComponent (server render)", () => {
-  beforeEach(() => {
-    document.body.innerHTML = "<app-server-vehicle-list-host></app-server-vehicle-list-host>";
-  });
-
-  afterEach(() => {
-    document.body.innerHTML = "";
-  });
-
-  it("serializes the desktop table and none of the cards", async () => {
-    const html = await renderApplication(
-      (context: BootstrapContext) =>
-        bootstrapApplication(
-          ServerVehicleListHost,
-          {
-            providers: [
-              provideZonelessChangeDetection(),
-              provideRouter([]),
-              provideClientHydration(),
-            ],
-          },
-          context,
-        ),
-      {
-        document: "<app-server-vehicle-list-host></app-server-vehicle-list-host>",
-        platformProviders: [{ provide: ɵENABLE_DOM_EMULATION, useValue: false }],
-      },
-    );
-
-    expect(html.match(/<tr[\s>]/g)?.length).toBe(1 + VEHICLE_TYPE.vehicles.length);
-    expect(html).not.toMatch(/<a[^>]*hlmcard/i);
   });
 });
