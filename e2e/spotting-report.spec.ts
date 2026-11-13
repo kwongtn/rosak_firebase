@@ -9,7 +9,7 @@ import {
   routeGraphQLToMock,
   test,
 } from "./helpers/mock-graphql";
-import { dayKey, LINE, vehicle, vehicleType } from "./helpers/spotting-fixtures";
+import { dayKey, LINE, vehicle, vehicleType, yearKey } from "./helpers/spotting-fixtures";
 
 /**
  * The main contribution journey: report a spotting from the vehicle page's sheet, photo included.
@@ -50,7 +50,7 @@ const STUBS = {
       { id: "1", vehicleSpottingTrends: [{ dateKey: dayKey(10), count: 1, vehicle: { id: "1" } }] },
     ],
   },
-  LineSpottingBounds: { lines: [{ id: "1", vehicleSpottingTrends: [{ dateKey: dayKey(1) }] }] },
+  LineSpottingBounds: { lines: [{ id: "1", vehicleSpottingTrends: [{ dateKey: yearKey }] }] },
 };
 
 /** A real, tiny JPEG made by the browser itself, so the test carries no fixture file. */

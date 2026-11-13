@@ -9,6 +9,8 @@ const NOW = new Date();
 const YEAR = NOW.getUTCFullYear();
 const MONTH = String(NOW.getUTCMonth() + 1).padStart(2, "0");
 export const dayKey = (day: number): string => `${YEAR}-${MONTH}-${String(day).padStart(2, "0")}`;
+/** The yearly `LineSpottingBounds` key (`dateGroup: YEAR`) of a line with data this year. */
+export const yearKey = String(YEAR);
 
 export function vehicle(id: string, identificationNo: string): Record<string, unknown> {
   return {

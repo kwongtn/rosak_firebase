@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { loginAs } from "./helpers/auth";
 import { configureMock, expect, routeGraphQLToMock, test } from "./helpers/mock-graphql";
-import { dayKey, LINE, vehicleRange, vehicleType } from "./helpers/spotting-fixtures";
+import { dayKey, LINE, vehicleRange, vehicleType, yearKey } from "./helpers/spotting-fixtures";
 
 /**
  * E2E coverage for the /spotting/:lineId/details "Spotting Activity" vehicle × date grid.
@@ -30,7 +30,7 @@ const STUBS: Record<string, unknown> = {
     ],
   },
   LineSpottingBounds: {
-    lines: [{ id: "1", vehicleSpottingTrends: [{ dateKey: "2026-07" }, { dateKey: "2026-09" }] }],
+    lines: [{ id: "1", vehicleSpottingTrends: [{ dateKey: yearKey }] }],
   },
   LineSpottingGrid: {
     lines: [

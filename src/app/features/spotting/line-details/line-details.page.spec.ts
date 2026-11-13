@@ -168,10 +168,13 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     });
 
     it("stops going back at January of the earliest year with data", async () => {
-      boundsRows = [{ dateKey: "2026" }];
+      // The window shows February to April 2025: one month back reaches January 2025, three do not.
+      // A later boundary month (say June) would disable the one-month button too.
+      vi.setSystemTime(new Date(Date.UTC(2025, 3, 15)));
+      boundsRows = [{ dateKey: "2025" }];
       await render(false);
 
-      expect(monthButtons().map((b) => b.disabled)).toEqual([true, true, true, true]);
+      expect(monthButtons().map((b) => b.disabled)).toEqual([true, false, true, true]);
     });
 
     it("reads the minimum year whatever the row order", async () => {

@@ -8,7 +8,14 @@ import {
   routeGraphQLToMock,
   test,
 } from "./helpers/mock-graphql";
-import { dayKey, LINE, vehicle, vehicleRange, vehicleType } from "./helpers/spotting-fixtures";
+import {
+  dayKey,
+  LINE,
+  vehicle,
+  vehicleRange,
+  vehicleType,
+  yearKey,
+} from "./helpers/spotting-fixtures";
 
 /**
  * Regression coverage for spotting's keep-alive route persistence.
@@ -44,7 +51,7 @@ const STUBS: Record<string, unknown> = {
     ],
   },
   LineSpottingBounds: {
-    lines: [{ id: "1", vehicleSpottingTrends: [{ dateKey: dayKey(1) }] }],
+    lines: [{ id: "1", vehicleSpottingTrends: [{ dateKey: yearKey }] }],
   },
   // The vehicle page's header and status board come from this single-vehicle query; the
   // VehicleTypesByLine roster above only feeds its vehicle-switcher combobox.
