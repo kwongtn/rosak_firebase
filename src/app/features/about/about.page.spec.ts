@@ -296,6 +296,32 @@ describe("AboutPage", () => {
     expect(buttonWithText("Edit")).toBeDefined();
   });
 
+  it("toasts a refused write and keeps the editor open with the draft, showing the old document", async () => {
+    auth.isAdmin.set(true);
+    createPage();
+    await answer(FULL_DOC);
+    await openEditor();
+
+    const intro = root.querySelector<HTMLTextAreaElement>("#about-project-input");
+    if (!intro) throw new Error("intro textarea not rendered");
+    intro.value = "Unsaved words.";
+    intro.dispatchEvent(new Event("input"));
+    save.mockRejectedValueOnce(new Error("Missing or insufficient permissions."));
+    buttonWithText("Save").click();
+    await fixture.whenStable();
+    detect();
+
+    expect(toast.error).toHaveBeenCalledWith("Save failed", "Missing or insufficient permissions.");
+    expect(toast.success).not.toHaveBeenCalled();
+    // The editor stays, with the draft intact and Save usable again; the page still shows the
+    // document that was read, and nothing reads it again (afterEach's verify() fails on a read).
+    expect(root.querySelector<HTMLTextAreaElement>("#about-project-input")?.value).toBe(
+      "Unsaved words.",
+    );
+    expect(buttonWithText("Save").disabled).toBe(false);
+    expect(root.querySelector("p.max-w-prose")?.textContent).toContain("We build transit tools.");
+  });
+
   it("shows the saved document at once, without reading it back", async () => {
     auth.isAdmin.set(true);
     createPage();

@@ -84,7 +84,8 @@ describe("publicDocResource", () => {
     expect(request.request.headers.keys()).toEqual([]);
     // Public data: never signed, whatever the interceptor learns to sign later.
     expect(request.request.context.get(ANONYMOUS)).toBe(true);
-    // A slow link gets time in the browser, but not forever: the Retry button stays reachable.
+    // A slow link gets time in the browser, but not forever: the HTTP backend aborts the read at
+    // this limit, so the Retry button stays reachable.
     expect(request.request.timeout).toBe(20_000);
     expect(doc.isLoading()).toBe(true);
 
@@ -95,7 +96,7 @@ describe("publicDocResource", () => {
     expect(doc.isError()).toBe(false);
   });
 
-  it("gives up on a stalled read after 5 s on the server, so it cannot hold the render", () => {
+  it("asks for a 5 s limit on the server, so a stalled read cannot hold the render", () => {
     const { request } = create({ provide: PLATFORM_ID, useValue: "server" });
 
     expect(request.request.timeout).toBe(5_000);

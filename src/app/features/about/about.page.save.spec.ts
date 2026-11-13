@@ -72,7 +72,7 @@ describe("SAVE_ABOUT_DOC", () => {
     expect(firebase.setDoc).toHaveBeenCalledTimes(1);
   });
 
-  it("lets a refused write reach the caller, which toasts it", async () => {
+  it("lets a refused write reach the caller", async () => {
     firebase.setDoc.mockRejectedValue(new Error("Missing or insufficient permissions."));
 
     await expect(TestBed.inject(SAVE_ABOUT_DOC)(DOC)).rejects.toThrow(
