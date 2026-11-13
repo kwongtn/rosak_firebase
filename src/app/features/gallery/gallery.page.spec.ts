@@ -85,9 +85,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  TestBed.inject(HttpTestingController).verify();
+  // verify() throws for a request nobody flushed, and a hook that throws skips whatever comes after
+  // it: the stubs and spies would stay installed, and TestBed would not be reset, which failed every
+  // later spec (62 for one open request, and the files after this one: `isolate: false`).
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  try {
+    TestBed.inject(HttpTestingController).verify();
+  } finally {
+    TestBed.resetTestingModule();
+  }
 });
 
 describe("GalleryPage data requests", () => {
