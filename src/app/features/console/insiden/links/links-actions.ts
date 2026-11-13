@@ -31,7 +31,9 @@ import type { LinksTree } from "./links-tree";
 
 /**
  * The links queue's row verbs. The structural ones (group, nest, ungroup, move up/down) change
- * what the server computes for the tree, so each holds the queue's loading flag, sends its
+ * what the server computes for the tree, so each holds the queue's loading flag, waits for the rows
+ * a single-row write still holds (`queue.rowsIdle()`, so the two never overlap: the server saves a
+ * whole row, and an overlapping write would put the row's older parent or position back), sends its
  * mutation, refetches and hands the flag back through `queue.finishLoading()`. The single-row ones
  * (approve, hide, unhide, mark completed) change fields of that one row only: each holds just its
  * row (`queue.holdRow`), sends its mutation and patches the loaded row (`queue.patchLink`), with
@@ -150,6 +152,7 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
     }
     queue.isLoading.set(true);
     try {
+      await queue.rowsIdle();
       await graphql.request<GroupSocialMediaLinksData, GroupSocialMediaLinksVars>(
         GROUP_SOCIAL_MEDIA_LINKS_MUTATION,
         vars,
@@ -184,6 +187,7 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
     }
     queue.isLoading.set(true);
     try {
+      await queue.rowsIdle();
       await graphql.request<UngroupSocialMediaLinksData, UngroupSocialMediaLinksVars>(
         UNGROUP_SOCIAL_MEDIA_LINKS_MUTATION,
         { linkIds: [link.id].filter(Boolean) },
@@ -280,6 +284,7 @@ export function injectLinksActions(queue: LinksQueue, tree: LinksTree) {
     const linkIds = reordered.map((row) => row.id);
     queue.isLoading.set(true);
     try {
+      await queue.rowsIdle();
       await graphql.request<ReorderSocialMediaLinksData, ReorderSocialMediaLinksVars>(
         REORDER_SOCIAL_MEDIA_LINKS_MUTATION,
         // ALWAYS both keys — see the note above.

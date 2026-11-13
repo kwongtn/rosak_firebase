@@ -1145,6 +1145,70 @@ describe("SocialMediaLinksComponent", () => {
     expect(buttonInRow(0, "Hide")?.disabled).toBe(false);
   });
 
+  it.each([
+    {
+      verb: "ungroup",
+      held: "c",
+      operation: "UngroupSocialMediaLinks",
+      start: (component: ComponentUnderTest, rows: Record<string, SocialMediaLinkRow>) =>
+        component.ungroupLink(rows["c"]),
+    },
+    {
+      verb: "group",
+      held: "r2",
+      operation: "GroupSocialMediaLinks",
+      start: (component: ComponentUnderTest) => {
+        component.toggleRowSelection("r1");
+        component.toggleRowSelection("r2");
+        return component.groupSelected();
+      },
+    },
+    {
+      verb: "reorder",
+      held: "r2",
+      operation: "ReorderSocialMediaLinks",
+      start: (component: ComponentUnderTest, rows: Record<string, SocialMediaLinkRow>) =>
+        component.moveLinkDown(rows["r1"]),
+    },
+  ])(
+    "makes a $verb wait for a write in flight on a row it changes, so the two never overlap",
+    async ({ held, operation, start }) => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      const releases = deferStatusWrites();
+      const rows = {
+        r1: makeLink({ id: "r1", status: "LIVE", position: 10, sublinkCount: 1 }),
+        r2: makeLink({ id: "r2", status: "LIVE", position: 20 }),
+        c: makeLink({ id: "c", parentId: "r1", isThreadRoot: false, status: "LIVE" }),
+      };
+      await renderRows(Object.values(rows));
+
+      // The server saves a whole row, so a group, ungroup or reorder landing between that write's
+      // read and its save would be overwritten with the row's older parent or position.
+      const hiding = component.hideLink(rows[held as keyof typeof rows]);
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const structural = start(component, rows);
+
+      // The queue is occupied at once, but nothing is sent while the other write is in flight.
+      expect(component.isLoading()).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(callsFor(`mutation ${operation}`)).toHaveLength(0);
+
+      releases[0]();
+      expect(await hiding).toBe(true);
+      expect(await structural).toBe(true);
+      expect(operationSequence()).toEqual([
+        "UpdateSocialMediaLink",
+        operation,
+        "ConsoleSocialMediaLinks",
+      ]);
+      expect(component.isLoading()).toBe(false);
+      expect(component.busyIds().size).toBe(0);
+    },
+  );
+
   it("keeps a row's chip count in step when a write changes whether the public sees a sublink", async () => {
     await initialLoadsSettled(asTestable(fixture));
     const component = asTestable(fixture);

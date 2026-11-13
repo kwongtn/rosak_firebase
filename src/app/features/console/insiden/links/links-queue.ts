@@ -27,9 +27,11 @@ import { withAncestorCountsAdjusted } from "./link-tree.util";
  * they apply, and the two ways a write occupies the queue. A structural write (group, nest,
  * ungroup, reorder) and a read hold the whole queue through `isLoading`, with `load()`'s
  * park-and-replay and the one place the flag drops (`finishLoading`); they refetch through
- * `fetchLinks`. A single-row write (approve, hide, unhide, mark completed) holds only its own row
- * (`holdRow` / `releaseRow`) and patches the loaded row from its result (`patchLink`), so the
- * other rows stay usable and nothing is refetched. Call in an injection context.
+ * `fetchLinks`, and a structural write first waits for the rows a single-row write holds
+ * (`rowsIdle`), so two writes never overlap on the server. A single-row write (approve, hide,
+ * unhide, mark completed) holds only its own row (`holdRow` / `releaseRow`) and patches the
+ * loaded row from its result (`patchLink`), so the other rows stay usable and nothing is
+ * refetched. Call in an injection context.
  */
 export function injectLinksQueue() {
   const graphql = inject(GraphQLClient);
@@ -372,8 +374,16 @@ export function injectLinksQueue() {
     }
   }
 
-  /** Resolves when the last busy row is released. Only called while some row is busy. */
+  /** Resolves when no row has a single-row write in flight, at once when none has. Call it with
+   *  `isLoading` already taken: `holdRow` is refused then, so no new row is claimed while waiting.
+   *  `fetchLinks` and the three structural writes wait on it, so a read never overtakes a
+   *  single-row write and a structural write never overlaps one (the server saves a whole row,
+   *  so an overlapping group or reorder could be overwritten with the row's older parent or
+   *  position). */
   function rowsIdle(): Promise<void> {
+    if (busyIds().size === 0) {
+      return Promise.resolve();
+    }
     return new Promise((resolve) => idleWaiters.push(resolve));
   }
 
@@ -431,6 +441,7 @@ export function injectLinksQueue() {
     fetchLinks,
     holdRow,
     releaseRow,
+    rowsIdle,
     patchLink,
   };
 }
