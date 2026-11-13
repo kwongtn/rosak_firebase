@@ -187,6 +187,50 @@ test.describe("incident workflows", () => {
     expect(rejectCall?.authKey).toBe(token);
   });
 
+  test("ADMIN: a console session reads the reference data once, and only after a row opens", async ({
+    page,
+  }) => {
+    await configureMock({
+      PendingIncidents: {
+        pendingCalendarIncidents: [
+          { ...INCIDENT, id: "902", title: "Escalator fault", categories: [] },
+          { ...INCIDENT, id: "903", title: "Gate jam", categories: [] },
+        ],
+      },
+      ConsoleSocialMediaLinks: { socialMediaLinks: [] },
+      InsidenReferenceData: REFERENCE_DATA,
+    });
+    const referenceReads = async () =>
+      (await recordedCalls()).filter((call) => call.operationName === "InsidenReferenceData")
+        .length;
+
+    await loginAs(page, { admin: true });
+    await page.goto("/console/insiden/pending");
+
+    const escalator = page.locator("tr").filter({ hasText: "Escalator fault" });
+    await expect(escalator).toBeVisible();
+    // Only the queue is on screen: nothing needs the lines, vehicles and stations yet.
+    await page.waitForLoadState("networkidle");
+    expect(await referenceReads()).toBe(0);
+
+    await escalator.getByText("Escalator fault").click();
+    await expect.poll(referenceReads).toBe(1);
+
+    // Another console page and another row find the read answered: no second request. Escape
+    // closes the sheet, whose backdrop would otherwise cover the console nav.
+    await page.keyboard.press("Escape");
+    const consoleNav = page.getByRole("navigation", { name: "Console sections" });
+    await consoleNav.getByRole("link", { name: "Social Media Links" }).click();
+    await expect(page).toHaveURL(/\/console\/links$/);
+    await expect
+      .poll(async () => (await recordedCalls()).map((c) => c.operationName))
+      .toContain("ConsoleSocialMediaLinks");
+    await consoleNav.getByRole("link", { name: "Incident Approval" }).click();
+    await page.locator("tr").filter({ hasText: "Gate jam" }).getByText("Gate jam").click();
+    await page.waitForLoadState("networkidle");
+    expect(await referenceReads()).toBe(1);
+  });
+
   test("ADMIN: mark a social media link completed from the triage page", async ({ page }) => {
     await configureMock({
       ConsoleSocialMediaLinks: {
