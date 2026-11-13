@@ -832,7 +832,8 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
     reset, empty at zero), clamped both ends (a null/paused interval renders no ring; an overshoot
     cannot invert it — a negative offset draws MORE than a full turn); circumference 56.55; arc
     `text-primary`; 1s linear `transition-[stroke-dashoffset]` (the offset rebinds once a second; the
-    tracker ticks every 100ms), dropped by `motion-reduce:transition-none` (the arc steps per tick).
+    tracker's countdown ticks once a second too, but its ring keeps a 150ms transition), dropped by
+    `motion-reduce:transition-none` (the arc steps per tick).
   - Spinner motion and draw-in: Motion.
 - **Tooltip** (`line-refresh-tooltip`) is part of the contract: "Click to Refresh Now" +
   `Last updated {age}` (how stale the numbers are RIGHT NOW; the countdown says when the NEXT refresh

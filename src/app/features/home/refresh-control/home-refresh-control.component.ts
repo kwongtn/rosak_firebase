@@ -266,8 +266,9 @@ const RING_CIRCUMFERENCE = Math.round(2 * Math.PI * RING_RADIUS * 100) / 100;
                The dash-array is one full turn and the dash-offset is how much of it is left,
                which makes the fraction a pure function of the two signals — no second timer and no
                per-frame JS anywhere. The transition stays 1s/linear because THIS control's width
-               updates once per second, while the tracker's ring retimes to its 100ms source tick
-               (hence its own shorter duration); motion-reduce:transition-none drops it so a reader
+               updates once per second, so the arc glides from tick to tick; the tracker's ring also
+               retimes once a second but keeps its own shorter duration, so it steps;
+               motion-reduce:transition-none drops it so a reader
                who asked for reduced motion sees the arc jump straight to its new length instead:
                same information, no tween. -->
           <svg
