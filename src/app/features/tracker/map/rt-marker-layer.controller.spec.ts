@@ -5,15 +5,17 @@ import { RtMarkerLayerController } from "./rt-marker-layer.controller";
 import { RtSource } from "../data/gtfs-realtime.service";
 import type { IFeedEntity } from "../data/types";
 
-/** Stand-ins for L7's marker classes, reduced to the popup life cycle the controller relies on:
- * a popup opens through `addTo` (which emits "open"), `remove` closes it, and the close button
- * only hides it. */
+/** Stand-ins for L7's marker classes, reduced to the popup life cycle the controller relies on, as
+ * L7 2.29.1 has it (`popup.js`, `marker.js`): `addTo` opens a popup and emits "open", `remove`
+ * closes it and emits "close", and the close button only hides it, so a hidden popup stays open.
+ * Whatever sets a popup's content or position (`setHTML`, `setOptions`, `setLnglat`) shows it
+ * again, which is how a hidden popup used to come back with the next poll. */
 const l7 = vi.hoisted(() => {
   class FakePopup {
     static instances: FakePopup[] = [];
-    /** Every element passed to setHTML, in call order. */
-    readonly html: HTMLElement[] = [];
-    private readonly openListeners: Array<() => void> = [];
+    /** What the popup shows: the last element given to `setHTML`. */
+    content: HTMLElement | undefined;
+    private readonly listeners = new Map<string, Array<() => void>>();
     private opened = false;
     private shown = true;
 
@@ -21,26 +23,54 @@ const l7 = vi.hoisted(() => {
       FakePopup.instances.push(this);
     }
     on(event: string, listener: () => void): this {
-      if (event === "open") {
-        this.openListeners.push(listener);
+      this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+      return this;
+    }
+    private emit(event: string): void {
+      this.listeners.get(event)?.forEach((listener) => listener());
+    }
+    setHTML(element: HTMLElement): this {
+      this.content = element;
+      return this.show();
+    }
+    setOptions(options: { html?: HTMLElement }): this {
+      this.show();
+      return options.html ? this.setHTML(options.html) : this;
+    }
+    setLnglat(): this {
+      return this.show();
+    }
+    show(): this {
+      if (!this.shown) {
+        this.shown = true;
+        this.emit("show");
       }
       return this;
     }
-    setHTML(element: HTMLElement): this {
-      this.html.push(element);
-      this.shown = true;
+    hide(): this {
+      if (this.shown) {
+        this.shown = false;
+        this.emit("hide");
+      }
       return this;
     }
     addTo(): this {
       this.opened = true;
-      this.openListeners.forEach((listener) => listener());
+      this.emit("open");
       return this;
     }
-    remove(): void {
-      this.opened = false;
+    open(): this {
+      return this.addTo();
     }
-    hide(): void {
-      this.shown = false;
+    remove(): void {
+      if (this.opened) {
+        this.opened = false;
+        this.emit("close");
+      }
+    }
+    close(): this {
+      this.remove();
+      return this;
     }
     isOpen(): boolean {
       return this.opened;
@@ -51,14 +81,23 @@ const l7 = vi.hoisted(() => {
   }
   class FakeMarker {
     popup: FakePopup | undefined;
+    private placed = false;
     setLnglat(): this {
+      this.placed = true;
+      this.popup?.setLnglat();
       return this;
     }
-    setPopup(popup: FakePopup): void {
+    setPopup(popup: FakePopup): this {
       this.popup = popup;
+      if (this.placed) {
+        popup.setLnglat();
+      }
+      return this;
     }
     openPopup(): this {
-      this.popup?.addTo();
+      if (!this.popup?.isOpen()) {
+        this.popup?.addTo();
+      }
       return this;
     }
     remove(): void {
@@ -127,7 +166,11 @@ describe("RtMarkerLayerController", () => {
     drawFeed(feed(vehicle("v1", "Bus 1"), vehicle("v2", "Bus 2"), vehicle("v3", "Bus 3")));
 
     expect(l7.FakePopup.instances).toHaveLength(3);
-    expect(l7.FakePopup.instances.map((popup) => popup.html.length)).toEqual([0, 0, 0]);
+    expect(l7.FakePopup.instances.map((popup) => popup.content)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("builds a popup's content when it opens, and again with the next poll's data", () => {
@@ -135,28 +178,34 @@ describe("RtMarkerLayerController", () => {
     const [first, second] = l7.FakePopup.instances;
 
     first.addTo(); // a tap on the marker
-    expect(first.html.map((el) => el.textContent)).toEqual([expect.stringContaining("Bus 1")]);
+    expect(first.content?.textContent).toContain("Bus 1");
 
     feedEntities.set(feed(vehicle("v1", "Bus 1 renamed"), vehicle("v2", "Bus 2")));
     TestBed.tick();
 
     // The open popup stays open across the poll and shows the new data; the closed one is untouched.
     expect(first.isOpen()).toBe(true);
-    expect(first.html.at(-1)?.textContent).toContain("Bus 1 renamed");
-    expect(second.html).toEqual([]);
+    expect(first.getIsShow()).toBe(true);
+    expect(first.content?.textContent).toContain("Bus 1 renamed");
+    expect(second.content).toBeUndefined();
   });
 
-  it("does not reopen a popup the reader hid with its close button", () => {
+  it("does not reopen a popup the reader hid with its close button, at this poll or the next", () => {
     const feedEntities = drawFeed(feed(vehicle("v1", "Bus 1")));
     const [popup] = l7.FakePopup.instances;
     popup.addTo();
     popup.hide();
 
-    feedEntities.set(feed(vehicle("v1", "Bus 1 moved")));
-    TestBed.tick();
+    // The redraw moves the marker, which shows the closed popup again (`getIsShow()` is true by
+    // the next poll), so it is `isOpen()` that keeps it closed then.
+    for (const label of ["Bus 1 moved", "Bus 1 moved again"]) {
+      feedEntities.set(feed(vehicle("v1", label)));
+      TestBed.tick();
 
-    expect(popup.isOpen()).toBe(false);
-    expect(popup.html).toHaveLength(1);
+      expect(popup.isOpen()).toBe(false);
+      expect(popup.content?.textContent).toContain("Bus 1");
+      expect(popup.content?.textContent).not.toContain(label);
+    }
   });
 
   it("routes teardown failure to Sentry.captureException", () => {
