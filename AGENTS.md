@@ -150,9 +150,12 @@ third-party GTFS-realtime feeds for the tracker.
    follow the existing TestBed patterns rather than treating component tests as out of scope.
 4. **Context hygiene**: `/clear` between unrelated features. Feature areas are deeply documented but
    largely independent — stale context from another feature causes wrong assumptions.
-5. **Git**: commit at logical checkpoints — one concern per commit — so history reads
-   chronologically and the working tree is never left full of uncommitted changes; push only when
-   asked. Pre-commit runs `lint-staged` → Prettier, then ESLint. Any AI-assisted commit must append
+5. **Git**: commit as you go. When a logical unit is done and verified (its spec added and passing,
+   Prettier clean), commit it straight away without waiting to be asked — one concern per commit, so
+   history reads chronologically and no finished work is left uncommitted at the end of a turn.
+   Stage only your own files by path (never `git add -A`; the tree may hold the user's or another
+   agent's changes). Regenerated `graphify-out/` goes in its own `chore(graphify): ...` commit.
+   Push only when asked. Pre-commit runs `lint-staged` → Prettier, then ESLint. Any AI-assisted commit must append
    a `Co-authored-by:` trailer naming the agent **and** the model, e.g.
    `Co-authored-by: opencode (opencode-go/deepseek-v4-flash) <noreply@opencode.ai>` or
    `Co-authored-by: Claude Code (claude-sonnet-4-5) <noreply@anthropic.com>`. Never attribute AI
