@@ -68,7 +68,7 @@ jobs:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SA_FB_FUNCTIONS }}
 
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@v3
         if: env.HAS_WIF_SECRETS == 'true'
 
       # Pinned exactly (a week-old release, not the newest). Dependabot does not read `npx pkg@x`
