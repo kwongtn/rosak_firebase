@@ -16,7 +16,7 @@ import { injectIsBrowser } from "../../../../core/composables/is-browser";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { VehicleStatus } from "../../../../core/graphql/types";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { SpottingCountTooltipComponent } from "../../../../domain-ui/spotting-activity-heatmap/spotting-count-tooltip.component";
 import { RetryBannerComponent } from "../../../../ui/retry-banner/retry-banner.component";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
@@ -95,17 +95,12 @@ import { VehicleSpottingGridNameRowComponent } from "./vehicle-spotting-grid-nam
 @Component({
   selector: "app-vehicle-spotting-grid",
   /**
-   * The template's layout is viewport-conditional (`isNarrow()`): below 768px the grid becomes a
-   * per-entry top-to-bottom stack, at/above 768px it stays the desktop table. SSR has no viewport,
-   * so it always renders the desktop branch — and Angular's `REQUESTS_CONTRIBUTE_TO_STABILITY`
-   * defaults true, meaning the server resolves the GraphQL resource and renders that desktop grid
-   * with real data. A viewport-conditional `@if` therefore disagrees with the server markup on
-   * mobile and hydration would mismatch (NG0500/NG0502). Skipping hydration is Angular's documented
-   * remedy: the component re-renders on hydration instead of hydrating, and the client's own
-   * `isNarrow()` picks the correct branch immediately. Same remedy as `app-info-popover` — see its
-   * own `ngSkipHydration` note.
+   * No `ngSkipHydration`: the layout is viewport-conditional (`isNarrow()`), which the server
+   * cannot know, so the grid body is browser-only (`_rendered`). The server and the client's first
+   * (hydration) render both produce just the sized skeleton, and they agree on every viewport. The
+   * server still runs the grid query, so TransferState hands the client its data and the body
+   * renders straight after hydration without a request of its own.
    */
-  host: { ngSkipHydration: "" },
   imports: [
     HlmSkeleton,
     RetryBannerComponent,
@@ -118,8 +113,13 @@ import { VehicleSpottingGridNameRowComponent } from "./vehicle-spotting-grid-nam
   ],
   template: `
     <div class="flex flex-col gap-3">
-      @if (isAwaitingCurrentView()) {
-        <div hlmSkeleton class="h-64 w-full"></div>
+      @if (!_rendered() || isAwaitingCurrentView()) {
+        <div
+          hlmSkeleton
+          data-testid="spotting-grid-skeleton"
+          class="w-full"
+          [style.height.px]="skeletonHeight()"
+        ></div>
       } @else if (resource.hasError()) {
         <app-retry-banner
           [resource]="resource"
@@ -371,7 +371,8 @@ import { VehicleSpottingGridNameRowComponent } from "./vehicle-spotting-grid-nam
                     <col [style.width.px]="COL_W" />
                   }
                 </colgroup>
-                <tbody>
+                <!-- One delegated hover listener for every date cell; see onBodyMouseOver. -->
+                <tbody (mouseover)="onBodyMouseOver($event)" (mouseleave)="hoveredCell.set(null)">
                   @for (section of sections(); track section.typeId) {
                     <!-- Per-date totals, not a blank spacer — this is the exact row that lines up
                                              with the names-table's own section-label row (#sectionAnchor above), which
@@ -449,15 +450,6 @@ import { VehicleSpottingGridNameRowComponent } from "./vehicle-spotting-grid-nam
                           [label]="row.identificationNo"
                           [countsByKey]="_countsByKey()"
                           [maxCount]="_maxCount()"
-                          (cellHoverStart)="
-                            onCellHoverStart(
-                              $event.vehicleId,
-                              $event.label,
-                              $event.dateKey,
-                              $event.event
-                            )
-                          "
-                          (cellHoverEnd)="hoveredCell.set(null)"
                         ></tr>
                       }
                     }
@@ -474,7 +466,7 @@ import { VehicleSpottingGridNameRowComponent } from "./vehicle-spotting-grid-nam
                                  enough down the grid) — a table-external element sidesteps that
                                  quirk entirely by never being a table-cell's descendant in the
                                  first place. Positioned via hoveredCellPos (measured at hover
-                                 time in onCellHoverStart) rather than living inside the real cell,
+                                 time in onBodyMouseOver) rather than living inside the real cell,
                                  sized to match one cell (COL_W × ROW_H) so the tooltip's own
                                  internal centering renders identically either way. -->
               @if (hoveredCell(); as cell) {
@@ -523,9 +515,10 @@ export class VehicleSpottingGridComponent {
   protected readonly MOBILE_PINNED_H = ROW_H * 2;
 
   /** True below 768px. Initialised *synchronously* from the real viewport (not a `matchMedia`
-   * listener's first async callback) so the very first render already picks the right branch —
-   * a one-frame desktop flash on a phone would also be the exact hydration-mismatch frame this
-   * component skips hydration to avoid. The listener created in the constructor keeps it live. */
+   * listener's first async callback) so the body's first render already picks the right branch,
+   * with no one-frame desktop flash on a phone. The server and the hydration render show only the
+   * skeleton, whose height is a style binding, so a different value there is no hydration
+   * mismatch. The listener created in the constructor keeps it live. */
   protected readonly isNarrow = signal(
     injectIsBrowser() && typeof window.matchMedia === "function"
       ? !window.matchMedia("(min-width: 768px)").matches
@@ -544,7 +537,7 @@ export class VehicleSpottingGridComponent {
     dateKey: string;
   } | null>(null);
   /** The hovered cell's position, in `#bodyScroll`-relative pixels — measured once at hover
-   * time (see `onCellHoverStart`), not tracked reactively against scroll: the cell the tooltip
+   * time (see `onBodyMouseOver`), not tracked reactively against scroll: the cell the tooltip
    * is anchored to is dismissed on scroll anyway (see the constructor's scroll listener), so
    * there's never a frame where this position needs to be live-updated while visible. */
   protected readonly hoveredCellPos = signal<{ top: number; left: number } | null>(null);
@@ -684,11 +677,27 @@ export class VehicleSpottingGridComponent {
 
   protected readonly _maxCount = computed(() => Math.max(1, ...this._countsByKey().values()));
 
+  /** False on the server and through the client's first (hydration) render, true from the first
+   * `afterNextRender` on: the body (about 10k cells for a big line, scrolled to today only on the
+   * client) is never server-rendered. See the `@Component` note. */
+  protected readonly _rendered = signal(false);
+
+  /** The rendered grid's height, so the skeleton standing in for it (on the server, then while a
+   * window loads) holds the same space: the day header plus one `ROW_H` row per section label and
+   * per expanded vehicle. Below 768px every label and vehicle row has a name row above it. */
+  protected readonly skeletonHeight = computed(() => {
+    const rows = this.sections().reduce(
+      (total, section) => total + 1 + (this.isCollapsed(section.typeId) ? 0 : section.rows.length),
+      0,
+    );
+    return DAY_GRID_HEADER_H + rows * ROW_H * (this.isNarrow() ? 2 : 1);
+  });
+
   constructor() {
     const destroyRef = inject(DestroyRef);
 
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.resource.reload();
     });
 
@@ -753,6 +762,8 @@ export class VehicleSpottingGridComponent {
     destroyRef.onDestroy(() => scrollToTodayRef.destroy());
 
     afterNextRender(() => {
+      this._rendered.set(true);
+
       // Re-measures whenever the set of rendered month-label elements changes (navigating
       // the visible month window swaps in differently-worded labels, e.g. "Jun 2026" →
       // "Sep 2026", each with its own real width) — not on every scroll tick, since a
@@ -997,20 +1008,33 @@ export class VehicleSpottingGridComponent {
     }
   }
 
-  /** Pops the tooltip toward whichever side of the *viewport* currently has more room — there's
+  /** The one hover listener for every date cell: `mouseover` bubbles to the body `<tbody>`, the
+   * row's `data-vehicle-id` / `data-label` name the vehicle and the cell's index in its row names
+   * the column. Mouse rather than pointer events, as the per-cell `mouseenter` was: a tap fires
+   * compatibility mouse events that keep its tooltip open until the next tap, where a touch
+   * `pointerleave` fires on finger lift. Any other cell (a totals or name row) clears the tooltip.
+   *
+   * Pops the tooltip toward whichever side of the *viewport* currently has more room — there's
    * no bounded scroll container to measure against any more (see the class doc comment), so
    * this compares against the window itself rather than a local wrapper's rect. Also measures
    * the cell's position relative to `#bodyScroll` (see `hoveredCellPos`) — the tooltip renders
    * outside the table entirely now, so it needs that position handed to it rather than being
    * able to rely on living inside the hovered cell itself. */
-  protected onCellHoverStart(
-    vehicleId: string,
-    label: string,
-    dateKey: string,
-    event: Event,
-  ): void {
-    this.hoveredCell.set({ vehicleId, label, dateKey });
-    const cellRect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  protected onBodyMouseOver(event: MouseEvent): void {
+    const cell = event.target instanceof Element ? event.target.closest("td") : null;
+    const vehicleId = cell?.parentElement?.dataset["vehicleId"];
+    const column = cell ? this.columns()[cell.cellIndex] : undefined;
+    if (!cell || !vehicleId || !column) {
+      this.hoveredCell.set(null);
+      return;
+    }
+    const current = this.hoveredCell();
+    if (current?.vehicleId === vehicleId && current.dateKey === column.dateKey) {
+      return; // still the same cell, e.g. the pointer moved onto its pill
+    }
+    const label = cell.parentElement?.dataset["label"] ?? "";
+    this.hoveredCell.set({ vehicleId, label, dateKey: column.dateKey });
+    const cellRect = cell.getBoundingClientRect();
     const bodyEl = this.bodyScroll()?.nativeElement;
     if (bodyEl) {
       const bodyRect = bodyEl.getBoundingClientRect();

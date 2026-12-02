@@ -1,3 +1,4 @@
+import { klInstant } from "../../../core/time/kl-date";
 import type { LineStatusHourBucket } from "./home-history.queries";
 import type { PassengerStatus } from "./home.queries";
 import { PASSENGER_LABEL, passengerBarClass } from "./passenger-status.util";
@@ -12,10 +13,12 @@ import { PASSENGER_LABEL, passengerBarClass } from "./passenger-status.util";
  * function is total, Angular-free and defensive about a null `dominantStatus` (which the backend
  * sends for an hour nobody reported anything about) because `strictNullChecks` is OFF.
  *
- * 🔴 `SERVICE_DAY_START_HOUR` is a DISPLAY fact here, not a variable to send. The three widgets read
- * buckets whose range the backend already chose (its own `dayStartHour` default of 3), so this
- * constant exists to LABEL that range and nothing else. Baking it into query variables is exactly
- * what the history documents refuse to do — see `NETWORK_STATUS_HISTORY_QUERY`.
+ * 🔴 `SERVICE_DAY_START_HOUR` labels the range the backend bucketed, and only the typical week
+ * (`lineStatusWeekProfile`) sends it, because that grid is laid out from the hour it asked for. Every
+ * other read (today's hourly chart, the network sparkline, the Pro heat grid) takes the backend's
+ * own `dayStartHour` default of 3 and sends nothing: baking it into those variables is what their
+ * documents refuse to do — see `NETWORK_STATUS_HISTORY_QUERY`. The constant is a DISPLAY fact there,
+ * pinned to the methodology registry by this file's spec.
  */
 
 /** Buckets in one community service day: the backend zero-fills 03:00 → 02:00. */
@@ -24,8 +27,15 @@ export const HISTORY_BUCKETS_PER_DAY = 24;
 /** The hour the community service day starts, and therefore the hour the backend buckets from. */
 export const SERVICE_DAY_START_HOUR = 3;
 
-/** Plain-language name of the window, for a heading or an aria label. */
-export const SERVICE_DAY_LABEL = "03:00 to 02:00";
+/** "03:00": a whole hour of the clock, wrapping past midnight. */
+const clockHour = (hour: number): string => `${String(hour % 24).padStart(2, "0")}:00`;
+
+/**
+ * Plain-language name of the window ("03:00 to 02:00"), for a caption drawn before any bucket
+ * exists. It follows the two constants above, so it cannot disagree with them. Once buckets are in
+ * hand, `historySummaryLabel` names the window from the first and last of them instead.
+ */
+export const SERVICE_DAY_LABEL = `${clockHour(SERVICE_DAY_START_HOUR)} to ${clockHour(SERVICE_DAY_START_HOUR + HISTORY_BUCKETS_PER_DAY - 1)}`;
 
 /** The shortest visible stub for an hour that HAS reports, so a count of 1 is still a bar. */
 export const MIN_HISTORY_BAR_PERCENT = 6;
@@ -33,7 +43,8 @@ export const MIN_HISTORY_BAR_PERCENT = 6;
 /**
  * Bucket hours are Malaysia service hours, so they are formatted in MYT rather than the viewer's own
  * zone: a rider reading the grid from another timezone must still line the bars up with the labels
- * the backend printed.
+ * the backend printed. The API sends a bucket's hour as a naive Kuala Lumpur wall time, which only
+ * `klInstant` turns into the instant this formatter expects.
  */
 const HOUR_LABEL = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
@@ -43,7 +54,7 @@ const HOUR_LABEL = new Intl.DateTimeFormat("en-GB", {
 
 /** The hour an instant falls in, as the two digits a tick label uses ("03", "23", "00"). */
 export function serviceHourLabel(instant: string): string {
-  return HOUR_LABEL.format(new Date(instant));
+  return HOUR_LABEL.format(klInstant(instant));
 }
 
 /** An hour bucket as the inclusive-looking range a reader reads it as, "03:00–04:00". */
@@ -81,8 +92,12 @@ export function historyBarHeightPct(count: number, max: number): number {
  * omitted, so the order here is the server's severity order and needs no sort. An hour whose
  * tallies somehow sum to nothing falls back to the dominant status's own label rather than to an
  * empty string, so the hour's tooltip still says what it was.
+ *
+ * It reads only the tallies, so a typical-week slot (`LineStatusWeekBucket`) goes through it too.
  */
-export function historyBreakdownPhrase(bucket: LineStatusHourBucket): string {
+export function historyBreakdownPhrase(
+  bucket: Pick<LineStatusHourBucket, "count" | "dominantStatus" | "statusCounts">,
+): string {
   const parts = (bucket.statusCounts ?? [])
     .filter((entry) => entry.count > 0)
     .map((entry) => `${PASSENGER_LABEL[entry.status]} ${entry.count}`);
@@ -135,7 +150,9 @@ export function historyActiveHours(buckets: LineStatusHourBucket[]): number {
 
 /**
  * Index of the bucket whose half-open window `[hourStart, hourEnd)` contains `now`, or `-1` when no
- * bucket does — an empty series, another service day, or instants neither side can parse.
+ * bucket does — an empty series, another service day, or instants neither side can parse. `now` is a
+ * real instant; the bucket edges are the API's naive Kuala Lumpur wall times, read with `klInstant`
+ * so the answer is the same in a browser in any zone and on the UTC SSR server.
  *
  * 🔴 HALF-OPEN on purpose, not by accident. Adjacent buckets share an instant: hour 3's `hourEnd`
  * IS hour 4's `hourStart`, so a closed test would match the first bucket that ends exactly now and
@@ -149,8 +166,8 @@ export function historyActiveHours(buckets: LineStatusHourBucket[]): number {
 export function currentServiceBucketIndex(buckets: LineStatusHourBucket[], now: Date): number {
   const at = now.getTime();
   for (let index = 0; index < buckets.length; index++) {
-    const start = new Date(buckets[index].hourStart).getTime();
-    const end = new Date(buckets[index].hourEnd).getTime();
+    const start = klInstant(buckets[index].hourStart);
+    const end = klInstant(buckets[index].hourEnd);
     if (Number.isNaN(start) || Number.isNaN(end)) {
       continue;
     }
@@ -181,7 +198,8 @@ export function historySummaryLabel(
   const hours = historyActiveHours(buckets);
   const peak = busiestBucket(buckets);
   const when = peak ? ` Busiest hour ${serviceHourRangeLabel(peak.hourStart, peak.hourEnd)}.` : "";
-  return `${scope} · service day ${SERVICE_DAY_LABEL} · ${reportsPhrase(total)} in ${hours} of ${HISTORY_BUCKETS_PER_DAY} hours.${when}`;
+  const serviceDay = `${serviceHourLabel(buckets[0].hourStart)}:00 to ${serviceHourLabel(buckets[buckets.length - 1].hourStart)}:00`;
+  return `${scope} · service day ${serviceDay} · ${reportsPhrase(total)} in ${hours} of ${buckets.length} hours.${when}`;
 }
 
 /**

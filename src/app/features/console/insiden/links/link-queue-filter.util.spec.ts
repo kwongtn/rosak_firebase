@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { SocialMediaLinkRow } from "../data/insiden-console.queries";
 import {
   COMPLETED_LABEL,
   VISIBILITY_LABEL,
   appliedFiltersAreUnfiltered,
+  linkIsInView,
   queueQueryVars,
   type AppliedQueueFilters,
 } from "./link-queue-filter.util";
@@ -73,5 +75,41 @@ describe("link-queue-filter.util", () => {
     expect(vars.lineId).toBe("l1");
     expect(vars.vehicleId).toBe("v1");
     expect(vars.stationId).toBe("s1");
+  });
+});
+
+describe("linkIsInView", () => {
+  const row = (overrides: Partial<SocialMediaLinkRow>) =>
+    ({ completed: false, status: "LIVE", ...overrides }) as SocialMediaLinkRow;
+
+  it("keeps every row in an unfiltered view", () => {
+    const all = applied({ completed: "any" });
+    expect(linkIsInView(all, row({ completed: true, status: "HIDDEN" }))).toBe(true);
+    expect(linkIsInView(all, row({}))).toBe(true);
+  });
+
+  it("drops a completed row from the Pending view and a pending one from the Completed view", () => {
+    expect(linkIsInView(applied({ completed: "pending" }), row({ completed: true }))).toBe(false);
+    expect(linkIsInView(applied({ completed: "pending" }), row({ completed: false }))).toBe(true);
+    expect(linkIsInView(applied({ completed: "completed" }), row({ completed: false }))).toBe(
+      false,
+    );
+    expect(linkIsInView(applied({ completed: "completed" }), row({ completed: true }))).toBe(true);
+  });
+
+  it("judges visibility on HIDDEN alone, so a pending-approval row is still visible", () => {
+    const visible = applied({ completed: "any", visibility: "visible" });
+    expect(linkIsInView(visible, row({ status: "HIDDEN" }))).toBe(false);
+    expect(linkIsInView(visible, row({ status: "PENDING_APPROVAL" }))).toBe(true);
+    const hidden = applied({ completed: "any", visibility: "hidden" });
+    expect(linkIsInView(hidden, row({ status: "LIVE" }))).toBe(false);
+    expect(linkIsInView(hidden, row({ status: "HIDDEN" }))).toBe(true);
+  });
+
+  it("needs both axes to agree", () => {
+    const both = applied({ completed: "pending", visibility: "visible" });
+    expect(linkIsInView(both, row({ completed: false, status: "HIDDEN" }))).toBe(false);
+    expect(linkIsInView(both, row({ completed: true, status: "LIVE" }))).toBe(false);
+    expect(linkIsInView(both, row({ completed: false, status: "LIVE" }))).toBe(true);
   });
 });

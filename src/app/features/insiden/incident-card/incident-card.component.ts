@@ -8,12 +8,20 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
+  untracked,
   viewChild,
+  type Signal,
+  type WritableSignal,
 } from "@angular/core";
-import { MarkdownComponent } from "ngx-markdown";
+import { RouterLink } from "@angular/router";
+import { MarkdownComponent, provideMarkdown } from "ngx-markdown";
 import { resolveAdSlot } from "../../../core/ads/ads.config";
+import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { downloadIcs } from "../../../core/export/csv.util";
+import { klInstant } from "../../../core/time/kl-date";
 import { AdSlotComponent } from "../../../ui/ad-slot/ad-slot.component";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmBadge, type BadgeVariants } from "../../../ui/badge/badge";
@@ -45,6 +53,7 @@ import { buildChronologyEntries, ChronologyEntry } from "../data/incident-chrono
 import { IncidentSheetService } from "../data/incident-sheet.service";
 import { LinkSheetService } from "../data/link-sheet.service";
 import { incidentLinkLine } from "../data/incident-link-line.util";
+import { incidentCalendarFilename, incidentsToIcs } from "../data/incident-export.util";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import {
@@ -65,6 +74,11 @@ import { CalendarIncidentMedia } from "../data/insiden.queries";
 import { incidentMediaToViewerNode } from "../data/incident-media-viewer.util";
 
 const LINK_PAGE_SIZE = 10;
+
+/** A writable signal that starts over at `initial` whenever `source` changes. */
+function resetWith<T>(source: Signal<unknown>, initial: T): WritableSignal<T> {
+  return linkedSignal({ source, computation: () => initial });
+}
 
 const SEVERITY_VARIANT: Record<CalendarIncidentSeverity, BadgeVariants["variant"]> = {
   MAJOR: "destructive",
@@ -105,6 +119,7 @@ const CHRONOLOGY_STATUS_VARIANT: Record<string, BadgeVariants["variant"]> = {
   selector: "app-incident-card",
   imports: [
     DatePipe,
+    RouterLink,
     MarkdownComponent,
     HlmButton,
     AdSlotComponent,
@@ -115,6 +130,11 @@ const CHRONOLOGY_STATUS_VARIANT: Record<string, BadgeVariants["variant"]> = {
     InfiniteScrollDirective,
     MediaViewerComponent,
   ],
+  // The only markdown renderer, so its MarkdownService lives here and ngx-markdown and marked stay
+  // out of the initial bundle (docs/COMPONENTS.md -> Initial bundle). DI creates it on the first
+  // expanded details, one per card. Mermaid/KaTeX/Prism/emoji extensions are left off on purpose:
+  // no incident content uses them, and each pulls in a sizeable extra dependency.
+  providers: [provideMarkdown()],
   templateUrl: "./incident-card.component.html",
 })
 export class IncidentCardComponent implements OnDestroy {
@@ -134,6 +154,7 @@ export class IncidentCardComponent implements OnDestroy {
   private readonly linkSheet = inject(LinkSheetService);
   private readonly auth = inject(AuthService);
   private readonly graphql = inject(GraphQLClient);
+  private readonly isBrowser = injectIsBrowser();
 
   protected readonly detailsExpanded = signal(false);
   protected readonly photosExpanded = signal(false);
@@ -142,9 +163,15 @@ export class IncidentCardComponent implements OnDestroy {
    * hidden while any card is expanded, so this page never shows more than two units at once. */
   readonly detailsExpandedChange = output<boolean>();
   protected readonly insidenDetailsInlineSlotId = resolveAdSlot("insidenDetailsInline");
+  private readonly incidentId = computed(() => this.incident().id);
   /** Latest history entry for the details area (Task 18) — lazily loaded on expand
-   * (spec: only the latest entry shown), null while unloaded/hidden. */
-  protected readonly historyEntry = signal<CalendarIncidentHistoryEntry | null>(null);
+   * (spec: only the latest entry shown), null while unloaded/hidden. It belongs to one incident:
+   * a same-id payload refresh keeps it, a card re-targeted to another incident (the console queue
+   * reuses its card) starts over. */
+  protected readonly historyEntry = resetWith<CalendarIncidentHistoryEntry | null>(
+    this.incidentId,
+    null,
+  );
   /** Coalesces the lazy history fetch: an in-flight request is never re-issued. */
   private historyFetchInFlight = false;
   /** Single-line summary of the latest entry for the details area; null hides the line
@@ -159,8 +186,9 @@ export class IncidentCardComponent implements OnDestroy {
   });
   protected readonly pendingPhotos = signal<ImageFile[]>([]);
   /** Photo open in the gallery-style same-page preview (Task 19). Mapped through
-   * incidentMediaToViewerNode into MediaViewerComponent's input shape; null = closed. */
-  protected readonly viewerMedia = signal<MediaNode | null>(null);
+   * incidentMediaToViewerNode into MediaViewerComponent's input shape; null = closed. A list
+   * refresh closes it: the photo may no longer belong to the new payload. */
+  protected readonly viewerMedia = resetWith<MediaNode | null>(this.incident, null);
   private readonly photoPickerRef = viewChild(PhotoPickerComponent);
   /** See PhotoPickerComponent.isCompressing's doc comment — submitting a photo that's still
    * mid-compression captures a stale reference that ImageUploadService will retry forever
@@ -223,13 +251,16 @@ export class IncidentCardComponent implements OnDestroy {
     this.linkEdges().map((edge) => ({ id: edge.node.id, ...incidentLinkLine(edge.node) })),
   );
 
-  private readonly appendedEdges = signal<CalendarIncidentLinkEdge[]>([]);
-  private readonly appendedHasNext = signal<boolean | null>(null);
-  private readonly nextCursor = signal<string | null>(null);
-  protected readonly linksLoading = signal(false);
+  /* Continuation state belongs to the payload it continued. Every list refresh hands the card a new
+   * `incident` object whose first page may have moved, so appending the old pages after it could
+   * skip or repeat rows: all five start over with the payload. */
+  private readonly appendedEdges = resetWith<CalendarIncidentLinkEdge[]>(this.incident, []);
+  private readonly appendedHasNext = resetWith<boolean | null>(this.incident, null);
+  private readonly nextCursor = resetWith<string | null>(this.incident, null);
+  protected readonly linksLoading = resetWith(this.incident, false);
   /** Non-null while the last continuation page failed — the template swaps the
    * sentinel for an inline retry so a broken network can't spin a failing loop. */
-  protected readonly linkLoadError = signal<string | null>(null);
+  protected readonly linkLoadError = resetWith<string | null>(this.incident, null);
 
   protected readonly linkEdges = computed(() => [
     ...(this.incident().links?.edges ?? []),
@@ -277,7 +308,10 @@ export class IncidentCardComponent implements OnDestroy {
   protected readonly duration = computed(() => {
     const incident = this.incident();
     return incident.endDatetime
-      ? getReadableTimeDifference(new Date(incident.startDatetime), new Date(incident.endDatetime))
+      ? getReadableTimeDifference(
+          new Date(klInstant(incident.startDatetime)),
+          new Date(klInstant(incident.endDatetime)),
+        )
       : "";
   });
 
@@ -302,36 +336,20 @@ export class IncidentCardComponent implements OnDestroy {
   }
 
   constructor() {
-    /** The incident input is a new object on every list refresh — reset the
-     * continuation state so appended pages never leak across incidents. */
-    let lastIncidentId: string | null = null;
+    // A card re-targeted to another incident with its details open fetches that incident's
+    // history line at once (`historyEntry` has already started over). Writes no signal itself.
     effect(() => {
-      const incident = this.incident();
-      if (incident.id !== lastIncidentId) {
-        lastIncidentId = incident.id;
-        // History belongs to a specific incident: a same-id refresh keeps the line,
-        // a re-targeted card (day navigation reuses the wrapper) clears it and
-        // refetches immediately when the details area stays open.
-        this.historyEntry.set(null);
-        if (this.detailsExpanded()) {
-          void this.loadHistory();
-        }
+      this.incidentId();
+      if (untracked(this.detailsExpanded)) {
+        untracked(() => void this.loadHistory());
       }
-      this.appendedEdges.set([]);
-      this.appendedHasNext.set(null);
-      this.nextCursor.set(null);
-      this.linkLoadError.set(null);
-      this.linksLoading.set(false);
-      // A list refresh replaces the payload — don't keep a stale viewer open for a photo
-      // that may no longer belong to this incident.
-      this.viewerMedia.set(null);
     });
 
     afterNextRender(() => {
       if (!this.isOngoing()) {
         return;
       }
-      const start = new Date(this.incident().startDatetime);
+      const start = new Date(klInstant(this.incident().startDatetime));
       const tick = () => this.elapsedTime.set(getReadableTimeDifference(start, new Date()));
       tick();
       this.timer = setInterval(tick, 1000);
@@ -369,6 +387,16 @@ export class IncidentCardComponent implements OnDestroy {
     });
   }
 
+  /** "Add to calendar": downloads this one incident as a single-event `.ics` the rider's calendar app
+   * opens. Read-only and available to everyone, so it is not gated on `editActionEnabled`. The event
+   * (stable UID, offset-free Kuala Lumpur times, no end while ongoing) is built by the pure
+   * `incident-export.util`; a malformed datetime throws there and reaches the Sentry-backed
+   * ErrorHandler rather than producing a calendar entry at the wrong hour. */
+  protected addToCalendar(): void {
+    const incident = this.incident();
+    downloadIcs(incidentCalendarFilename(incident), incidentsToIcs([incident]), this.isBrowser);
+  }
+
   /** Open a photo thumbnail in the gallery's same-page preview (spec §H). */
   protected openPhoto(media: CalendarIncidentMedia): void {
     this.viewerMedia.set(incidentMediaToViewerNode(media));
@@ -379,10 +407,9 @@ export class IncidentCardComponent implements OnDestroy {
   }
 
   /** Lazily fetch the latest history entry when the details area expands (Task 18):
-   * never on page load, so collapsed cards stay quiet. The query is IsLoggedIn and
-   * graphqlResource() has no header channel (its httpResource body carries only
-   * query/variables) — so this follows the card's existing imperative lazy pattern
-   * (loadMoreLinks): GraphQLClient.request + the Firebase idToken. */
+   * never on page load, so collapsed cards stay quiet. The query is IsLoggedIn, so it goes
+   * through GraphQLClient.request, which the auth interceptor signs, following the card's
+   * existing imperative lazy pattern (loadMoreLinks). */
   private async loadHistory(): Promise<void> {
     if (!this.auth.isLoggedIn() || this.historyFetchInFlight) {
       return;
@@ -390,15 +417,10 @@ export class IncidentCardComponent implements OnDestroy {
     this.historyFetchInFlight = true;
     const incidentId = this.incident().id;
     try {
-      const idToken = await this.auth.idToken();
       const data = await this.graphql.request<
         CalendarIncidentHistoryData,
         CalendarIncidentHistoryVars
-      >(
-        CALENDAR_INCIDENT_HISTORY_QUERY,
-        { id: incidentId, limit: 1 },
-        idToken ? { "firebase-auth-key": idToken } : {},
-      );
+      >(CALENDAR_INCIDENT_HISTORY_QUERY, { id: incidentId, limit: 1 });
       // The wrapper can be re-targeted to a different incident while the request is in
       // flight (day navigation reuses the component instance) — only apply the match.
       if (this.incident().id === incidentId) {
@@ -432,11 +454,14 @@ export class IncidentCardComponent implements OnDestroy {
       const data = await this.graphql.request<
         PublicSocialMediaLinksQueryData,
         PublicSocialMediaLinksVars
-      >(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, {
-        first: LINK_PAGE_SIZE,
-        after: cursor,
-        incidentId: this.incident().id,
-      });
+      >(
+        PUBLIC_SOCIAL_MEDIA_LINKS_QUERY,
+        { first: LINK_PAGE_SIZE, after: cursor, incidentId: this.incident().id },
+        undefined,
+        // Anonymous like page one (the incident's nested `links`), so every page shows the same
+        // vote state.
+        { anonymous: true },
+      );
       const connection = data.publicSocialMediaLinks;
       this.appendedEdges.update((prev) => [...prev, ...connection.edges]);
       this.appendedHasNext.set(connection.pageInfo.hasNextPage);
@@ -461,11 +486,9 @@ export class IncidentCardComponent implements OnDestroy {
     }
     this.deletionRequestingId.set(id);
     try {
-      const idToken = await this.auth.idToken();
       await this.graphql.request<ChronologyDeletionRequestData, ChronologyDeletionRequestVars>(
         REQUEST_CHRONOLOGY_DELETION_MUTATION,
         { chronologyId: id },
-        idToken ? { "firebase-auth-key": idToken } : {},
       );
       this.deletionOverride.update((map) => new Map(map).set(id, "PENDING_DELETION"));
       this.toast.success("Deletion requested", "An admin will approve or reject this request.");

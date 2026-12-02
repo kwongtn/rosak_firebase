@@ -1,7 +1,10 @@
 import { Component, OnDestroy, computed, input, linkedSignal, output, signal } from "@angular/core";
+import { metricDoc, metricTooltip } from "../../../core/methodology/methodology-render.util";
+import { klDateKey } from "../../../core/time/kl-date";
 import { HlmButton } from "../../../ui/button/button";
 import { ComboboxItem, HlmCombobox } from "../../../ui/combobox/combobox";
-import { CalendarIncident, CalendarIncidentSeverity } from "../data/insiden.queries";
+import { InfoPopover, type InfoPopoverLink } from "../../../ui/info-popover/info-popover";
+import { CalendarIncidentSeverity, CalendarIncidentSummary } from "../data/insiden.queries";
 import { dateKeyOf, incidentCoversDate } from "../data/calendar-date.util";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -55,12 +58,13 @@ interface DayCell {
  */
 @Component({
   selector: "app-incident-calendar",
-  imports: [HlmButton, HlmCombobox],
+  imports: [HlmButton, HlmCombobox, InfoPopover],
   template: `
     <div class="flex flex-col gap-3">
       <div class="flex items-center justify-between">
         <h2 class="flex items-baseline gap-1">
           <hlm-combobox
+            aria-label="Month"
             class="field-sizing-content min-w-8 !border-none !bg-transparent !py-0 !pl-0 text-lg font-semibold"
             [items]="monthItems()"
             [value]="displayedMonth()"
@@ -69,6 +73,7 @@ interface DayCell {
             emptyMessage="No matching months"
           />
           <hlm-combobox
+            aria-label="Year"
             class="field-sizing-content min-w-10 !border-none !bg-transparent !py-0 !pl-0 text-lg font-semibold"
             [items]="yearItems()"
             [value]="displayedYear()"
@@ -128,6 +133,49 @@ interface DayCell {
         </div>
       </div>
 
+      <div
+        class="flex items-center justify-between gap-2"
+        role="group"
+        aria-label="Export month"
+        data-testid="calendar-export"
+      >
+        <span class="flex items-center gap-1">
+          <span class="text-muted-foreground text-xs" data-testid="calendar-export-count">
+            Export month ({{ exportCount() }})
+          </span>
+          <app-info-popover
+            [label]="_exportTitle"
+            [content]="_exportDefinition"
+            [link]="_exportLink"
+            testId="calendar-export-popover"
+          />
+        </span>
+        <div class="flex items-center gap-1.5">
+          <button
+            hlmBtn
+            variant="outline"
+            size="xs"
+            aria-label="Export this month's incidents as a CSV spreadsheet"
+            data-testid="export-month-csv"
+            [disabled]="exportCount() === 0"
+            (click)="exportMonth.emit('csv')"
+          >
+            .csv
+          </button>
+          <button
+            hlmBtn
+            variant="outline"
+            size="xs"
+            aria-label="Export this month's incidents as an iCalendar file"
+            data-testid="export-month-ics"
+            [disabled]="exportCount() === 0"
+            (click)="exportMonth.emit('ics')"
+          >
+            .ics
+          </button>
+        </div>
+      </div>
+
       <div class="grid grid-cols-7 gap-1">
         @for (label of weekdayLabels; track label) {
           <div class="text-muted-foreground py-1 text-center text-xs font-medium">{{ label }}</div>
@@ -158,11 +206,26 @@ interface DayCell {
   `,
 })
 export class IncidentCalendarComponent implements OnDestroy {
-  readonly incidents = input.required<CalendarIncident[]>();
+  readonly incidents = input.required<CalendarIncidentSummary[]>();
   readonly selectedDate = input.required<string>();
   readonly daySelected = output<string>();
+  /** How many incidents "Export month" would write. The page owns the data (it is the filtered
+   * month), so the calendar only shows the count and disables the buttons at 0. */
+  readonly exportCount = input(0);
+  /** The reader picked a format for "Export month". The page builds and downloads the file: this
+   * component stays presentational, like `daySelected`. */
+  readonly exportMonth = output<"csv" | "ics">();
 
   protected readonly weekdayLabels = WEEKDAY_LABELS;
+  /** What the "Export month" files hold, from the methodology registry: the rule (approved only,
+   * started in the month, after the filters) is not visible in the buttons themselves. */
+  protected readonly _exportTitle = metricDoc("incidents.month-export").title;
+  protected readonly _exportDefinition = metricTooltip("incidents.month-export");
+  protected readonly _exportLink: InfoPopoverLink = {
+    text: "How this is counted",
+    routerLink: "/methodology",
+    fragment: "episodes",
+  };
   protected readonly JUMP_RING_CIRCUMFERENCE = 2 * Math.PI * 9;
 
   /** Tracks `selectedDate()`'s own month by default — so a direct link to a past/future date
@@ -183,8 +246,9 @@ export class IncidentCalendarComponent implements OnDestroy {
   /** Keep history navigable back to the calendar's 2022 launch even when only one
    * month's incidents are loaded. Include the viewed year for outlying deep links. */
   protected readonly yearItems = computed<ComboboxItem<number>[]>(() => {
-    const now = new Date().getUTCFullYear();
-    const incidentYears = this.incidents().map((i) => new Date(i.startDatetime).getUTCFullYear());
+    const now = Number(klDateKey().slice(0, 4));
+    // A start is Kuala Lumpur wall time, so its first four characters are the Kuala Lumpur year.
+    const incidentYears = this.incidents().map((i) => Number(i.startDatetime.slice(0, 4)));
     const selectedYear = this.viewedMonth().getUTCFullYear();
     const minYear = Math.min(2022, selectedYear, ...incidentYears);
     const maxYear = Math.max(now + 1, selectedYear, ...incidentYears);
@@ -261,7 +325,7 @@ export class IncidentCalendarComponent implements OnDestroy {
    * than it helps). */
   protected readonly weeks = computed<DayCell[]>(() => {
     const month = this.viewedMonth().getUTCMonth();
-    const todayKey = dateKeyOf(new Date());
+    const todayKey = klDateKey();
     const counts = this._countsByDate();
 
     const cells: DayCell[] = [];
@@ -351,8 +415,9 @@ export class IncidentCalendarComponent implements OnDestroy {
   }
 
   protected goToday(): void {
-    this.viewedMonth.set(startOfMonth(new Date()));
-    this.daySelected.emit(dateKeyOf(new Date()));
+    const today = klDateKey();
+    this.viewedMonth.set(startOfMonth(dateFromKey(today)));
+    this.daySelected.emit(today);
   }
 
   /** Moves the grid to `monthStart` and re-selects a day in it, so the day-scoped incident list

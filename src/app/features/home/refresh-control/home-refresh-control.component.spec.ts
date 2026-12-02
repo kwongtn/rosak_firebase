@@ -1,4 +1,10 @@
-import { provideZonelessChangeDetection, signal, type WritableSignal } from "@angular/core";
+import {
+  PLATFORM_ID,
+  TransferState,
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { ToastService } from "../../../ui/toast/toast.service";
-import { HomeStore } from "../data/home.store";
+import { HOME_SERVER_FETCHED_AT, HomeStore } from "../data/home.store";
 import { HomeRefreshControlComponent } from "./home-refresh-control.component";
 
 /**
@@ -58,6 +64,7 @@ interface StoreMock {
 
 /** The private/protected bits the destroy assertions read back. */
 interface ComponentUnderTest {
+  _timerSeeded: () => boolean;
   _showRefreshed: () => boolean;
   _isUpdating: () => boolean;
   _refreshTooltipOpen: () => boolean;
@@ -1066,6 +1073,196 @@ describe("HomeRefreshControlComponent", () => {
     expect(component._showRefreshed()).toBe(true);
   });
 
+  // ── The countdown is hidden until the browser seeds the timer ───────────────
+  // The server's timer never runs, so its "Refreshing in 0s" and empty ring read as a stalled
+  // refresh until hydration. The browser's FIRST render has to be the server's DOM (hydration reuses
+  // it), so the seeding arrives in `afterNextRender`, one render pass later.
+
+  function countdownLabel(): HTMLElement | null {
+    return host().querySelector<HTMLElement>("span.text-xs.text-muted-foreground");
+  }
+
+  it("is constructed unseeded and seeds the countdown in its first render pass", async () => {
+    // The browser's first render must be the server's DOM (hydration reuses it), and the server never
+    // seeds. So the control is built unseeded and `afterNextRender` flips it: the same `tick()` then
+    // re-renders, before the browser paints, with the label visible and the ring drawn.
+    fixture = TestBed.createComponent(HomeRefreshControlComponent);
+    const component = fixture.componentInstance as unknown as ComponentUnderTest;
+    expect(component._timerSeeded()).toBe(false);
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component._timerSeeded()).toBe(true);
+    expect(countdownLabel()?.classList.contains("invisible")).toBe(false);
+    expect(ring()).not.toBeNull();
+    expect(countdownLabel()?.textContent?.replace(/\s+/g, " ").trim()).toBe("Refreshing in 30s");
+  });
+
+  // ── "Last updated" is the server's fetch time, not the moment the control mounted ──────────
+  // The browser's TransferState is filled from the page's `ng-state` before any component is built,
+  // so each test writes the server's stamp BEFORE creating the control.
+
+  /** What the server wrote: the time it fetched the data, `agoMs` before now. */
+  function serverFetchedAgo(agoMs: number): void {
+    TestBed.inject(TransferState).set(HOME_SERVER_FETCHED_AT, Date.now() - agoMs);
+  }
+
+  it("stamps a server-rendered first load from the server's fetch time, not 'just now'", async () => {
+    // The HTML can come from the CDN a minute and a half after its render and the browser reuses the
+    // server's responses without a request, so the data is as old as the SERVER's fetch says.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.isLoading.set(true);
+    await render();
+
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated —");
+
+    // The pristine load is seen in flight and settles: that settle takes the server's stamp.
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.isRefreshing.set(false);
+    fixture.detectChanges();
+
+    expect(tooltip()?.textContent).toContain("Last updated 1m ago");
+    expect(tooltip()?.textContent).not.toContain("just now");
+  });
+
+  it("uses the server's fetch time when the first fetch settled before the control existed", async () => {
+    // The missed-settle window (idle store at mount) stamps on the first effect run, and for a
+    // server-rendered page that stamp is the server's too.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    await render();
+
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+
+    expect(tooltip()?.textContent).toContain("Last updated 1m ago");
+  });
+
+  it("goes back to its own clock once a refresh has replaced the server's data", async () => {
+    // The server's time describes the server's responses. A refresh this browser makes replaces
+    // them, so its clean settle is stamped now.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.isLoading.set(true);
+    await render();
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.isRefreshing.set(false);
+    store.isLoading.set(false);
+    fixture.detectChanges();
+
+    await clickAndSettle();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  /** The Last Week tab's first fetch: counted as a pristine load like the page's own (the effect
+   * excludes it from "Updating"), but a request THIS browser made. */
+  function settleLastWeekFirstFetch(): void {
+    store.isLoadingLastWeek.set(true);
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.isRefreshing.set(false);
+    store.isLoadingLastWeek.set(false);
+    fixture.detectChanges();
+  }
+
+  it("does not date the Last Week tab's first fetch with the server's time", async () => {
+    // The tab's first fetch takes the pristine-settle branch again. If the server's time outlived the
+    // page's own first stamp, a reader who opens the tab a minute in would see the freshly fetched
+    // data dated minutes ago, and the tooltip would move backwards.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.isLoading.set(true);
+    await render();
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.isRefreshing.set(false);
+    store.isLoading.set(false);
+    fixture.detectChanges();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated 1m ago");
+
+    settleLastWeekFirstFetch();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  it("spends the server's time on a first paint that failed too", async () => {
+    // A failed first load stamps nothing, but the server's time must not wait around for the next
+    // fetch to date: that one is this browser's own request.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.isLoading.set(true);
+    await render();
+    store.isRefreshing.set(true);
+    fixture.detectChanges();
+    store.hasError.set(true);
+    store.isRefreshing.set(false);
+    store.isLoading.set(false);
+    fixture.detectChanges();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated —");
+
+    store.hasError.set(false);
+    settleLastWeekFirstFetch();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  it("spends the server's time when the control is built over an errored store, too", async () => {
+    // The missed-settle stamp is skipped on `hasError`, and the server's time goes with it.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    store.hasError.set(true);
+    await render();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+    expect(tooltip()?.textContent).toContain("Last updated —");
+
+    store.hasError.set(false);
+    settleLastWeekFirstFetch();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  it("takes the stamp out of TransferState, so a control mounted later cannot inherit it", async () => {
+    // The route injector outlives the page: a client-side return to `/` builds a fresh control
+    // against the retained store. The data it shows then is not the server's.
+    stubMatchMedia(true);
+    serverFetchedAgo(90_000);
+    await render();
+    expect(TestBed.inject(TransferState).hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
+    fixture.destroy();
+
+    await render();
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
+  it("stamps a page the browser fetched itself with its own clock", async () => {
+    // No server render, no stamp in TransferState: a client-side navigation. Now is exact.
+    stubMatchMedia(true);
+    await render();
+
+    button().dispatchEvent(new MouseEvent("mouseenter"));
+    fixture.detectChanges();
+
+    expect(tooltip()?.textContent).toContain("Last updated just now");
+  });
+
   it("clears the arm-expiry timer on destroy", async () => {
     // Paired with the confirmation timer: the arm-expiry timer is also a live handle that must not
     // fire against a destroyed component.
@@ -1123,7 +1320,6 @@ describe("HomeRefreshControlComponent (real HomeStore ordering)", () => {
           useValue: {
             isLoggedIn: signal(false),
             isAdmin: () => false,
-            idToken: async () => "token",
             whenReady: Promise.resolve(),
           },
         },
@@ -1335,5 +1531,91 @@ describe("HomeRefreshControlComponent (real HomeStore ordering)", () => {
     fixture.detectChanges();
     expect(confirmation()).toBeNull();
     expect(button().textContent).toContain("Refreshing in");
+  });
+});
+
+/**
+ * The same component on the SERVER PLATFORM (`PLATFORM_ID` "server" in the jsdom TestBed), against the
+ * store state a server render really has: the beat never starts there, so `secondsRemaining` stays 0
+ * while `intervalMs` is the 30s default. A fast check of the platform guards, NOT a server render: it
+ * produces no HTML and no serialized TransferState. The markup curl sees is rendered through the real
+ * server path in `home-refresh-control.component.server.spec.ts`.
+ */
+describe("HomeRefreshControlComponent (server platform, mocked store)", () => {
+  let fixture: ComponentFixture<HomeRefreshControlComponent>;
+
+  beforeEach(async () => {
+    const store = {
+      polling: {
+        intervalMs: signal<number | null>(30000),
+        secondsRemaining: signal(0),
+        refreshNow: vi.fn(),
+      },
+      isRefreshing: signal(false),
+      hasError: signal(false),
+      isLoading: signal(false),
+      isLoadingLastWeek: signal(false),
+    };
+    await TestBed.configureTestingModule({
+      imports: [HomeRefreshControlComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: PLATFORM_ID, useValue: "server" },
+        { provide: HomeStore, useValue: store },
+      ],
+    }).compileComponents();
+  });
+
+  function paint(): HTMLElement {
+    fixture = TestBed.createComponent(HomeRefreshControlComponent);
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it("shows no countdown: no ring, and a label that is invisible rather than '0s'", () => {
+    const root = paint();
+
+    // The ring is an empty circle on the server, which read as a stalled refresh.
+    expect(root.querySelector('[data-testid="line-refresh-ring"]')).toBeNull();
+    expect(root.querySelector('[data-testid="line-refresh-ring-arc"]')).toBeNull();
+
+    // The label is still laid out, so the hero's headline does not re-wrap when it appears, but it
+    // is `visibility: hidden` and never claims 0 seconds.
+    const label = root.querySelector<HTMLElement>("span.text-xs.text-muted-foreground");
+    expect(label?.classList.contains("invisible")).toBe(true);
+    expect(label?.textContent?.replace(/\s+/g, " ").trim()).toBe("Refreshing in 30s");
+    expect(root.textContent).not.toMatch(/Refreshing in 0s/);
+  });
+
+  it("stays unseeded however often it renders: only the browser seeds the timer", () => {
+    // `afterNextRender` does not run on the server, so no amount of change detection may reveal it.
+    paint();
+    fixture.detectChanges();
+    TestBed.tick();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(
+      root.querySelector("span.text-xs.text-muted-foreground")?.classList.contains("invisible"),
+    ).toBe(true);
+    expect(root.querySelector('[data-testid="line-refresh-ring"]')).toBeNull();
+  });
+
+  it("leaves TransferState alone: on the server the store writes the stamp and the browser reads it", () => {
+    // A control that took the key out here would delete the stamp before it is serialized.
+    TestBed.inject(TransferState).set(HOME_SERVER_FETCHED_AT, 1_700_000_000_000);
+
+    paint();
+
+    expect(TestBed.inject(TransferState).get(HOME_SERVER_FETCHED_AT, null)).toBe(1_700_000_000_000);
+  });
+
+  it("keeps the fixed glyph slot, so the button's height and the ring's place do not change", () => {
+    const root = paint();
+
+    expect(root.querySelector("span.inline-flex.size-7")).not.toBeNull();
+    expect(root.querySelector('[data-testid="line-refresh-countdown"]')).not.toBeNull();
   });
 });

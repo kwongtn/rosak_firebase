@@ -13,13 +13,15 @@ import { StatusInfoChipComponent } from "./status-info-chip.component";
 
 /**
  * The existing DOM specs cannot catch this failure: the chip renders fine under `TestBed`, and the
- * bug only surfaces when the real platform-server renderer annotates the DOM for hydration — the
- * chip projects `<div popoverExtra>` into a panel that `InfoPopover` renders inside `@if (_open())`
- * (false on the server), so the projected node is orphaned and serialization throws NG0502
- * mid-stream (HTTP 200 + 22-byte "Internal server error."). These run the actual server render path
- * (`renderApplication` + `provideClientHydration`). DOM emulation is disabled so the spec reuses
- * the shared jsdom document instead of `DominoAdapter.makeCurrent()`, which would overwrite the
- * global DOM constructors for every later test file (the runner shares one environment).
+ * bug only surfaces when the real platform-server renderer annotates the DOM for hydration. The chip
+ * re-projects its badge and has panel extras; when those extras were PROJECTED into a slot that
+ * `InfoPopover` renders inside `@if (_open())` (false on the server), the node after the
+ * re-projection had no DOM home and serialization threw NG0502 mid-stream (HTTP 200 + 22-byte
+ * "Internal server error."). The extras are now an `extraTpl` template, so the popover hydrates
+ * without `ngSkipHydration`. These run the actual server render path (`renderApplication` +
+ * `provideClientHydration`). DOM emulation is disabled so the spec reuses the shared jsdom document
+ * instead of `DominoAdapter.makeCurrent()`, which would overwrite the global DOM constructors for
+ * every later test file (the runner shares one environment).
  */
 @Component({
   selector: "app-server-chip-host",
@@ -76,5 +78,14 @@ describe("StatusInfoChipComponent (server render)", () => {
     const html = await serverHtml();
 
     expect(html).toContain('data-testid="passenger-status"');
+  });
+
+  it("annotates the popover for hydration instead of skipping it", async () => {
+    const html = await serverHtml();
+
+    // A skipped host would make the client discard and rebuild the badge (F580); an `ngh` index on
+    // the host is what lets the client reuse the server's nodes in place.
+    expect(html).not.toMatch(/ngskiphydration/i);
+    expect(html).toMatch(/<app-info-popover[^>]*\sngh="\d+"/);
   });
 });

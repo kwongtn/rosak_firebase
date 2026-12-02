@@ -1,116 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { CalendarIncident } from "../../../insiden/data/insiden.queries";
-import { incidentsForLine } from "./insiden-section.util";
+import type { LineIncidentRef } from "../../../insiden/data/insiden.queries";
+import { incidentIdsFilter, orderLineIncidents } from "./insiden-section.util";
 
-const LINE_A = "line-a";
-const LINE_B = "line-b";
-
-function incident(id: string, overrides: Partial<CalendarIncident> = {}): CalendarIncident {
-  return {
-    id,
-    startDatetime: "2026-08-01T00:00:00Z",
-    endDatetime: null,
-    severity: "MINOR",
-    title: id,
-    brief: "",
-    details: "",
-    hasDetails: false,
-    impactFactor: 1,
-    longTerm: false,
-    inaccurate: false,
-    lastUpdated: "2026-08-01T00:00:00Z",
-    lines: [{ id: LINE_A, code: "A", displayName: "Line A" }],
-    vehicles: [],
-    stations: [],
-    chronologies: [],
-    voteScore: 0,
-    voteBreakdown: { upvotes: 0, downvotes: 0 },
-    userVote: 0,
-    medias: [],
-    ...overrides,
-  };
+function ref(id: string, startDatetime: string, endDatetime: string | null): LineIncidentRef {
+  return { id, startDatetime, endDatetime };
 }
 
-describe("incidentsForLine", () => {
-  it("filters out incidents not tagged to the line", () => {
-    const result = incidentsForLine(
-      [
-        incident("kept", { lines: [{ id: LINE_A, code: "A", displayName: "Line A" }] }),
-        incident("dropped", { lines: [{ id: LINE_B, code: "B", displayName: "Line B" }] }),
-      ],
-      LINE_A,
-    );
-
-    expect(result.map((i) => i.id)).toEqual(["kept"]);
-  });
-
+describe("orderLineIncidents", () => {
   it("sorts ongoing incidents before resolved ones", () => {
-    const result = incidentsForLine(
-      [
-        incident("resolved-old", {
-          endDatetime: "2026-08-03T00:00:00Z",
-          startDatetime: "2026-08-02T00:00:00Z",
-        }),
-        incident("ongoing", { endDatetime: null, startDatetime: "2026-08-01T00:00:00Z" }),
-        incident("resolved-new", {
-          endDatetime: "2026-08-05T00:00:00Z",
-          startDatetime: "2026-08-04T00:00:00Z",
-        }),
-      ],
-      LINE_A,
-    );
+    const result = orderLineIncidents([
+      ref("resolved-old", "2026-08-02T00:00:00Z", "2026-08-03T00:00:00Z"),
+      ref("ongoing", "2026-08-01T00:00:00Z", null),
+      ref("resolved-new", "2026-08-04T00:00:00Z", "2026-08-05T00:00:00Z"),
+    ]);
 
     expect(result.map((i) => i.id)).toEqual(["ongoing", "resolved-new", "resolved-old"]);
   });
 
   it("sorts resolved incidents newest-first by startDatetime", () => {
-    const result = incidentsForLine(
-      [
-        incident("older", {
-          endDatetime: "2026-08-05T00:00:00Z",
-          startDatetime: "2026-08-01T00:00:00Z",
-        }),
-        incident("newer", {
-          endDatetime: "2026-08-06T00:00:00Z",
-          startDatetime: "2026-08-04T00:00:00Z",
-        }),
-      ],
-      LINE_A,
-    );
+    const result = orderLineIncidents([
+      ref("older", "2026-08-01T00:00:00Z", "2026-08-05T00:00:00Z"),
+      ref("newer", "2026-08-04T00:00:00Z", "2026-08-06T00:00:00Z"),
+    ]);
 
     expect(result.map((i) => i.id)).toEqual(["newer", "older"]);
   });
 
-  it("keeps incidents tagged to multiple lines (one of which matches)", () => {
-    const both = incident("both", {
-      lines: [
-        { id: LINE_A, code: "A", displayName: "Line A" },
-        { id: LINE_B, code: "B", displayName: "Line B" },
-      ],
-    });
+  it("sorts several ongoing incidents newest-first too", () => {
+    const result = orderLineIncidents([
+      ref("ongoing-old", "2026-07-01T00:00:00Z", null),
+      ref("ongoing-new", "2026-08-01T00:00:00Z", null),
+    ]);
 
-    const result = incidentsForLine([both, incident("other")], LINE_B);
-
-    expect(result.map((i) => i.id)).toEqual(["both"]);
+    expect(result.map((i) => i.id)).toEqual(["ongoing-new", "ongoing-old"]);
   });
 
   it("returns an empty array for empty input", () => {
-    expect(incidentsForLine([], LINE_A)).toEqual([]);
+    expect(orderLineIncidents([])).toEqual([]);
   });
 
   it("does not mutate the input array", () => {
     const input = [
-      incident("resolved-old", {
-        endDatetime: "2026-08-03T00:00:00Z",
-        startDatetime: "2026-08-02T00:00:00Z",
-      }),
-      incident("ongoing", { endDatetime: null, startDatetime: "2026-08-01T00:00:00Z" }),
-      incident("dropped", { lines: [{ id: LINE_B, code: "B", displayName: "Line B" }] }),
+      ref("resolved-old", "2026-08-02T00:00:00Z", "2026-08-03T00:00:00Z"),
+      ref("ongoing", "2026-08-01T00:00:00Z", null),
     ];
     const idsBefore = input.map((i) => i.id);
 
-    incidentsForLine(input, LINE_A);
+    orderLineIncidents(input);
 
     expect(input.map((i) => i.id)).toEqual(idsBefore);
+  });
+});
+
+describe("incidentIdsFilter", () => {
+  it("is undefined for no ids, so the caller makes no request", () => {
+    expect(incidentIdsFilter([])).toBeUndefined();
+  });
+
+  it("is a plain id filter for one id", () => {
+    expect(incidentIdsFilter(["7"])).toEqual({ id: "7" });
+  });
+
+  it("chains the ids with OR, in order", () => {
+    expect(incidentIdsFilter(["7", "8", "9"])).toEqual({
+      id: "7",
+      OR: { id: "8", OR: { id: "9" } },
+    });
   });
 });

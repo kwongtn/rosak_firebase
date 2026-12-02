@@ -2,39 +2,23 @@ import { Component, provideZonelessChangeDetection, signal } from "@angular/core
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FeedLink } from "../data/home-feed-items";
+import type { OfficialNotice } from "../data/home-feed.queries";
 import { HomeStore } from "../data/home.store";
 import { ProOfficialWidgetComponent } from "./pro-official-widget";
 
-function makeNotice(id: string, overrides: Partial<FeedLink> = {}): FeedLink {
+function makeNotice(id: string, overrides: Partial<OfficialNotice> = {}): OfficialNotice {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Official notice ${id}`,
-    created: "2026-10-01T08:00:00",
     // Deliberately a fixed instant in the past so `humanizeSince` cannot be a moving target.
     occurredAt: "2020-01-01T08:00:00",
-    parentId: null,
-    isThreadRoot: true,
-    sublinkCount: 0,
-    sublinks: [],
-    status: "LIVE",
-    completed: false,
-    isAutomated: true,
-    voteScore: 0,
-    userVote: 0,
-    voteBreakdown: { upvotes: 0, downvotes: 0 },
-    lines: [{ id: "L1", code: "KJL", displayName: "Kajang Line" }],
-    user: null,
-    vehicles: [],
-    stations: [],
-    categories: [],
+    lines: [{ id: "L1", code: "KJL" }],
     ...overrides,
   };
 }
 
-function makeStore(notices: FeedLink[] = []) {
+function makeStore(notices: OfficialNotice[] = []) {
   return {
     officialNotices: signal(notices),
     officialNoticesFailed: signal(false),
@@ -53,7 +37,7 @@ describe("pro-official-widget: ProOfficialWidgetComponent", () => {
     localStorage.clear();
   });
 
-  async function widget(notices: FeedLink[] = []): Promise<HTMLElement> {
+  async function widget(notices: OfficialNotice[] = []): Promise<HTMLElement> {
     storeMock = makeStore(notices);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -122,7 +106,10 @@ describe("pro-official-widget: ProOfficialWidgetComponent", () => {
 
     const empty = root.querySelector('[data-testid="official-notice-empty"]');
     expect(empty).not.toBeNull();
-    expect(empty?.textContent).toContain("No official post");
+    // The backend returned no official post at all, so the sentence no longer hedges about "the
+    // newest public links" (there is no such window any more).
+    expect(empty?.textContent).toContain("No official post yet");
+    expect(empty?.textContent).not.toContain("newest public links");
     // A successful read, not a failure — the empty state and the hidden-on-error state must be
     // distinguishable, or a reader cannot tell "no notices" from "could not load".
     expect(storeMock.officialNoticesFailed()).toBe(false);
@@ -134,7 +121,7 @@ describe("pro-official-widget: ProOfficialWidgetComponent", () => {
 
     const count = root.querySelector('[data-testid="pro-official-count"]')?.textContent ?? "";
     // The read sends NO window flags, so the panel must not say "today" or "this week": the newest
-    // public links of all time, filtered to the official ones.
+    // official posts of all time.
     expect(count).toContain("Newest first");
     expect(count).toContain("showing 2");
     expect(count).not.toContain("today");

@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, inject, signal } from "@angular/core";
 
 import * as Sentry from "@sentry/angular";
 import { injectIsBrowser } from "../composables/is-browser";
+import { OnlineService } from "../network/online.service";
 import { buildInfo } from "../../../build-info";
 import { ToastService } from "../../ui/toast/toast.service";
 import { isChunkLoadError } from "./chunk-load-error.util";
@@ -10,6 +11,9 @@ import { isSameCommit } from "./version.util";
 /** Every 10 minutes — frequent enough that a deploy is noticed well within a session, not so
  * frequent it reads as polling the server aggressively for what's a genuinely rare event. */
 const CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
+/** How long a failed chunk waits for `/version.json` before the connection counts as down. */
+const PROBE_TIMEOUT_MS = 5000;
 
 interface VersionManifest {
   hash: string;
@@ -31,8 +35,12 @@ export class NewVersionService {
   private readonly isBrowser = injectIsBrowser();
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly online = inject(OnlineService);
 
   readonly hasNewVersion = signal(false);
+
+  /** A failed chunk's `/version.json` probe is in flight (see promptReloadForNewVersion). */
+  private probing = false;
 
   constructor() {
     if (!this.isBrowser) {
@@ -49,13 +57,12 @@ export class NewVersionService {
       // on it (reloadForNewVersion navigates away from this page entirely).
       return;
     }
+    if (!this.online.isOnline()) {
+      // The request would only fail and add a Sentry event; the next interval asks again.
+      return;
+    }
     try {
-      const response = await fetch("/version.json", { cache: "no-store" });
-      if (!response.ok) {
-        return;
-      }
-      const manifest = (await response.json()) as VersionManifest;
-      if (manifest.hash && !isSameCommit(manifest.hash, buildInfo.hash)) {
+      if (await this.isNewVersionDeployed()) {
         this.hasNewVersion.set(true);
       }
     } catch (err: unknown) {
@@ -67,11 +74,35 @@ export class NewVersionService {
     }
   }
 
-  /** Clears whatever's cacheable (harmless if there's nothing to clear — this app has no
-   * service worker today, but this stays correct if one's ever added) and does a real
-   * navigation-level reload, not just a signal reset, since the whole point is to load the
-   * newly-deployed JS. */
+  /** Whether the server's own `/version.json` names a different build from the one running here.
+   * `no-store` skips the HTTP cache and `ngsw-bypass` skips the service worker (ngsw-config.json
+   * caches no JSON either way). A non-OK answer or a missing hash counts as no. Rejects when the
+   * request fails. */
+  private async isNewVersionDeployed(signal?: AbortSignal): Promise<boolean> {
+    const response = await fetch("/version.json", {
+      cache: "no-store",
+      headers: { "ngsw-bypass": "true" },
+      signal,
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const manifest = (await response.json()) as VersionManifest;
+    return !!manifest.hash && !isSameCommit(manifest.hash, buildInfo.hash);
+  }
+
+  /** Clears Cache Storage (the service worker's precache included: the worker re-fetches what it
+   * needs, and navigations always try the network first, so the reload gets the new deploy's SSR
+   * HTML) and does a real navigation-level reload, not just a signal reset, since the whole point
+   * is to load the newly-deployed JS.
+   *
+   * Offline it only says so: with no connection the reload would fail, and the cleared caches
+   * would take the offline copy of the app with them. */
   async reloadForNewVersion(): Promise<void> {
+    if (!this.online.isOnline()) {
+      this.toast.info("You're offline", "Reconnect to load the new version.");
+      return;
+    }
     if (typeof caches !== "undefined") {
       const keys = await caches.keys();
       await Promise.all(keys.map((key) => caches.delete(key)));
@@ -95,6 +126,11 @@ export class NewVersionService {
       // Resource-load failures arrive as plain Events targeting the element — the signal is
       // the failing script's URL, not any message. Real JS exceptions keep their message.
       const scriptSrc = event.target instanceof HTMLScriptElement ? event.target.src : "";
+      // Only our own chunks 404 after a deploy: a blocked third-party script (ad blocker,
+      // tracking protection) is not a new version, so it must not raise the prompt.
+      if (scriptSrc && new URL(scriptSrc, location.href).origin !== location.origin) {
+        return;
+      }
       const message = scriptSrc || (event instanceof ErrorEvent ? event.message : "");
       if (message && isChunkLoadError(message)) {
         this.promptReloadForNewVersion();
@@ -126,11 +162,45 @@ export class NewVersionService {
    * Public so the AppErrorHandler can call it: a chunk 404 inside a lazy-loaded route reaches
    * Angular's router first, which forwards it to ErrorHandler — never surfacing as an
    * `unhandledrejection` (see listenForStaleChunkFailures). Both paths end up here.
+   *
+   * A failed chunk alone is no evidence of a deploy. Offline the toast says the page needs a
+   * connection, on every failed attempt, so a tap that goes nowhere always says why. Online it
+   * first asks `/version.json`: in a tunnel the connection often reports "up" but carries nothing,
+   * so only a different build there lights the update button.
    */
   promptReloadForNewVersion(): void {
+    if (!this.online.isOnline()) {
+      this.toast.info("You're offline", "This page needs a connection.");
+      return;
+    }
+    if (this.hasNewVersion() || this.probing) {
+      // Already surfaced (by the poll or an earlier chunk failure, so the button is lit), or the
+      // same failure arriving by its second path while its probe runs: another toast would nag.
+      return;
+    }
+    this.probing = true;
+    void this.confirmNewVersion().finally(() => {
+      this.probing = false;
+    });
+  }
+
+  private async confirmNewVersion(): Promise<void> {
+    let deployed: boolean;
+    try {
+      deployed = await this.isNewVersionDeployed(AbortSignal.timeout(PROBE_TIMEOUT_MS));
+    } catch {
+      // An expected failure, surfaced to the user rather than reported: the server cannot be
+      // reached, which is also why the chunk failed.
+      this.toast.info("You're offline", "This page needs a connection.");
+      return;
+    }
+    if (!deployed) {
+      // The server still runs this build, so the chunk failed for another reason.
+      this.toast.info("This page couldn't load", "Check your connection and try again.");
+      return;
+    }
     if (this.hasNewVersion()) {
-      // Already surfaced — by the poll or an earlier chunk failure — so the button is lit and
-      // a second toast would just nag.
+      // The poll found the deploy while the probe ran, and the button is already lit.
       return;
     }
     this.hasNewVersion.set(true);

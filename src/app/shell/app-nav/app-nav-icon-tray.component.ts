@@ -4,17 +4,19 @@ import {
   computed,
   DestroyRef,
   inject,
+  linkedSignal,
   output,
   signal,
 } from "@angular/core";
-import * as Sentry from "@sentry/angular";
 import { AuthService } from "../../core/auth/auth.service";
 import { ImageUploadService } from "../../core/upload/image-upload.service";
 import { NewVersionService } from "../../core/version/new-version.service";
 import { ThemeToggleComponent } from "../../ui/theme-toggle/theme-toggle.component";
+import { ReportBugButtonComponent } from "../report-bug-button/report-bug-button.component";
 import { NavIconHoverGroupService } from "./nav-icon-hover-group.service";
 import {
   avatarButtonClassFor,
+  avatarCueFor,
   avatarLabelText,
   newVersionButtonClassFor,
   welcomeLabelText,
@@ -45,7 +47,7 @@ let hasShownAvatarHintThisPageLoad = false;
  */
 @Component({
   selector: "div[app-nav-icon-tray]",
-  imports: [ThemeToggleComponent],
+  imports: [ReportBugButtonComponent, ThemeToggleComponent],
   template: `
     <!-- Global, so it's visible regardless of which page actually queued the upload
                  (report-form on /spotting, incident-card on /insiden) — the queue itself is a
@@ -86,7 +88,7 @@ let hasShownAvatarHintThisPageLoad = false;
                      to it, and there's no reason this one should be the exception. -->
       <button
         type="button"
-        class="border-primary/40 text-primary hover:bg-primary/10 animate-breathe flex h-8 shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-xl border outline-none transition-[width,padding] duration-500"
+        class="border-primary/40 text-primary hover:bg-primary/10 animate-breathe flex h-8 shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-xl border outline-none focus-visible:ring-3 focus-visible:ring-ring/50 transition-[width,padding] duration-500"
         [class]="newVersionButtonClass()"
         aria-label="A new version of this site is available — click to reload"
         title="A new version of this site is available — click to reload"
@@ -112,49 +114,7 @@ let hasShownAvatarHintThisPageLoad = false;
         }
       </button>
     }
-    <!-- Sentry's own User Feedback widget, opened via createForm() below rather than
-                 its default auto-injected floating button — this way it's just another icon
-                 in the row, styled and positioned like everything else here instead of a
-                 foreign-looking widget bolted onto the corner of the viewport. A plain Angular
-                 (click) binding here, not Sentry's own attachTo(el) helper: attachTo grabs a
-                 specific DOM node once (originally via a viewChild ref, captured inside
-                 afterNextRender) and attaches its listener directly to it — but that node can
-                 end up replaced shortly after by hydration reconciliation, leaving the
-                 listener stranded on an already-detached element while a fresh, listener-less
-                 button silently takes its place (confirmed directly: the two were provably
-                 different, disconnected DOM nodes). Angular's own (click) binding has no such
-                 failure mode — it's tied to the *template's* own instructions, so it's always
-                 correctly (re)attached to whichever node is actually live. -->
-    <button
-      type="button"
-      class="text-muted-foreground hover:bg-muted hover:text-foreground flex size-8 shrink-0 items-center justify-center rounded-full outline-none"
-      aria-label="Report a bug"
-      title="Report a bug"
-      (click)="onReportBug()"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        class="size-4"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m8 2 1.88 1.88" />
-        <path d="M14.12 3.88 16 2" />
-        <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
-        <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
-        <path d="M12 20v-9" />
-        <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
-        <path d="M6 13H2" />
-        <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
-        <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
-        <path d="M22 13h-4" />
-        <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
-      </svg>
-    </button>
+    <button app-report-bug-button class="size-8"></button>
     <app-theme-toggle />
     <!-- Grows in normal flow (no absolute-positioning trick) — that's deliberate: this
                  button comes after the theme toggle in the row, so growing it doesn't move
@@ -167,7 +127,7 @@ let hasShownAvatarHintThisPageLoad = false;
                  theme-toggle.component.ts. -->
     <button
       type="button"
-      class="text-muted-foreground hover:ring-ring/50 flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-transparent px-1.5 outline-none transition-[padding,background-color,border-color,color] duration-300 hover:ring-2"
+      class="text-muted-foreground hover:ring-ring/50 flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-transparent px-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 transition-[padding,background-color,border-color,color] duration-300 hover:ring-2"
       [class]="avatarButtonClass()"
       [attr.aria-label]="auth.isLoggedIn() ? 'Account' : 'Log in'"
       [title]="auth.isLoggedIn() ? 'Account' : 'Log in'"
@@ -175,17 +135,18 @@ let hasShownAvatarHintThisPageLoad = false;
       (mouseenter)="iconHoverGroup.onEnter('avatar')"
       (mouseleave)="iconHoverGroup.onLeave('avatar')"
     >
-      @if (auth.isLoggedIn() && avatarUrl() && !avatarErrored()) {
-        <img
-          [src]="avatarUrl()"
-          alt=""
-          class="size-5 shrink-0 rounded-full object-cover"
-          (error)="avatarErrored.set(true)"
-        />
-      } @else {
+      <!-- Both glyphs sit stacked in a fixed 20px box, so a login's photo can slide in and push
+                     the empty glyph out without the button's width (and so the row) ever changing. The
+                     pulse (logged out, tray already hovered) also lives on this box. -->
+      <span
+        class="relative size-5 shrink-0 overflow-hidden rounded-full"
+        [class]="avatarPulse() && !auth.isLoggedIn() ? 'motion-safe:animate-avatar-pulse' : ''"
+        (animationend)="$event.target === $event.currentTarget && avatarPulse.set(false)"
+      >
         <svg
           viewBox="0 0 24 24"
-          class="size-5 shrink-0"
+          class="absolute inset-0 size-5"
+          [class]="emptyGlyphClass()"
           fill="none"
           stroke="currentColor"
           stroke-width="1.5"
@@ -197,7 +158,16 @@ let hasShownAvatarHintThisPageLoad = false;
             d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 0c-4.418 0-8 2.239-8 5v1h16v-1c0-2.761-3.582-5-8-5Z"
           />
         </svg>
-      }
+        @if (showPhoto()) {
+          <img
+            [src]="avatarUrl()"
+            alt=""
+            class="absolute inset-0 size-5 rounded-full object-cover"
+            [class]="photoPushed() ? 'motion-safe:animate-avatar-push-in' : ''"
+            (error)="avatarErrored.set(true)"
+          />
+        }
+      </span>
       <!-- The label lives in its own grid track that animates 0fr to 1fr (not the
                      button's own width/max-width): a grid track's size is a plain
                      numeric-ish value the browser can interpolate smoothly at every frame,
@@ -232,6 +202,26 @@ export class AppNavIconTrayComponent {
    * icon instead of a broken-image glyph — same pattern as the account panel's own avatar. */
   protected readonly avatarUrl = computed(() => this.auth.user()?.photoURL ?? null);
   protected readonly avatarErrored = signal(false);
+  protected readonly showPhoto = computed(
+    () => this.auth.isLoggedIn() && !!this.avatarUrl() && !this.avatarErrored(),
+  );
+  /** True only when the viewer signs in while this tray is mounted. The tray is rebuilt on every
+   * top-level navigation and starts already signed in then, so the push must not replay each time. */
+  protected readonly photoPushed = linkedSignal<boolean, boolean>({
+    source: () => this.auth.isLoggedIn(),
+    computation: (loggedIn, previous) => loggedIn && previous?.source === false,
+  });
+  /** Logged out, tray already hovered at cue time: pulse the icon 3 beats (CSS-finite), then stop. */
+  protected readonly avatarPulse = signal(false);
+  /** The empty glyph: hidden once the photo is up, pushed out by it on a fresh sign-in. */
+  protected readonly emptyGlyphClass = computed(() => {
+    if (!this.showPhoto()) {
+      return "";
+    }
+    return this.photoPushed()
+      ? "motion-safe:animate-avatar-push-out motion-reduce:hidden"
+      : "hidden";
+  });
 
   /** The real first name (Google's own `given_name`, which can be more than one word) rather
    * than just `displayName`'s first *word* — falls back to the full display name/email only
@@ -287,11 +277,6 @@ export class AppNavIconTrayComponent {
    * without that visual weight. */
   protected readonly avatarButtonClass = computed(() => avatarButtonClassFor(this.expanded()));
 
-  /** Created once, on first use, then reused on every later click — see onReportBug(). */
-  private feedbackDialog: Awaited<
-    ReturnType<Exclude<ReturnType<typeof Sentry.getFeedback>, undefined>["createForm"]>
-  > | null = null;
-
   constructor() {
     afterNextRender(() => {
       this.auth.whenReady.then(() => {
@@ -299,7 +284,7 @@ export class AppNavIconTrayComponent {
           return;
         }
         hasShownAvatarHintThisPageLoad = true;
-        const showTimer = setTimeout(() => this.showAvatarHint.set(true), AVATAR_HINT_DELAY_MS);
+        const showTimer = setTimeout(() => this.cueAvatar(), AVATAR_HINT_DELAY_MS);
         const hideTimer = setTimeout(
           () => this.showAvatarHint.set(false),
           AVATAR_HINT_DELAY_MS + AVATAR_HINT_DURATION_MS,
@@ -312,6 +297,20 @@ export class AppNavIconTrayComponent {
     });
   }
 
+  /** The one-shot cue: expand the pill, unless the pointer is on the tray — growing then would push
+   * the icons out from under it, so the cue stays inside the icon (see `avatarCueFor`). */
+  private cueAvatar(): void {
+    const cue = avatarCueFor({
+      anyHovered: this.iconHoverGroup.anyHovered(),
+      isLoggedIn: this.auth.isLoggedIn(),
+    });
+    if (cue === "expand") {
+      this.showAvatarHint.set(true);
+    } else if (cue === "pulse") {
+      this.avatarPulse.set(true);
+    }
+  }
+
   /** Logged out, there's nothing an account panel could show yet — the click should do what
    * the old plain "Log in" button did, not open a panel that's empty until that finishes. */
   protected onAvatarClick(): void {
@@ -320,16 +319,5 @@ export class AppNavIconTrayComponent {
     } else {
       this.auth.login();
     }
-  }
-
-  /** Builds the feedback form once (createForm(), not attachTo() — see the template's own doc
-   * comment for why) and reuses the same dialog on every later click rather than creating a
-   * fresh one each time. */
-  protected async onReportBug(): Promise<void> {
-    if (!this.feedbackDialog) {
-      this.feedbackDialog = (await Sentry.getFeedback()?.createForm()) ?? null;
-    }
-    this.feedbackDialog?.appendToDom();
-    this.feedbackDialog?.open();
   }
 }

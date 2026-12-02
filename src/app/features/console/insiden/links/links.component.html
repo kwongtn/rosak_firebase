@@ -127,6 +127,7 @@
                 hlmTr
                 class="cursor-pointer hover:bg-muted"
                 [class.bg-muted/40]="depthOf(link) > 0"
+                [attr.aria-busy]="busyIds().has(link.id) || null"
                 [attr.tabindex]="0"
                 (click)="openLinkDetail(link)"
                 (keydown.enter)="openLinkDetail(link)"
@@ -134,10 +135,11 @@
                 [depth]="depthOf(link)"
                 [childCount]="childCountOf(link)"
                 [expanded]="isExpanded(link.id)"
-                [selected]="selectedIds().includes(link.id)"
+                [selected]="selectedIdSet().has(link.id)"
                 [queueIsComplete]="queueIsComplete()"
                 [nestSelectionReady]="nestSelectionReady()"
                 [isLoading]="isLoading()"
+                [busy]="busyIds().has(link.id)"
                 [isDeleting]="isDeleting()"
                 [canMoveUp]="canMoveUp(link)"
                 [canMoveDown]="canMoveDown(link)"
@@ -184,8 +186,8 @@
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
         <h2 class="text-base font-semibold">Link detail</h2>
         <button
-          type="button"
-          class="text-muted-foreground hover:bg-muted hover:text-foreground -mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full outline-none"
+          hlmIconBtn
+          class="-mr-1.5"
           aria-label="Close"
           title="Close"
           (click)="closeLinkPanel()"
@@ -276,7 +278,7 @@
                   type="url"
                   placeholder="https://x.com/prasarana/status/…"
                   [value]="editUrl()"
-                  (input)="onEditUrlInput($any($event.target).value)"
+                  (input)="onEditUrlInput(eventValue($event))"
                 />
                 @if (urlTouched() && !editUrl().trim()) {
                   <p class="text-destructive text-xs">Enter a URL</p>
@@ -293,7 +295,7 @@
                   type="text"
                   placeholder="What is this about?"
                   [value]="editTitle()"
-                  (input)="onEditTitleInput($any($event.target).value)"
+                  (input)="onEditTitleInput(eventValue($event))"
                 />
               </label>
 
@@ -316,8 +318,11 @@
                   type="datetime-local"
                   data-testid="edit-occurred-at"
                   [value]="editOccurredAt()"
-                  (input)="onEditOccurredAtInput($any($event.target).value)"
+                  (input)="onEditOccurredAtInput(eventValue($event))"
                 />
+                <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+                  Malaysia time (UTC+8)
+                </p>
                 <p class="text-muted-foreground text-xs">
                   Clear it to fall back to the report time. This is the column the public feed sorts
                   on.
@@ -392,7 +397,13 @@
         }
         <button hlmBtn variant="outline" (click)="closeLinkPanel()">Close</button>
         @if (isEditing() && selectedLink(); as link) {
-          <button hlmBtn [disabled]="isSaving() || !canSave()" (click)="saveLinkEdit()">
+          <!-- Off while a status write on this row is in flight: a save patches the row from the
+               sheet's copy, and would write that copy over the status write's own patch. -->
+          <button
+            hlmBtn
+            [disabled]="isSaving() || !canSave() || busyIds().has(link.id)"
+            (click)="saveLinkEdit()"
+          >
             Save changes
           </button>
           <!--
@@ -407,7 +418,7 @@
               hlmBtn
               variant="outline"
               data-testid="panel-approve"
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="approveFromPanel()"
             >
               Approve
@@ -418,7 +429,7 @@
               hlmBtn
               variant="outline"
               data-testid="panel-unhide"
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="unhideFromPanel()"
             >
               Unhide
@@ -428,7 +439,7 @@
               hlmBtn
               variant="outline"
               data-testid="panel-hide"
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="hideFromPanel()"
             >
               Hide
@@ -437,7 +448,7 @@
           @if (!link.completed) {
             <button
               hlmBtn
-              [disabled]="isSaving() || isLoading()"
+              [disabled]="isSaving() || isLoading() || busyIds().has(link.id)"
               (click)="markCompletedFromPanel()"
             >
               Mark completed

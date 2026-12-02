@@ -1,9 +1,5 @@
-import {
-  SpottingType,
-  SpottingVehicleStatus,
-  VehicleStatus,
-  WheelStatus,
-} from "../../../core/graphql/types";
+import { gql } from "../../../core/graphql/gql";
+import { SpottingType, SpottingVehicleStatus, WheelStatus } from "../../../core/graphql/types";
 
 /* ---------------------------------------------------------------------- *
  * events — the admin moderation queue. Ported from the old app's
@@ -12,7 +8,7 @@ import {
  * fixes rather than ports.
  * ---------------------------------------------------------------------- */
 
-export const CONSOLE_EVENTS_QUERY = /* GraphQL */ `
+export const CONSOLE_EVENTS_QUERY = gql`
   query ConsoleEvents(
     $eventFilters: EventFilter
     $eventPagination: OffsetPaginationInput
@@ -28,11 +24,9 @@ export const CONSOLE_EVENTS_QUERY = /* GraphQL */ `
       type
       runNumber
       mediaCount
-      isMine
       wheelStatus
       vehicle {
         id
-        status
         identificationNo
         vehicleType {
           internalName
@@ -77,11 +71,9 @@ export interface ConsoleEvent {
   type: SpottingType;
   runNumber: string | null;
   mediaCount: number;
-  isMine: boolean;
   wheelStatus: WheelStatus | null;
   vehicle: {
     id: string;
-    status: VehicleStatus;
     identificationNo: string;
     vehicleType: { internalName: string };
     lines: { id: string; code: string }[];
@@ -101,7 +93,7 @@ export interface ConsoleEventsQueryData {
  * the app that needs a real reCAPTCHA v3 token attached.
  * ---------------------------------------------------------------------- */
 
-export const MARK_AS_READ_MUTATION = /* GraphQL */ `
+export const MARK_AS_READ_MUTATION = gql`
   mutation MarkAsRead($input: MarkEventAsReadInput!) {
     markAsRead(input: $input) {
       ok

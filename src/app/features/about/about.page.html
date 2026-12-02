@@ -1,6 +1,9 @@
 <app-nav />
 <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 sm:p-6 lg:w-[90%]">
-  <main class="flex flex-1 flex-col gap-10">
+  <!-- At least a screen tall in every state: the footer and its ads stay below the fold from the
+       first client frame (before any block renders) until the text lands, so nothing on screen
+       moves. -->
+  <main class="flex min-h-screen flex-1 flex-col gap-10">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold">About the project</h1>
       <div class="flex items-center gap-2">
@@ -23,10 +26,26 @@
     </div>
 
     @if (isLoading()) {
-      <div class="flex flex-col gap-3" aria-busy="true">
+      <!-- The page's own layout: search, jump links, intro, project cards. -->
+      <div class="flex flex-col gap-10" aria-busy="true" data-testid="about-loading">
         <span class="sr-only" role="status">Loading the about page…</span>
-        <div hlmSkeleton class="h-24 w-full"></div>
-        <div hlmSkeleton class="h-24 w-full"></div>
+        <div hlmSkeleton class="h-9 w-full"></div>
+        <div class="flex flex-wrap gap-2">
+          <div hlmSkeleton class="h-8 w-20"></div>
+          <div hlmSkeleton class="h-8 w-16"></div>
+          <div hlmSkeleton class="h-8 w-24"></div>
+          <div hlmSkeleton class="h-8 w-24"></div>
+        </div>
+        <div class="flex flex-col gap-4">
+          <div hlmSkeleton class="h-24 w-full max-w-prose"></div>
+          <div hlmSkeleton class="h-5 w-32"></div>
+          <div hlmSkeleton class="h-7 w-24"></div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div hlmSkeleton class="h-32"></div>
+            <div hlmSkeleton class="h-32"></div>
+            <div hlmSkeleton class="h-32"></div>
+          </div>
+        </div>
       </div>
     } @else if (isError()) {
       <div
@@ -156,6 +175,7 @@
               src="https://opencollective.com/mlptf/contribute/button@2x.png?color=blue"
               alt="Donate on Open Collective (opens in new tab)"
               height="40"
+              referrerpolicy="no-referrer"
               class="h-10"
             />
           </a>
@@ -270,7 +290,7 @@
                 class="gap-3 hover:bg-muted/50 focus-visible:ring-ring/50 focus-visible:ring-3 focus-visible:outline-none"
               >
                 <div class="flex items-center gap-3">
-                  @if (stack.iconUrl) {
+                  @if (stack.iconUrl && !failedIcons().has(stack.iconUrl)) {
                     <img
                       [src]="stack.iconUrl"
                       alt=""
@@ -278,8 +298,17 @@
                       height="32"
                       loading="lazy"
                       decoding="async"
+                      referrerpolicy="no-referrer"
                       class="size-8 object-contain"
+                      (error)="iconFailed(stack.iconUrl)"
                     />
+                  } @else if (stack.iconUrl) {
+                    <span
+                      aria-hidden="true"
+                      data-testid="icon-fallback"
+                      class="bg-muted text-muted-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-md text-sm font-medium"
+                      >{{ initialsOf(stack.name) }}</span
+                    >
                   }
                   <span class="font-medium">{{ stack.name }}</span>
                   <app-external-link-icon class="text-muted-foreground ml-auto" />
@@ -313,7 +342,7 @@
                 class="gap-3 hover:bg-muted/50 focus-visible:ring-ring/50 focus-visible:ring-3 focus-visible:outline-none"
               >
                 <div class="flex items-center gap-3">
-                  @if (project.iconUrl) {
+                  @if (project.iconUrl && !failedIcons().has(project.iconUrl)) {
                     <img
                       [src]="project.iconUrl"
                       alt=""
@@ -321,8 +350,17 @@
                       height="32"
                       loading="lazy"
                       decoding="async"
+                      referrerpolicy="no-referrer"
                       class="size-8 object-contain"
+                      (error)="iconFailed(project.iconUrl)"
                     />
+                  } @else if (project.iconUrl) {
+                    <span
+                      aria-hidden="true"
+                      data-testid="icon-fallback"
+                      class="bg-muted text-muted-foreground inline-flex size-8 shrink-0 items-center justify-center rounded-md text-sm font-medium"
+                      >{{ initialsOf(project.name) }}</span
+                    >
                   }
                   <span class="font-medium">{{ project.name }}</span>
                   <app-external-link-icon class="text-muted-foreground ml-auto" />

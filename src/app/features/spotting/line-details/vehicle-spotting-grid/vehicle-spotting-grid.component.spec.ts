@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { VehicleRow, VehicleType } from "../../data/spotting.queries";
 import { VehicleSpottingGridComponent } from "./vehicle-spotting-grid.component";
+import { DAY_GRID_HEADER_H, ROW_H } from "./vehicle-spotting-grid.data.util";
 
 const LINE_ID = "1";
 
@@ -80,17 +81,52 @@ function bodyScroll(root: HTMLElement): HTMLElement {
 
 describe("VehicleSpottingGridComponent", () => {
   let httpMock: HttpTestingController;
+  /** Query text of every `LineSpottingGrid` request `render()` flushed. */
+  let gridQueries: string[];
 
   beforeEach(() => {
+    gridQueries = [];
     vi.stubGlobal("requestAnimationFrame", (_callback: FrameRequestCallback) => 0);
   });
 
   afterEach(() => {
-    httpMock.verify();
-    vi.unstubAllGlobals();
+    try {
+      // A test that looks at the pending state leaves its grid query open; answer it, so a failed
+      // assertion cannot leave the stubs behind for the next test.
+      answerGridRequests();
+      httpMock.verify();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  async function render(matches: boolean): Promise<ComponentFixture<VehicleSpottingGridComponent>> {
+  /** Answers every `LineSpottingGrid` request the grid has made so far. */
+  function answerGridRequests(): void {
+    httpMock
+      .match(
+        (request) => request.method === "POST" && request.body.query.includes("LineSpottingGrid"),
+      )
+      .forEach((request) => {
+        gridQueries.push(request.request.body.query);
+        request.flush({
+          data: {
+            lines: [
+              {
+                id: LINE_ID,
+                vehicleSpottingTrends: [{ dateKey: "2026-08-10", count: 2, vehicle: { id: "v1" } }],
+              },
+            ],
+          },
+        });
+      });
+  }
+
+  /** `answer: false` leaves the grid query pending, so the sizing skeleton is still on screen
+   * (`afterEach` answers it). */
+  async function render(
+    matches: boolean,
+    answer = true,
+  ): Promise<ComponentFixture<VehicleSpottingGridComponent>> {
     stubMatchMedia(matches);
     await TestBed.configureTestingModule({
       imports: [VehicleSpottingGridComponent],
@@ -106,27 +142,20 @@ describe("VehicleSpottingGridComponent", () => {
     fixture.componentRef.setInput("stickyOffset", 0);
     fixture.detectChanges();
 
-    httpMock
-      .match(
-        (request) => request.method === "POST" && request.body.query.includes("LineSpottingGrid"),
-      )
-      .forEach((request) =>
-        request.flush({
-          data: {
-            lines: [
-              {
-                id: LINE_ID,
-                vehicleSpottingTrends: [{ dateKey: "2026-08-10", count: 2, vehicle: { id: "v1" } }],
-              },
-            ],
-          },
-        }),
-      );
-
-    await fixture.whenStable();
-    fixture.detectChanges();
+    if (answer) {
+      answerGridRequests();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
     return fixture;
   }
+
+  it("asks the backend for non-zero rows only: the grid reads a missing key as 0", async () => {
+    await render(true);
+
+    expect(gridQueries).toHaveLength(1);
+    expect(gridQueries[0]).toContain("addZero: false");
+  });
 
   describe("mobile layout (<768px)", () => {
     let fixture: ComponentFixture<VehicleSpottingGridComponent>;
@@ -266,6 +295,138 @@ describe("VehicleSpottingGridComponent", () => {
 
     it("does not render any mobile-only rows", () => {
       expect(root.querySelectorAll('[data-testid^="grid-mobile-"]').length).toBe(0);
+    });
+  });
+
+  describe("sizing skeleton (stands in for the body on the server and while a window loads)", () => {
+    interface SkeletonInternals {
+      skeletonHeight(): number;
+      toggleCollapsed(typeId: string): void;
+    }
+
+    /** The day header plus one row per section label and vehicle: 2 labels + 3 vehicles. */
+    const BODY_ROWS = 5;
+
+    function skeletonStyleHeight(fixture: ComponentFixture<VehicleSpottingGridComponent>): string {
+      const skeleton = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="spotting-grid-skeleton"]',
+      );
+      if (!skeleton) {
+        throw new Error("the grid shows no skeleton while its query is pending");
+      }
+      return skeleton.style.height;
+    }
+
+    it("is as tall as the desktop grid while the window loads", async () => {
+      const fixture = await render(true, false);
+
+      expect(skeletonStyleHeight(fixture)).toBe(`${DAY_GRID_HEADER_H + BODY_ROWS * ROW_H}px`);
+    });
+
+    it("is twice the row height below 768px, where every label and vehicle has a name row", async () => {
+      const fixture = await render(false, false);
+
+      expect(skeletonStyleHeight(fixture)).toBe(`${DAY_GRID_HEADER_H + BODY_ROWS * ROW_H * 2}px`);
+    });
+
+    it("leaves out the vehicle rows of a collapsed type but keeps its label", async () => {
+      const fixture = await render(false);
+      const internals = fixture.componentInstance as unknown as SkeletonInternals;
+
+      internals.toggleCollapsed("type-a");
+
+      // Alpha Class collapsed: its 2 vehicles go, 1 label + (1 label + 1 vehicle) are left.
+      expect(internals.skeletonHeight()).toBe(DAY_GRID_HEADER_H + 3 * ROW_H * 2);
+    });
+  });
+
+  describe("hover tooltip (one delegated listener on the body)", () => {
+    let fixture: ComponentFixture<VehicleSpottingGridComponent>;
+    let root: HTMLElement;
+    let tbody: HTMLElement;
+
+    /** v1's date cell for 2026-08-10: July has 31 columns, so August 10 is column 40. */
+    function v1Aug10(): HTMLTableCellElement {
+      const cell = root.querySelector<HTMLTableRowElement>('tr[data-vehicle-id="v1"]')?.cells[40];
+      if (!cell) {
+        throw new Error("v1's date row or its 2026-08-10 cell is missing");
+      }
+      return cell;
+    }
+
+    function tooltipText(): string | undefined {
+      return root.querySelector("app-spotting-count-tooltip")?.textContent?.replace(/\s+/g, " ");
+    }
+
+    function hover(target: Element): void {
+      target.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      fixture.detectChanges();
+    }
+
+    beforeEach(async () => {
+      fixture = await render(true);
+      root = fixture.nativeElement as HTMLElement;
+      const body = bodyScroll(root).querySelector("tbody");
+      if (!body) {
+        throw new Error("the grid body has no <tbody>");
+      }
+      tbody = body;
+    });
+
+    it("shows the hovered cell's vehicle, date and count", () => {
+      hover(v1Aug10());
+
+      expect(tooltipText()).toContain("101");
+      expect(tooltipText()).toContain("2026-08-10 · 2 spottings");
+    });
+
+    it("keeps the tooltip while the pointer moves onto the cell's pill, then reads a missing key as 0", () => {
+      const cell = v1Aug10();
+      hover(cell);
+      const pill = cell.querySelector("div");
+      expect(pill).not.toBeNull();
+      if (pill) {
+        hover(pill);
+      }
+      expect(tooltipText()).toContain("2026-08-10 · 2 spottings");
+
+      const nextDay = cell.nextElementSibling;
+      expect(nextDay).not.toBeNull();
+      if (nextDay) {
+        hover(nextDay);
+      }
+      expect(tooltipText()).toContain("2026-08-11 · 0 spottings");
+    });
+
+    it("is dismissed by a page scroll and shown again by the next hover onto the cell or its pill", () => {
+      const cell = v1Aug10();
+      hover(cell);
+      window.dispatchEvent(new Event("scroll"));
+      fixture.detectChanges();
+      expect(tooltipText()).toBeUndefined();
+
+      const pill = cell.querySelector("div");
+      expect(pill).not.toBeNull();
+      if (pill) {
+        hover(pill);
+      }
+      expect(tooltipText()).toContain("2026-08-10 · 2 spottings");
+    });
+
+    it("clears on a totals cell and when the pointer leaves the body", () => {
+      hover(v1Aug10());
+      const totalsCell = tbody.querySelector("tr:not([data-vehicle-id]) td");
+      expect(totalsCell).not.toBeNull();
+      if (totalsCell) {
+        hover(totalsCell);
+      }
+      expect(tooltipText()).toBeUndefined();
+
+      hover(v1Aug10());
+      expect(tooltipText()).toBeDefined();
+      tbody.dispatchEvent(new MouseEvent("mouseleave"));
+      fixture.detectChanges();
+      expect(tooltipText()).toBeUndefined();
     });
   });
 

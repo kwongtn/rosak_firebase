@@ -1,5 +1,7 @@
 import { Routes } from "@angular/router";
+import { RECAPTCHA_V3_SITE_KEY, ReCaptchaV3Service, RecaptchaLoaderService } from "ng-recaptcha-2";
 import { adminOnlyGuard } from "../../core/auth/admin-only.guard";
+import { environment } from "../../../environments/environment";
 
 export const CONSOLE_ROUTES: Routes = [
   {
@@ -16,6 +18,16 @@ export const CONSOLE_ROUTES: Routes = [
   {
     path: "spotting",
     canActivate: [adminOnlyGuard],
+    // ConsolePage's markAsRead is the one mutation whose reCAPTCHA v3 token the backend still
+    // enforces (IsRecaptchaChallengePassed), and the page is the only ReCaptchaV3Service injector,
+    // so the providers live here and not in app.config.ts, which kept ng-recaptcha-2 and
+    // @angular/forms in the initial bundle. Its services have no `providedIn`: without these,
+    // `inject(ReCaptchaV3Service)` throws NG0201.
+    providers: [
+      { provide: RECAPTCHA_V3_SITE_KEY, useValue: environment.captcha.siteKey },
+      ReCaptchaV3Service,
+      RecaptchaLoaderService,
+    ],
     loadComponent: () => import("./console.page").then((m) => m.ConsolePage),
   },
   {

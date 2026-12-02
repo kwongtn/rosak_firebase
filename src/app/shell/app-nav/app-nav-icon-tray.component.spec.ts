@@ -44,6 +44,7 @@ describe("AppNavIconTrayComponent", () => {
         {
           provide: NavIconHoverGroupService,
           useValue: {
+            anyHovered: signal(false),
             isExpanded: () => signal(false),
             onEnter: vi.fn(),
             onLeave: vi.fn(),

@@ -19,6 +19,16 @@ export function urlPath(url: string): string {
  * `lineId`, vehicle, or query) are left alone because the route inputs/resources handle those
  * changes themselves. Call this from an injection context and let `DestroyRef` own the
  * subscription lifetime.
+ *
+ * `isMyRoute` must match only THIS instance's URLs. A retained page keeps its router subscription
+ * while it is detached, so a pattern that accepts every page of its kind would call `reload` on all
+ * of them whenever any one is shown. A hidden page's own resources only queue it until the page is
+ * attached again, but a read that outlives the view (a root store's) would act at once. The
+ * predicate may read the instance's route inputs (see the `*RouteOf` factories in
+ * `features/spotting/data/spotting-route-patterns.ts`). Both paths of an event are judged against
+ * the inputs as they stand at that event, and the router applies a reused page's new inputs just
+ * AFTER `NavigationEnd`. So on the event that moves a page to another line, the previous path still
+ * reads as the page's own and the move is not a return.
  */
 export function revalidateOnReturn(
   isMyRoute: (urlPath: string) => boolean,

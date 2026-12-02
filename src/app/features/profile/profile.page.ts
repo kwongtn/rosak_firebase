@@ -8,6 +8,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
+import { Title } from "@angular/platform-browser";
 import { GraphQLClient, GraphQLRequestError } from "../../core/graphql/graphql-client";
 import { resolveAdSlot } from "../../core/ads/ads.config";
 import { AuthService } from "../../core/auth/auth.service";
@@ -20,6 +21,8 @@ import { AdSlotComponent } from "../../ui/ad-slot/ad-slot.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { UserCardComponent } from "./user-card/user-card.component";
+import { FleetProgressComponent } from "./fleet-progress/fleet-progress.component";
+import { ProfileAlertsComponent } from "./alerts/profile-alerts.component";
 import { SpottingActivityHeatmap } from "../../domain-ui/spotting-activity-heatmap/spotting-activity-heatmap";
 import { MySpottingsComponent } from "./my-spottings/my-spottings.component";
 import { MyLinksComponent } from "./my-links/my-links.component";
@@ -31,20 +34,13 @@ import {
   GetPublicUserData,
   GetPublicUserVars,
   UserData,
-  PublicUserData,
 } from "./data/profile.queries";
 
 /**
- * /profile/:id — a user's profile, keyed by their Firebase uid. Anyone can open this route for
- * any id, but it only ever renders real data when `:id` is the signed-in caller's own uid.
- *
- * That's not a frontend restriction we chose — the backend has no query that can fetch another
- * user's data by id at all today: `CommonScalars.user` always resolves `info.context.user` (the
- * caller), with no id argument, and no other field/filter anywhere in the schema accepts one
- * either (see archive/frontend-map/profile.md's rewrite notes for the full gap writeup). Rendering
- * the query result for a non-owner id would either fail outright or — worse — silently show the
- * *caller's own* data mislabeled as someone else's, so this deliberately shows neither: for any
- * id that isn't yours, it says so rather than guessing.
+ * /profile/:id — a user's profile, keyed by their Firebase uid. The owner (`:id` is the signed-in
+ * uid) reads `user`, and their two lists (history, submitted links) fetch themselves beside that
+ * read, so the page does not hold them back. A visitor reads `publicUser(id)`, and the history
+ * is paged in only when the owner opted in to sharing it (`spottingDataPublic`).
  */
 @Component({
   selector: "app-profile",
@@ -55,6 +51,8 @@ import {
     AppNavComponent,
     AppFooterComponent,
     UserCardComponent,
+    FleetProgressComponent,
+    ProfileAlertsComponent,
     SpottingActivityHeatmap,
     MySpottingsComponent,
     MyLinksComponent,
@@ -68,10 +66,10 @@ import {
             <div hlmSkeleton class="h-24 w-full"></div>
             <div hlmSkeleton class="h-72 w-full"></div>
           </div>
-        } @else if (_isError()) {
-          <app-retry-banner [resource]="retryResource" message="Couldn't load this profile." />
         } @else if (isOwnProfile()) {
-          @if (_isLoading()) {
+          @if (_isError()) {
+            <app-retry-banner [resource]="retryResource" message="Couldn't load this profile." />
+          } @else if (_isLoading()) {
             <div class="flex flex-col gap-3">
               <div hlmSkeleton class="h-24 w-full"></div>
               <div hlmSkeleton class="h-72 w-full"></div>
@@ -79,6 +77,7 @@ import {
           } @else if (_user(); as user) {
             <app-profile-user-card
               [user]="user"
+              [votesCast]="_votesCast()"
               (nicknameSaved)="onNicknameSaved($event)"
               (privacySaved)="onPrivacySaved($event)"
             />
@@ -86,6 +85,11 @@ import {
               [data]="user.spottingTrends"
               [totalAllTime]="user.spottingsCount"
             />
+            <!-- Own profile only, and it loads itself: the whole spotted-vehicle list is slow, so
+                 this page's first read does not wait for it. A public profile has one vehicle. -->
+            <app-fleet-progress />
+            <!-- Own profile only: this browser's line alerts. Absent in a build without a VAPID key. -->
+            <app-profile-alerts />
 
             <!-- Density cap: see profileBetweenCardsSlotId — footerEnd + this = 2 (max). -->
             <app-ad-slot
@@ -93,16 +97,20 @@ import {
               [minHeightPx]="250"
               [label]="'Advertisement'"
             />
-
-            <app-my-spottings [user]="user" [isOwnProfile]="true" />
-            <app-my-links [isOwnProfile]="true" />
           } @else {
             <p class="text-destructive text-sm">
               Couldn't load your profile. Please try again shortly.
             </p>
           }
+
+          <!-- Outside the profile read's states: neither list needs it, so both start with it
+               instead of after it, and a failed read and its retry leave them mounted. -->
+          <app-my-spottings [isOwnProfile]="true" [profileId]="id()" />
+          <app-my-links [isOwnProfile]="true" />
         } @else {
-          @if (_isLoading()) {
+          @if (_isError()) {
+            <app-retry-banner [resource]="retryResource" message="Couldn't load this profile." />
+          } @else if (_isLoading()) {
             <div class="flex flex-col gap-3">
               <div hlmSkeleton class="h-24 w-full"></div>
               <div hlmSkeleton class="h-72 w-full"></div>
@@ -121,7 +129,11 @@ import {
               [label]="'Advertisement'"
             />
 
-            <app-my-spottings [user]="user" [isOwnProfile]="false" />
+            <app-my-spottings
+              [isOwnProfile]="false"
+              [profileId]="id()"
+              [historyPublic]="user.spottingDataPublic"
+            />
           } @else {
             <p class="text-destructive text-sm">User not found or profile unavailable.</p>
           }
@@ -146,6 +158,7 @@ export class ProfilePage {
 
   private readonly graphql = inject(GraphQLClient);
   private readonly errorHandler = inject(ErrorHandler);
+  private readonly title = inject(Title);
   protected readonly auth = inject(AuthService);
 
   protected readonly footerEndSlotId = resolveAdSlot("footerEnd");
@@ -158,7 +171,9 @@ export class ProfilePage {
   protected readonly isOwnProfile = computed(() => this.auth.user()?.uid === this.id());
 
   protected readonly _isLoading = signal(true);
-  protected readonly _user = signal<PublicUserData | undefined>(undefined);
+  protected readonly _user = signal<UserData | undefined>(undefined);
+  /** The owner's total votes cast, read with the profile; `null` on a public profile. */
+  protected readonly _votesCast = signal<number | null>(null);
   protected readonly _isError = signal(false);
 
   /** Banner adapter: a manual retry re-runs the load for whatever the page is showing now. */
@@ -186,6 +201,22 @@ export class ProfilePage {
       const isOwn = this.auth.user()?.uid === id;
       untracked(() => void this.load(id, isOwn));
     });
+
+    // Names the tab, history and bookmarks after the spotter once their profile has loaded. A
+    // profile with no nickname keeps the route's title. While another profile loads, `_user` still
+    // holds the previous one, so `_isLoading` gates this too, and the cleanup puts the route title
+    // back whenever the profile it named is gone.
+    effect((onCleanup) => {
+      const nickname = this._user()?.nickname?.trim();
+      if (!nickname || this._isLoading()) {
+        return;
+      }
+      // Read each time, not copied from app.routes.ts: the title the router left for this route is
+      // what goes back, so a renamed route title cannot leave a stale string behind.
+      const routeTitle = this.title.getTitle();
+      this.title.setTitle(`${nickname} | MLPTF`);
+      onCleanup(() => this.title.setTitle(routeTitle));
+    });
   }
 
   private async load(id: string, isOwn: boolean): Promise<void> {
@@ -193,34 +224,34 @@ export class ProfilePage {
     this._isLoading.set(true);
     this._isError.set(false);
     try {
-      const idToken = await this.auth.idToken();
-      const headers: Record<string, string> = idToken ? { "firebase-auth-key": idToken } : {};
-      let user: PublicUserData | undefined;
+      let user: UserData | undefined;
+      let votesCast: number | null = null;
 
+      // Neither read carries a history: <app-my-spottings> pages its own (the owner's from
+      // GET_MY_EVENTS_QUERY, a visitor's from GET_PUBLIC_SPOTTINGS_QUERY), and the owner's list is
+      // already on its way by now.
       if (isOwn) {
         const data = await this.graphql.request<GetUserDataData, GetUserDataVars>(
           GET_USER_DATA_QUERY,
           { typeGroup: true, freeRange: true },
-          headers,
         );
-        // `spottings` stays null on the owner branch: GET_USER_DATA_QUERY doesn't return them,
-        // and the owner's history is fetched by <app-my-spottings> itself (GET_MY_EVENTS_QUERY,
-        // paginated) — only public profiles inherit a ready-made list here.
-        user = { ...data.user, spottings: null };
+        user = data.user;
+        votesCast = data.myVotesCast;
       } else {
         const data = await this.graphql.request<GetPublicUserData, GetPublicUserVars>(
           GET_PUBLIC_USER_QUERY,
           { id, typeGroup: true, freeRange: true },
-          headers,
         );
         user = data.publicUser ?? undefined;
       }
       if (seq === this._loadSeq) {
         this._user.set(user);
+        this._votesCast.set(votesCast);
       }
     } catch (err) {
       if (seq === this._loadSeq) {
         this._user.set(undefined);
+        this._votesCast.set(null);
         this._isError.set(true);
       }
       // A GraphQLRequestError is already toasted and reported by GraphQLClient. Anything else (a

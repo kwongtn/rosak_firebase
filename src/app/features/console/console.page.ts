@@ -4,7 +4,6 @@ import { RouterLink } from "@angular/router";
 import { firstValueFrom } from "rxjs";
 import { ReCaptchaV3Service } from "ng-recaptcha-2";
 import { GraphQLClient } from "../../core/graphql/graphql-client";
-import { AuthService } from "../../core/auth/auth.service";
 import { ToastService } from "../../ui/toast/toast.service";
 import { HlmButton } from "../../ui/button/button";
 import { HlmInput } from "../../ui/input/input";
@@ -31,6 +30,7 @@ import {
   MarkAsReadData,
   MarkAsReadVars,
 } from "./data/console.queries";
+import { eventValue } from "../../core/util/dom-event.util";
 import { vehicleLinesLabel } from "../../core/util/lines-label.util";
 
 const PAGE_SIZE = 100;
@@ -91,8 +91,8 @@ function emptyFilterForm(): FilterFormModel {
  *
  * `markAsRead` is the one mutation in this app that still needs a real reCAPTCHA v3 token —
  * confirmed the backend actively enforces `IsRecaptchaChallengePassed` on it (unlike `addEvent`,
- * where that check is commented out server-side), so this page is also the reason
- * `RECAPTCHA_V3_SITE_KEY` is provided in app.config.ts.
+ * where that check is commented out server-side), so its route in console.routes.ts provides
+ * `RECAPTCHA_V3_SITE_KEY` and the ng-recaptcha-2 services.
  */
 @Component({
   selector: "app-console",
@@ -116,7 +116,6 @@ function emptyFilterForm(): FilterFormModel {
 })
 export class ConsolePage {
   private readonly graphql = inject(GraphQLClient);
-  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly recaptcha = inject(ReCaptchaV3Service);
   protected readonly vehicleLinesLabel = vehicleLinesLabel;
@@ -179,11 +178,8 @@ export class ConsolePage {
     this.filterForm.update((f) => ({ ...f, [field]: value }));
   }
 
-  /** Type-safe value extraction for change/input events. Avoids `$any()` and the
-   * inline `as` cast that Angular's template parser rejects inside event bindings. */
-  protected eventValue(event: Event): string {
-    return (event.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
-  }
+  /** Type-safe value extraction for change/input events (shared helper; avoids `$any()`). */
+  protected readonly eventValue = eventValue;
 
   protected search(): void {
     this.appliedFilters = this.buildFilters();
@@ -233,17 +229,11 @@ export class ConsolePage {
     }
     this.isLoading.set(true);
     try {
-      const [recaptchaToken, idToken] = await Promise.all([
-        firstValueFrom(this.recaptcha.execute("markAsRead")),
-        this.auth.idToken(),
-      ]);
+      const recaptchaToken = await firstValueFrom(this.recaptcha.execute("markAsRead"));
       const data = await this.graphql.request<MarkAsReadData, MarkAsReadVars>(
         MARK_AS_READ_MUTATION,
         { input: { eventIds: ids } },
-        {
-          "g-recaptcha-response": recaptchaToken,
-          ...(idToken ? { "firebase-auth-key": idToken } : {}),
-        },
+        { "g-recaptcha-response": recaptchaToken },
       );
       if (data.markAsRead.ok) {
         this.events.update((list) => list.filter((e) => !ids.includes(e.id)));
@@ -273,7 +263,6 @@ export class ConsolePage {
     this.bulkActions.resetAnchor();
     this.isLoading.set(true);
     try {
-      const idToken = await this.auth.idToken();
       const data = await this.graphql.request<ConsoleEventsQueryData, ConsoleEventsQueryVars>(
         CONSOLE_EVENTS_QUERY,
         {
@@ -281,7 +270,6 @@ export class ConsolePage {
           eventPagination: { limit: PAGE_SIZE, offset: this.events().length },
           eventOrder: { created: "DESC" },
         },
-        idToken ? { "firebase-auth-key": idToken } : {},
       );
       this.events.update((list) => [...list, ...data.events]);
       this.totalCount.set(data.eventsCount);
@@ -306,7 +294,11 @@ export class ConsolePage {
       filters.type = { inList: f.spottingType };
     }
     if (f.createdFrom && f.createdTo) {
-      filters.created = { range: { start: f.createdFrom, end: f.createdTo } };
+      // Naive Kuala Lumpur bounds, which the backend reads as such. A bare date is 00:00 at the
+      // start of its day, so a bare `to` would leave that whole day out.
+      filters.created = {
+        range: { start: `${f.createdFrom}T00:00:00`, end: `${f.createdTo}T23:59:59.999999` },
+      };
     }
     if (f.spottedFrom && f.spottedTo) {
       filters.spotted = { range: { start: f.spottedFrom, end: f.spottedTo } };

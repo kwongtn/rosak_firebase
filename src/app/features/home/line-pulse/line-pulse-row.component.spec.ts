@@ -11,9 +11,11 @@ import {
   renderMethodologyCopy,
 } from "../../../core/methodology/methodology-render.util";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
+import { FCM_VAPID_KEY } from "../../../core/push/push-loader";
 import { ReportSheetService } from "../../spotting/data/report-sheet.service";
 import type { LinePulse } from "../data/home-board.queries";
 import type { LineStatusHourBucket } from "../data/home-history.queries";
+import type { HomeIncidentItem } from "../data/home-incidents.queries";
 import { LineStatusSheetService } from "../data/line-status-sheet.service";
 import { HomeStore } from "../data/home.store";
 import { LinePulseRowComponent } from "./line-pulse-row.component";
@@ -74,6 +76,10 @@ describe("LinePulseRowComponent", () => {
   let historyByLine: Map<string, LineStatusHourBucket[]>;
   let historyFailed: ReturnType<typeof signal<boolean>>;
   let requestHistoryReads: ReturnType<typeof vi.fn>;
+  /** The store's two incident lists by line id: the Notices (running now) and the Planned works. Real
+   *  signals, read inside the lookups the way the store's are, so a spec can let an answer land later. */
+  let noticesByLine: ReturnType<typeof signal<Record<string, HomeIncidentItem[]>>>;
+  let plannedByLine: ReturnType<typeof signal<Record<string, HomeIncidentItem[]>>>;
 
   /** The first hour of the fixture service day (2026-09-21T19:00Z), for the clock tests. */
   const SERVICE_DAY_START = new Date("2026-09-21T19:00:00+00:00").getTime();
@@ -92,6 +98,8 @@ describe("LinePulseRowComponent", () => {
     historyByLine = new Map();
     historyFailed = signal(false);
     requestHistoryReads = vi.fn();
+    noticesByLine = signal({});
+    plannedByLine = signal({});
     // The pin is real state that outlives one fixture, so each test starts from a clean store.
     localStorage.clear();
 
@@ -103,8 +111,11 @@ describe("LinePulseRowComponent", () => {
         // `/spotting/:lineId` and its `details` child or the href never resolves (NG04002).
         provideRouter([
           { path: "spotting/:lineId", children: [{ path: "details", children: [] }] },
+          { path: "insiden", children: [{ path: ":date", children: [] }] },
         ]),
         provideHttpClientTesting(),
+        // A build without alerts, so a pinned row's bell loads nothing (its own spec covers the rest).
+        { provide: FCM_VAPID_KEY, useValue: "" },
         { provide: LineStatusSheetService, useValue: sheetMock },
         { provide: ReportSheetService, useValue: reportSheetMock },
         {
@@ -113,6 +124,8 @@ describe("LinePulseRowComponent", () => {
             linesHistoryFor: (lineId: string) => historyByLine.get(lineId) ?? [],
             linesHistoryFailed: historyFailed,
             requestHistoryReads,
+            noticesFor: (lineId: string) => noticesByLine()[lineId] ?? [],
+            plannedWorksFor: (lineId: string) => plannedByLine()[lineId] ?? [],
           },
         },
       ],
@@ -373,7 +386,7 @@ describe("LinePulseRowComponent", () => {
     expect(reportSheetMock.openFor).not.toHaveBeenCalled();
   });
 
-  it("fetches nothing of its own until expanded, then loads the chart and the report list", () => {
+  it("fetches nothing of its own until expanded, then loads the chart, the typical week and the report list", () => {
     const root = render(makeLine({ id: "line-7" }));
 
     // The row's only outbound request is the expanded panel's, fed by the MOCK store here — the real
@@ -389,10 +402,27 @@ describe("LinePulseRowComponent", () => {
     expect(toggle?.getAttribute("aria-expanded")).toBe("true");
     expect(httpMock.match((r) => r.body.query.includes("LineStatusHistory"))).toHaveLength(1);
     expect(httpMock.match((r) => r.body.query.includes("LineStatusReports"))).toHaveLength(1);
+    expect(httpMock.match((r) => r.body.query.includes("LineStatusWeekProfile"))).toHaveLength(1);
 
     flushPendingRequests();
     fixture.detectChanges();
     expect(root.querySelector('[data-testid="line-row-expanded"]')).not.toBeNull();
+  });
+
+  it("puts the typical week under today's chart and above the recent reports", () => {
+    const root = render(makeLine({ id: "line-7" }));
+    root.querySelector<HTMLElement>('[data-testid="line-row-toggle"]')?.click();
+    fixture.detectChanges();
+    flushPendingRequests();
+    fixture.detectChanges();
+
+    const chart = root.querySelector('[data-testid="line-status-chart"]');
+    const week = root.querySelector('[data-testid="line-week-profile"]');
+    const reports = root.querySelector('[data-testid="line-status-reports"]');
+    expect(chart && week && reports).toBeTruthy();
+    expect(chart?.compareDocumentPosition(week as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(week?.compareDocumentPosition(reports as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(root.querySelector('[data-testid="line-row-expanded"]')?.contains(week)).toBe(true);
   });
 
   it("points the toggle's aria-controls at this line's OWN panel id", () => {
@@ -618,6 +648,23 @@ describe("LinePulseRowComponent", () => {
     expect(icon()?.getAttribute("class")).not.toContain("fill-current");
   });
 
+  it("draws the alert bell beside the pin on a pinned row only", () => {
+    const root = render(makeLine({ id: "line-42" }));
+    const bell = () => root.querySelector('[data-testid="line-alert-bell"]');
+    expect(bell()).toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="line-row-pin"]')?.click();
+    fixture.detectChanges();
+
+    expect(bell()?.getAttribute("aria-label")).toBe(
+      "Alerts for Kelana Jaya Line: Alerts are not set up yet",
+    );
+
+    root.querySelector<HTMLButtonElement>('[data-testid="line-row-pin"]')?.click();
+    fixture.detectChanges();
+    expect(bell()).toBeNull();
+  });
+
   it("keeps the pro detail off a rider row, and draws no Line HQ link in any view", () => {
     const rider = render(makeLine({ id: "line-7" }));
     expect(rider.querySelector('[data-testid="line-row-pro"]')).toBeNull();
@@ -680,6 +727,119 @@ describe("LinePulseRowComponent", () => {
     expect(row?.querySelector('[data-testid="line-row-details"]')).not.toBeNull();
     expect(row?.querySelector('[data-testid="line-row-report"]')).not.toBeNull();
     expect(row?.querySelector('[data-testid="line-row-pro"]')).not.toBeNull();
+  });
+
+  describe("incident chips", () => {
+    /** One incident row; its title and start day are what the chip draws. */
+    function incident(id: string, overrides: Partial<HomeIncidentItem> = {}): HomeIncidentItem {
+      return {
+        id,
+        startDatetime: "2026-10-22T08:00:00",
+        endDatetime: null,
+        severity: "MINOR",
+        title: `Incident ${id}`,
+        brief: "",
+        lines: [{ id: "line-1", code: "KJL" }],
+        ...overrides,
+      };
+    }
+
+    it("draws nothing while the incidents read has no answer: no strip, no skeleton", () => {
+      // The store answers `[]` for "not asked", "in flight" and "failed". A row must not announce a
+      // pending lookup for something most lines never have.
+      const root = render(makeLine());
+
+      expect(root.querySelector('[data-testid="line-notices"]')).toBeNull();
+      expect(root.querySelector('[data-testid="line-notice"]')).toBeNull();
+      expect(root.querySelector("[hlmskeleton], [data-testid*='skeleton']")).toBeNull();
+    });
+
+    it("draws a Notice chip for an incident on this line, linking to the day it started", () => {
+      noticesByLine.set({
+        "line-1": [incident("a", { title: "Signal fault", severity: "MAJOR" })],
+      });
+      const root = render(makeLine());
+
+      const chip = root.querySelector('[data-testid="line-notice"]');
+      expect(chip?.getAttribute("href")).toBe("/insiden/2026-10-22");
+      expect(textOf(root, "line-notice-severity")).toBe("Major");
+      expect(textOf(root, "line-notice-title")).toBe("Signal fault");
+      // The strip is named by THIS row's line, so sixteen rows of the same words still say whose they are.
+      expect(root.querySelector('[data-testid="line-notices"]')?.getAttribute("aria-label")).toBe(
+        "Incidents on Kelana Jaya Line",
+      );
+    });
+
+    it("lets a chip land after the first paint, without the row remounting", () => {
+      const root = render(makeLine());
+      expect(root.querySelector('[data-testid="line-notice"]')).toBeNull();
+
+      noticesByLine.set({ "line-1": [incident("a")] });
+      fixture.detectChanges();
+
+      expect(root.querySelector('[data-testid="line-notice"]')).not.toBeNull();
+    });
+
+    it("reads the answer for ITS OWN line only", () => {
+      noticesByLine.set({ "line-2": [incident("other")] });
+      const root = render(makeLine({ id: "line-1" }));
+
+      expect(root.querySelector('[data-testid="line-notice"]')).toBeNull();
+    });
+
+    it("draws Planned works only while the row is pinned (a pinned row is a My lines row)", () => {
+      plannedByLine.set({
+        "line-1": [incident("p", { startDatetime: "2026-10-24T22:00:00", title: "Track works" })],
+      });
+      const root = render(makeLine());
+
+      // Unpinned: the store HAS planned works for this line and the row still draws none.
+      expect(root.querySelector('[data-testid="line-planned"]')).toBeNull();
+
+      root.querySelector<HTMLButtonElement>('[data-testid="line-row-pin"]')?.click();
+      fixture.detectChanges();
+      fixture.detectChanges();
+
+      const chip = root.querySelector('[data-testid="line-planned"]');
+      expect(chip?.getAttribute("href")).toBe("/insiden/2026-10-24");
+      expect(textOf(root, "line-planned-date")).toBe("Sat 24 Oct");
+      expect(textOf(root, "line-planned-title")).toBe("Track works");
+
+      root.querySelector<HTMLButtonElement>('[data-testid="line-row-pin"]')?.click();
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(root.querySelector('[data-testid="line-planned"]')).toBeNull();
+    });
+
+    it("sits between the status chips and the fleet/report strip", () => {
+      noticesByLine.set({ "line-1": [incident("a")] });
+      const root = render(makeLine());
+
+      const order = [
+        ...root.querySelectorAll(
+          '[data-testid="line-row-chips"], [data-testid="line-notices"], [data-testid="line-row-meta"]',
+        ),
+      ].map((strip) => strip.getAttribute("data-testid"));
+      expect(order).toEqual(["line-row-chips", "line-notices", "line-row-meta"]);
+    });
+
+    it("draws at most two chips, and +N links the rest to /insiden", () => {
+      noticesByLine.set({ "line-1": [incident("a"), incident("b"), incident("c"), incident("d")] });
+      const root = render(makeLine());
+
+      expect(root.querySelectorAll('[data-testid="line-notice"]')).toHaveLength(2);
+      const more = root.querySelector('[data-testid="line-notices-more"]');
+      expect(textOf(root, "line-notices-more")).toBe("+2");
+      expect(more?.getAttribute("href")).toBe("/insiden");
+    });
+
+    it("draws its chips in the Pro view too", () => {
+      noticesByLine.set({ "line-1": [incident("a")] });
+      const root = render(makeLine(), { viewMode: "pro" });
+
+      expect(root.querySelector('[data-testid="line-notice"]')).not.toBeNull();
+      expect(root.querySelector('[data-testid="line-row-pro"]')).not.toBeNull();
+    });
   });
 
   it("reads a stored pin only after the browser hydration pass, so SSR and first paint agree", () => {

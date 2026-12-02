@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mytInstant, SPEC_ZONES } from "../../../testing/naive-myt";
 import { METHODOLOGY_CONSTANTS } from "./methodology.constants";
 import {
+  isReviewStale,
   metricDoc,
   metricTooltip,
   renderMethodologyCopy,
@@ -49,6 +51,14 @@ describe("methodology render util: renderMethodologyCopy", () => {
       "SERVICE_DAY_HOURS",
       "HEAT_INTENSITY_STEPS",
       "REPORT_RANKING_TOP_LINES",
+      "REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES",
+      "PLANNED_WORKS_WINDOW_DAYS",
+      "LINE_NOTICE_MAX_CHIPS",
+      "STATION_INCIDENT_HISTORY_LIMIT",
+      "STATION_REPORTS_PER_LINE",
+      "PUSH_ALERT_COOLDOWN_MINUTES",
+      "WEEK_PROFILE_WEEKS",
+      "MIN_REPORTS_PER_WEEK_SLOT",
     ]);
     expect(METHODOLOGY_CONSTANTS["NEEDS_ATTENTION_PASSENGER_RANK"]).toEqual({
       value: 5,
@@ -75,6 +85,54 @@ describe("methodology render util: renderMethodologyCopy", () => {
     // value against the constant the widget slices with.
     expect(METHODOLOGY_CONSTANTS["REPORT_RANKING_TOP_LINES"]).toEqual({
       value: 5,
+      source: "LINE_STATUS_DERIVE.md",
+    });
+    // How long a report queued while offline may wait when the page did not know its line's
+    // window: a frontend fallback (the line's own window is the backend's, recorded per report).
+    // `report-outbox.service.spec.ts` pins this value against the constant the outbox falls back to.
+    expect(METHODOLOGY_CONSTANTS["REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES"]).toEqual({
+      value: 15,
+      source: "LINE_STATUS_DERIVE.md",
+    });
+    // The board's Notice / Planned works chips: the window the planned-works read sends (the backend
+    // counts the days) and the display cap per line, published because the chips' popover names both.
+    // `home.queries.spec.ts` pins the window against the variable it is sent as, and
+    // `incident-notices.util.spec.ts` pins the cap against the constant `pickLineChips` slices with.
+    expect(METHODOLOGY_CONSTANTS["PLANNED_WORKS_WINDOW_DAYS"]).toEqual({
+      value: 7,
+      source: "INCIDENT_EPISODES.md",
+    });
+    expect(METHODOLOGY_CONSTANTS["LINE_NOTICE_MAX_CHIPS"]).toEqual({
+      value: 2,
+      source: "INCIDENT_EPISODES.md",
+    });
+    // The station page: how many other incidents its Recent list shows, and how many of each serving
+    // line's newest reports it searches for the station. Both are caps this client chooses, published
+    // because the page's popovers name them. `station.page.spec.ts` pins each against the constant in
+    // `station.queries.ts` that the page slices or requests with.
+    expect(METHODOLOGY_CONSTANTS["STATION_INCIDENT_HISTORY_LIMIT"]).toEqual({
+      value: 10,
+      source: "INCIDENT_EPISODES.md",
+    });
+    expect(METHODOLOGY_CONSTANTS["STATION_REPORTS_PER_LINE"]).toEqual({
+      value: 10,
+      source: "LINE_STATUS_DERIVE.md",
+    });
+    // The line alerts' per-line cooldown: a mirror of the backend's COOLDOWN_SECONDS (1800) that no
+    // client code applies, so this assertion is the only pin. Change both when the backend changes.
+    expect(METHODOLOGY_CONSTANTS["PUSH_ALERT_COOLDOWN_MINUTES"]).toEqual({
+      value: 30,
+      source: "PUSH_NOTIFICATIONS.md",
+    });
+    // The typical week's window (the `weeks` the read sends, which the backend counts) and its
+    // corroboration threshold (how many reports a weekday-hour slot needs before it is coloured).
+    // `week-profile-display.util.spec.ts` pins both against the constants the strip uses.
+    expect(METHODOLOGY_CONSTANTS["WEEK_PROFILE_WEEKS"]).toEqual({
+      value: 6,
+      source: "LINE_STATUS_DERIVE.md",
+    });
+    expect(METHODOLOGY_CONSTANTS["MIN_REPORTS_PER_WEEK_SLOT"]).toEqual({
+      value: 3,
       source: "LINE_STATUS_DERIVE.md",
     });
   });
@@ -144,3 +202,61 @@ describe("methodology render util: section", () => {
     expect(renderMethodologyCopy(section("line-status").body)).not.toContain("{{");
   });
 });
+
+describe("methodology render util: isReviewStale", () => {
+  // 08:00 MYT on 22 October: the due day of a 2026-04-22 stamp, still not stale.
+  const NOW = new Date("2026-10-22T00:00:00Z");
+
+  it("is stale only once the date is more than STALE_REVIEW_MONTHS (6) old", () => {
+    expect(isReviewStale("2026-04-23", NOW)).toBe(false);
+    expect(isReviewStale("2026-04-22", NOW)).toBe(false); // exactly six months: not yet
+    expect(isReviewStale("2026-04-21", NOW)).toBe(true);
+  });
+
+  it("never marks a future or unparseable date", () => {
+    expect(isReviewStale("2027-01-01", NOW)).toBe(false);
+    expect(isReviewStale("not a date", NOW)).toBe(false);
+  });
+
+  it("reads the clock when no date is given", () => {
+    expect(isReviewStale("2000-01-01")).toBe(true);
+    expect(isReviewStale("2999-01-01")).toBe(false);
+  });
+});
+
+describe.each(SPEC_ZONES)(
+  "methodology render util: isReviewStale at the Kuala Lumpur day boundary in TZ=%s",
+  (tz) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", tz);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    // A 2026-04-22 stamp is due on 2026-10-22, six months on.
+    const STAMP = "2026-04-22";
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(tz === "UTC" ? 0 : -480);
+    });
+
+    it("is not stale at any hour of the due day in Kuala Lumpur", () => {
+      expect(isReviewStale(STAMP, mytInstant("2026-10-22", "00:00:00"))).toBe(false);
+      // Past 08:00 MYT is past 00:00 UTC, the instant a UTC-midnight comparison would flip on.
+      expect(isReviewStale(STAMP, mytInstant("2026-10-22", "12:00:00"))).toBe(false);
+      expect(isReviewStale(STAMP, mytInstant("2026-10-22", "23:59:59"))).toBe(false);
+    });
+
+    it("turns stale at 00:00 Kuala Lumpur on the day after the due day", () => {
+      expect(isReviewStale(STAMP, mytInstant("2026-10-23", "00:00:00"))).toBe(true);
+      expect(isReviewStale(STAMP, mytInstant("2026-10-23", "07:59:59"))).toBe(true);
+    });
+
+    it("never marks an unparseable date, at any hour", () => {
+      expect(isReviewStale("not a date", mytInstant("2026-10-23", "00:00:00"))).toBe(false);
+      expect(isReviewStale("", mytInstant("2026-10-23", "12:00:00"))).toBe(false);
+    });
+  },
+);

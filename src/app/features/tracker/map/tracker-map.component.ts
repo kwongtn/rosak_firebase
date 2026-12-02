@@ -2,14 +2,21 @@ import {
   Component,
   Injector,
   OnDestroy,
+  ViewEncapsulation,
   afterNextRender,
   effect,
   inject,
   output,
 } from "@angular/core";
-import { ILayer, LineLayer, Mapbox, PointLayer, Scene } from "@antv/l7";
+// Per package, not the `@antv/l7` barrel: the barrel re-exports every map adapter, so it bundled
+// MapLibre GL next to the Mapbox GL this map uses.
+import type { ILayer } from "@antv/l7-core";
+import { LineLayer, PointLayer } from "@antv/l7-layers";
+import { Mapbox } from "@antv/l7-maps/mapbox";
+import { Scene } from "@antv/l7-scene";
 import { environment } from "../../../../environments/environment";
 import { ThemeService } from "../../../core/theme/theme.service";
+import { ScrollLock } from "../../../ui/sheet/scroll-lock";
 import { GeojsonStorageService } from "../data/geojson-storage.service";
 import * as Sentry from "@sentry/angular";
 import { GtfsRealtimeService } from "../data/gtfs-realtime.service";
@@ -37,6 +44,66 @@ const RAIL_LINE_FILE = "malaysia_railway.geo.json";
 @Component({
   selector: "app-tracker-map",
   template: '<div id="map" class="h-full w-full"></div>',
+  // Global rules (no encapsulation), because L7 builds the popup and logo DOM itself, outside this
+  // template. They ship with this lazy chunk rather than styles.css, so a route without a map never
+  // downloads them. L7's own CSS is not imported anywhere: `@antv/l7-component` injects it into
+  // <head> when its module loads (that sheet gives `.l7-marker` the `position: absolute` its
+  // left/top coordinates need), and `@antv/l7-map`'s sheet styles only L7's own base map, which
+  // this Mapbox-backed scene never creates.
+  encapsulation: ViewEncapsulation.None,
+  styles: `
+    /* Overrides @antv/l7's own default popup chrome (see rt-marker-layer.controller.ts /
+       vehicle-popup-content.ts) — its built-in .less styles hardcode a plain white box, a 3px
+       radius and a tiny native-looking close button, which reads as an unstyled foreign widget
+       dropped onto the map rather than part of this app. Only the "top" anchor variant is themed
+       since that's the only one this app ever uses (see the new Popup({ anchor: "top" }) call).
+       !important on every property here is deliberate, not sloppy: L7's own background: #fff
+       on this exact compound selector (.l7-popup .l7-popup-content) sits in the <style> tag
+       @antv/l7-component appends to <head> at runtime, with equal specificity, so which rule wins
+       would otherwise depend on which of the two tags lands later. That is what once made the popup
+       render a background frozen at white regardless of theme (only ever looking "fine" in light
+       mode, where white already happened to look plausible), confirmed by walking
+       document.styleSheets directly. !important is the one thing that reliably wins that
+       fight without depending on the injection order, a detail this app has no control over and
+       that could silently shift with an unrelated dependency bump. */
+    .l7-popup .l7-popup-content {
+      background: var(--popover) !important;
+      color: var(--popover-foreground) !important;
+      padding: 10px 12px !important;
+      border-radius: calc(var(--radius) - 2px) !important;
+      box-shadow:
+        0 4px 16px -4px rgb(0 0 0 / 25%),
+        0 0 0 1px var(--border) !important;
+    }
+    .l7-popup-close-button {
+      color: var(--muted-foreground) !important;
+      font-size: 16px !important;
+    }
+    .l7-popup-anchor-top .l7-popup-tip {
+      border-bottom-color: var(--popover) !important;
+    }
+
+    /* AntV L7's own vanity logo (.l7-control-logo, inside .l7-control-container's bottom-left
+       quadrant) — a raw DOM node the library injects itself (not something Angular templates here),
+       by default parked bottom-left at z-index 999. This is NOT map-tile attribution: Mapbox's own
+       required "© Mapbox © OpenStreetMap" control (.l7-control-attribution) is a separate element
+       this rule never touches, so hiding this one carries no tile-license implication.
+       On /tracker's mobile layout, the logo's default corner is the exact one
+       MobileLayerSheetComponent's bottom sheet lives in, and 999 comfortably outranks the sheet's own
+       z-30 — so it sat on top of, and blocked taps on, the sheet's header bar. An earlier revision
+       tried repositioning it to the top-right corner instead (12px, matching the floating nav pill's
+       own top-3/left-3 on the opposite corner) — confirmed still visibly wrong in a real mobile
+       browser even after that (this repo's own headless test setup can't render the underlying WebGL
+       map at all to debug further, and re-deriving the exact interaction across L7's several layers
+       of vendored quadrant/margin CSS wasn't worth it for what's ultimately a AntV-branded watermark,
+       not required attribution). Removing it outright below sm: is the reliable fix — nothing to
+       mis-position if it's never rendered. */
+    @media (max-width: 639px) {
+      .l7-control-container .l7-control-logo {
+        display: none !important;
+      }
+    }
+  `,
 })
 export class TrackerMapComponent implements OnDestroy {
   /** Emits true once the L7 scene, Mapbox, and initial data fetches have started. */
@@ -47,9 +114,14 @@ export class TrackerMapComponent implements OnDestroy {
   private readonly gtfsStatic = inject(GtfsStaticService);
   private readonly layerSelection = inject(LayerSelectionService);
   private readonly theme = inject(ThemeService);
+  private readonly scrollLock = inject(ScrollLock);
 
   private scene: Scene | undefined;
   private lineLayer: ILayer | undefined;
+  /** Whether init() took the scroll lock that HlmSheet shares, so destroy gives back only its own
+   * hold. Saving the raw overflow style instead would save a sheet's "hidden" when the layer sheet
+   * is open while the map chunk is still loading, and write it back on destroy for good. */
+  private holdsScrollLock = false;
 
   private readonly rtControllers = new Map<string, RtMarkerLayerController>();
   private seenRtKeys = new Set<string>();
@@ -62,7 +134,8 @@ export class TrackerMapComponent implements OnDestroy {
   }
 
   private init(): void {
-    document.documentElement.style.overflow = "hidden";
+    this.scrollLock.acquire();
+    this.holdsScrollLock = true;
 
     this.scene = new Scene({
       id: "map",
@@ -77,14 +150,10 @@ export class TrackerMapComponent implements OnDestroy {
     // Scene created - map is now interactive, emit ready event so shell can swap skeleton
     queueMicrotask(() => this.mapReady.emit());
 
-    this.scene.addImage(
-      "marker",
-      "https://gw.alipayobjects.com/mdn/antv_site/afts/img/A*BJ6cTpDcuLcAAAAAAAAAAABkARQnAQ",
-    );
-    this.scene.addImage(
-      "arrow",
-      "https://gw.alipayobjects.com/zos/bmw-prod/ce83fc30-701f-415b-9750-4b146f4b3dd6.svg",
-    );
+    // Self-hosted copy of the AntV demo arrow the rail line's texture used to load from an Alipay
+    // CDN. Its name has no content hash and static files get a one-year max-age: rename the file
+    // if its content changes.
+    this.scene.addImage("arrow", "/rail-arrow.svg");
 
     // Skips the redundant first call (the constructor above already set the initial style) —
     // `effect()` always fires once immediately on creation, so without this the map would
@@ -111,13 +180,12 @@ export class TrackerMapComponent implements OnDestroy {
     this.geojsonStorage
       .getData(RAIL_LINE_GS_URL, RAIL_LINE_FILE)
       .then((data) => {
-        this.lineLayer = new LineLayer({})
+        const lineLayer = new LineLayer({})
           .source(data)
           .size(3)
           .shape("line")
           .texture("arrow")
           .color("rgb(22,119,255)")
-          .animate({ interval: 1, duration: 1, trailLength: 2 })
           .style({
             opacity: 0.6,
             lineTexture: true,
@@ -125,6 +193,12 @@ export class TrackerMapComponent implements OnDestroy {
             borderWidth: 0.4,
             borderColor: "#fff",
           });
+        // The moving arrows keep L7 rendering every frame while the map is open, so a reader who
+        // asks for reduced motion gets them standing still.
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          lineLayer.animate({ interval: 1, duration: 1, trailLength: 2 });
+        }
+        this.lineLayer = lineLayer;
 
         effect(
           () => {
@@ -250,12 +324,24 @@ export class TrackerMapComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    document.documentElement.style.overflow = "auto";
+    if (this.holdsScrollLock) {
+      this.scrollLock.release();
+    }
     for (const controller of this.rtControllers.values()) {
       controller.tearDown();
     }
     for (const entry of this.stopsLayers.values()) {
       entry.stopEffect();
     }
+    // Disposes the Mapbox map (which loses its own WebGL context), the render loop and the layers.
+    // L7's renderer never releases its context, so the canvas is read first and its context is
+    // lost by hand: a detached canvas keeps the context alive until a GC that may never come.
+    const canvas = this.scene?.getServiceContainer().rendererService.getCanvas();
+    // destroy() leaves the rail's animation loop (requestAnimationFrame) running: stop it first.
+    this.scene?.stopAnimate();
+    this.scene?.destroy();
+    this.scene = undefined;
+    const gl = canvas?.getContext("webgl2") ?? canvas?.getContext("webgl");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }

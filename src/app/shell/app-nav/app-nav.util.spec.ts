@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { NAV_LINKS } from "../nav-config";
 import {
-  NAV_LINKS,
   avatarButtonClassFor,
+  avatarCueFor,
   avatarLabelText,
   moduleLabelFor,
   newVersionButtonClassFor,
   routeSegmentOf,
   welcomeLabelText,
-  wordmarkClassFor,
 } from "./app-nav.util";
 
 describe("moduleLabelFor", () => {
@@ -51,13 +51,6 @@ describe("routeSegmentOf", () => {
 });
 
 describe("class helpers", () => {
-  it("wordmarkClassFor appends the wipe-in only when animating", () => {
-    expect(wordmarkClassFor(false)).toBe("text-lg font-semibold whitespace-nowrap");
-    expect(wordmarkClassFor(true)).toBe(
-      "text-lg font-semibold whitespace-nowrap animate-wordmark-wipe",
-    );
-  });
-
   it("newVersionButtonClassFor picks the expanded vs square width", () => {
     expect(newVersionButtonClassFor(true)).toBe("w-44 px-3");
     expect(newVersionButtonClassFor(false)).toBe("w-8 px-0 justify-center");
@@ -72,6 +65,16 @@ describe("class helpers", () => {
 describe("avatar labels", () => {
   it("welcomeLabelText wraps the name", () => {
     expect(welcomeLabelText("Aisyah")).toBe("Welcome back, Aisyah");
+  });
+
+  it("avatarCueFor expands the pill only when the tray is not hovered", () => {
+    expect(avatarCueFor({ anyHovered: false, isLoggedIn: false })).toBe("expand");
+    expect(avatarCueFor({ anyHovered: false, isLoggedIn: true })).toBe("expand");
+  });
+
+  it("avatarCueFor keeps the cue inside the icon while hovered", () => {
+    expect(avatarCueFor({ anyHovered: true, isLoggedIn: false })).toBe("pulse");
+    expect(avatarCueFor({ anyHovered: true, isLoggedIn: true })).toBe("none");
   });
 
   it("avatarLabelText is Log In logged out", () => {

@@ -1,3 +1,4 @@
+import { klDateKey } from "../../../core/time/kl-date";
 import {
   CommunityProject,
   Personnel,
@@ -204,6 +205,15 @@ function parseMonth(value: string): Date | undefined {
   return new Date(year, month - 1, 1);
 }
 
+/**
+ * The month `now` falls in on the Kuala Lumpur calendar, as the same kind of local-time month start
+ * `parseMonth` returns, so both sides of a tenure are read with the same getters.
+ */
+function klMonthStart(now: Date): Date {
+  const [year, month] = klDateKey(now.getTime()).split("-").map(Number);
+  return new Date(year, month - 1, 1);
+}
+
 function monthLabel(date: Date): string {
   return `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
 }
@@ -226,11 +236,15 @@ export function formatProjectStart(project: Pick<Project, "startDate" | "status"
   return start ? `Started ${monthLabel(start)}` : "";
 }
 
-/** Humanized whole-month tenure, e.g. "2 years 3 months"; negative spans clamp to "Less than a month". */
+/**
+ * Humanized whole-month tenure, e.g. "2 years 3 months"; negative spans clamp to "Less than a month".
+ * With no end month the tenure runs to the current month, counted on the Kuala Lumpur calendar so
+ * the server and a browser in any zone turn the month together.
+ */
 export function formatElapsed(startDate: string, endDate: string, now: Date = new Date()): string {
   const start = parseMonth(startDate);
   if (!start) return "";
-  const end = parseMonth(endDate) ?? now;
+  const end = parseMonth(endDate) ?? klMonthStart(now);
   const months = Math.max(
     0,
     (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()),

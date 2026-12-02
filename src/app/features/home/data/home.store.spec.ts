@@ -1,4 +1,4 @@
-import { provideZonelessChangeDetection, signal } from "@angular/core";
+import { PLATFORM_ID, TransferState, provideZonelessChangeDetection, signal } from "@angular/core";
 import type { HttpRequest } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
@@ -8,12 +8,13 @@ import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { FrontPageLinesQueryData, LinePulse } from "./home-board.queries";
-import { FeedQueryData } from "./home-feed.queries";
+import { FeedQueryData, OfficialNotice, OfficialNoticesQueryData } from "./home-feed.queries";
 import { FeedLink, FeedLinkSublink } from "./home-feed-items";
 import { LineStatusHourBucket } from "./home-history.queries";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
 import { PRO_INCIDENT_LIMIT } from "./home-incidents.queries";
-import { HISTORY_LINE_ID_CAP, HomeStore } from "./home.store";
+import type { HomeIncidentItem } from "./home-incidents.queries";
+import { HISTORY_LINE_ID_CAP, HOME_SERVER_FETCHED_AT, HomeStore } from "./home.store";
 import { FEED_PAGE_SIZE, LAST_WEEK_PAGE_SIZE, OFFICIAL_NOTICES_PAGE_SIZE } from "./home-feed.util";
 
 /** The preferences service's own storage key, restated so a rename breaks this spec loudly rather
@@ -42,7 +43,6 @@ function makeFeedLink(id: string, userVote = 0): FeedLink {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Link ${id}`,
     created: "2026-08-01T08:00:00",
     occurredAt: "2026-08-01T08:00:00",
@@ -67,10 +67,9 @@ function makeFeedLink(id: string, userVote = 0): FeedLink {
 }
 
 /**
- * One node of `FEED_QUERY`'s nested `sublinks` selection: the root's selection minus
- * `normalizedUrl` (which the document deliberately does not request at any level below the root),
- * plus that node's OWN tree scalars and its own children — because a level-1 sublink is itself the
- * head of a nested conversation.
+ * One node of `FEED_QUERY`'s nested `sublinks` selection: the root's selection, with that node's OWN
+ * tree scalars and its own children — because a level-1 sublink is itself the head of a nested
+ * conversation.
  *
  * Typed as the shallowest level on purpose. The four levels are four distinct types that differ
  * only in how deep their `sublinks` go, and a fixture that grows its tree uniformly (or stops one
@@ -144,6 +143,7 @@ describe("HomeStore", () => {
   let httpMock: HttpTestingController;
   let requestMock: ReturnType<typeof vi.fn>;
   let isLoggedIn: ReturnType<typeof signal<boolean>>;
+  let idToken: ReturnType<typeof vi.fn<() => Promise<string | null>>>;
 
   function createStore(): HomeStore {
     const store = TestBed.inject(HomeStore);
@@ -193,6 +193,7 @@ describe("HomeStore", () => {
       .fn()
       .mockResolvedValue({ publicSocialMediaLinks: { edges: [], pageInfo: {} } });
     isLoggedIn = signal(false);
+    idToken = vi.fn<() => Promise<string | null>>(async () => "token");
 
     TestBed.configureTestingModule({
       providers: [
@@ -204,7 +205,7 @@ describe("HomeStore", () => {
           useValue: {
             isLoggedIn,
             isAdmin: () => false,
-            idToken: async () => "token",
+            idToken,
             whenReady: Promise.resolve(),
           },
         },
@@ -291,21 +292,33 @@ describe("HomeStore", () => {
 
     // An uncollapsed continuation appended to a collapsed first page would re-list every root and
     // render members as loose rows — so the flag is not optional here either.
-    expect(requestMock).toHaveBeenNthCalledWith(1, expect.stringContaining("query Feed"), {
-      first: FEED_PAGE_SIZE,
-      after: "cursor-x",
-      status: "LIVE",
-      currentServiceDayOnly: true,
-      collapseThreads: true,
-    });
-    expect(requestMock).toHaveBeenNthCalledWith(2, expect.stringContaining("query Feed"), {
-      first: LAST_WEEK_PAGE_SIZE,
-      after: "cursor-w",
-      status: "LIVE",
-      lastWeekOnly: true,
-      alignPageToDay: true,
-      collapseThreads: true,
-    });
+    expect(requestMock).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("query Feed"),
+      {
+        first: FEED_PAGE_SIZE,
+        after: "cursor-x",
+        status: "LIVE",
+        currentServiceDayOnly: true,
+        collapseThreads: true,
+      },
+      undefined,
+      { anonymous: true },
+    );
+    expect(requestMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("query Feed"),
+      {
+        first: LAST_WEEK_PAGE_SIZE,
+        after: "cursor-w",
+        status: "LIVE",
+        lastWeekOnly: true,
+        alignPageToDay: true,
+        collapseThreads: true,
+      },
+      undefined,
+      { anonymous: true },
+    );
   });
 
   it("renders a collapsed root with its subtree nested and counts the root once", async () => {
@@ -335,8 +348,7 @@ describe("HomeStore", () => {
     // read is collapsed for the same reason the page is, and the loop walks the nesting — this
     // pins that the resulting map is keyed per id (root and member alike) and is exactly what the
     // page binds.
-    // A nested child is the root's selection minus `normalizedUrl` (see `FeedLinkSublink`), and it
-    // carries its OWN tree scalars, so the fixture builds it through `makeSublink`.
+    // A nested child carries its OWN tree scalars, so the fixture builds it through `makeSublink`.
     requestMock.mockResolvedValueOnce(
       feedData(
         [
@@ -366,7 +378,6 @@ describe("HomeStore", () => {
     expect(requestMock).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ collapseThreads: true }),
-      expect.anything(),
     );
 
     store.setUserVote("x2", 1);
@@ -477,17 +488,13 @@ describe("HomeStore", () => {
     await vi.waitFor(() => expect(store.userVoteFor("x")).toBe(1));
 
     // The variables are the feed resource's, verbatim — see the mirror test below for why the
-    // window flags are load-bearing. The ONLY thing the authenticated read adds is the header.
-    expect(requestMock).toHaveBeenCalledWith(
-      expect.stringContaining("query Feed"),
-      {
-        first: FEED_PAGE_SIZE,
-        status: "LIVE",
-        currentServiceDayOnly: true,
-        collapseThreads: true,
-      },
-      { "firebase-auth-key": "token" },
-    );
+    // window flags are load-bearing. The ONLY thing the signed read adds is the interceptor's token.
+    expect(requestMock).toHaveBeenCalledWith(expect.stringContaining("query Feed"), {
+      first: FEED_PAGE_SIZE,
+      status: "LIVE",
+      currentServiceDayOnly: true,
+      collapseThreads: true,
+    });
     expect(store.userVoteFor("y")).toBe(0);
   });
 
@@ -563,12 +570,9 @@ describe("HomeStore", () => {
     expect(overlayToday).not.toHaveProperty("lineId");
     expect(overlayLastWeek).not.toHaveProperty("lineId");
 
-    expect(requestMock).toHaveBeenNthCalledWith(1, expect.any(String), todayWithoutFilter, {
-      "firebase-auth-key": "token",
-    });
-    expect(requestMock).toHaveBeenNthCalledWith(2, expect.any(String), lastWeekWithoutFilter, {
-      "firebase-auth-key": "token",
-    });
+    // The token is the auth interceptor's, so the call carries the variables and nothing else.
+    expect(requestMock).toHaveBeenNthCalledWith(1, expect.any(String), todayWithoutFilter);
+    expect(requestMock).toHaveBeenNthCalledWith(2, expect.any(String), lastWeekWithoutFilter);
     // Stated explicitly too, because a reader should not have to know that the equality above
     // happens to include it: the today overlay read is inside the service day, the last-week one is
     // inside the aligned 7-day window.
@@ -592,13 +596,18 @@ describe("HomeStore", () => {
     requestMock.mockResolvedValueOnce(feedData([makeFeedLink("y")], false, "cursor-y"));
     await store.loadMore();
 
-    expect(requestMock).toHaveBeenCalledWith(expect.stringContaining("query Feed"), {
-      first: FEED_PAGE_SIZE,
-      after: "cursor-x",
-      status: "LIVE",
-      currentServiceDayOnly: true,
-      collapseThreads: true,
-    });
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.stringContaining("query Feed"),
+      {
+        first: FEED_PAGE_SIZE,
+        after: "cursor-x",
+        status: "LIVE",
+        currentServiceDayOnly: true,
+        collapseThreads: true,
+      },
+      undefined,
+      { anonymous: true },
+    );
     expect(store.feedLinks().map((l) => l.id)).toEqual(["x", "y"]);
 
     // hasNextPage is now false — a further loadMore is a no-op (no request).
@@ -729,7 +738,11 @@ describe("HomeStore", () => {
 
     expect(store.lines().map((l) => l.id)).toEqual(["b"]);
     expect(store.feedLinks().map((l) => l.id)).toEqual(["y"]);
-    expect(httpMock.match(() => true).map((r) => r.request.body.query.split("\n")[1])).toEqual([]);
+    // A leaked request fails this by name: `query Feed(`, not just "a request was left over".
+    const leaked = httpMock
+      .match(() => true)
+      .map((r) => /(?:query|mutation) (\w+)/.exec(r.request.body.query)?.[1]);
+    expect(leaked).toEqual([]);
   });
 
   it("does not refetch on a first start — the constructor reads are the initial load", () => {
@@ -958,14 +971,19 @@ describe("HomeStore", () => {
     requestMock.mockResolvedValueOnce(feedData([makeFeedLink("w2")], false, "cursor-w2"));
     await store.loadMoreLastWeek();
 
-    expect(requestMock).toHaveBeenCalledWith(expect.stringContaining("query Feed"), {
-      first: LAST_WEEK_PAGE_SIZE,
-      after: "cursor-w",
-      status: "LIVE",
-      lastWeekOnly: true,
-      alignPageToDay: true,
-      collapseThreads: true,
-    });
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.stringContaining("query Feed"),
+      {
+        first: LAST_WEEK_PAGE_SIZE,
+        after: "cursor-w",
+        status: "LIVE",
+        lastWeekOnly: true,
+        alignPageToDay: true,
+        collapseThreads: true,
+      },
+      undefined,
+      { anonymous: true },
+    );
     expect(store.lastWeekLinks().map((l) => l.id)).toEqual(["w1", "w2"]);
 
     requestMock.mockClear();
@@ -993,7 +1011,7 @@ describe("HomeStore", () => {
     expect(store.lastWeekLinks().map((l) => l.id)).toEqual(["w3"]);
   });
 
-  it("groups lastWeekLinks into local calendar days", async () => {
+  it("groups lastWeekLinks into Kuala Lumpur calendar days", async () => {
     const store = createStore();
     // Day grouping keys on the DISPLAYED instant, so these fixtures move `occurredAt` (what the
     // backend orders by) — and leave `created` on the fixture's own value, which would otherwise
@@ -1022,18 +1040,26 @@ describe("HomeStore", () => {
     await vi.waitFor(() => expect(store.userVoteFor("w")).toBe(1));
 
     expect(requestMock).toHaveBeenCalledTimes(2);
-    expect(requestMock).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("query Feed"),
-      {
-        first: LAST_WEEK_PAGE_SIZE,
-        status: "LIVE",
-        lastWeekOnly: true,
-        alignPageToDay: true,
-        collapseThreads: true,
-      },
-      { "firebase-auth-key": "token" },
-    );
+    expect(requestMock).toHaveBeenNthCalledWith(2, expect.stringContaining("query Feed"), {
+      first: LAST_WEEK_PAGE_SIZE,
+      status: "LIVE",
+      lastWeekOnly: true,
+      alignPageToDay: true,
+      collapseThreads: true,
+    });
+  });
+
+  it("sends no overlay read for a signed-in session that has no token", async () => {
+    // Unsigned, both reads would only repeat the anonymous render's answer.
+    isLoggedIn.set(true);
+    idToken.mockResolvedValue(null);
+    const store = createStore();
+    flushInitial([], feedData([makeFeedLink("x", 0)], false, null));
+
+    await vi.waitFor(() => expect(idToken).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(requestMock).not.toHaveBeenCalled();
+    expect(store.userVotes()).toEqual({});
   });
 
   it("keeps the last-week votes when the today overlay read rejects", async () => {
@@ -1058,6 +1084,75 @@ describe("HomeStore", () => {
 
     expect(store.hasError()).toBe(true);
     expect(store.feedLinks().map((l) => l.id)).toEqual(["x"]);
+  });
+
+  it("keeps the last lines and feed through a failed poll beat, beside hasError", async () => {
+    // The outage case: a rider sitting on the front page while the API goes down. Every failed
+    // 30-second beat used to throw out of `lines()` and `feedLinks()` and the board was replaced by
+    // its empty state; now the last good board stays and `hasError` raises the retry banner beside it.
+    const store = createStore();
+    linesRequest().flush({ data: { lines: [makeLine("a")] } });
+    feedRequest().flush({ data: feedData([makeFeedLink("x")], false, null) });
+    await afterVariablesChange();
+    expect(store.lines().map((l) => l.id)).toEqual(["a"]);
+
+    store.reloadFirstPages();
+    await afterVariablesChange();
+    linesRequest().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    feedRequest().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await afterVariablesChange();
+
+    expect(store.hasError()).toBe(true);
+    expect(store.lines().map((l) => l.id)).toEqual(["a"]);
+    expect(store.feedLinks().map((l) => l.id)).toEqual(["x"]);
+  });
+
+  it("marks the page stale only while every failed read still holds its last good payload", async () => {
+    const store = createStore();
+    linesRequest().flush({ data: { lines: [makeLine("a")] } });
+    feedRequest().flush({ data: feedData([makeFeedLink("x")], false, null) });
+    await afterVariablesChange();
+    expect(store.isStale()).toBe(false);
+
+    store.reloadFirstPages();
+    await afterVariablesChange();
+    linesRequest().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    feedRequest().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await afterVariablesChange();
+    expect(store.hasError()).toBe(true);
+    expect(store.isStale()).toBe(true);
+  });
+
+  it("is not stale when a read failed before it ever had data", async () => {
+    const store = createStore();
+    linesRequest().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    feedRequest().flush({ data: feedData([makeFeedLink("x")], false, null) });
+    await afterVariablesChange();
+
+    expect(store.hasError()).toBe(true);
+    expect(store.isStale()).toBe(false);
+  });
+
+  it("keeps the Last Week count through a failed refresh of a section that loaded", async () => {
+    const store = createStore();
+    linesRequest().flush({ data: { lines: [] } });
+    feedRequest().flush({ data: feedData([], false, null) });
+    store.requestLastWeek();
+    await afterVariablesChange();
+    lastWeekRequest().flush({ data: feedData([makeFeedLink("w1")], false, null) });
+    await afterVariablesChange();
+    expect(store.lastWeekCount()).toBe(1);
+
+    store.reloadFirstPages();
+    await afterVariablesChange();
+    linesRequest().flush({ data: { lines: [] } });
+    feedRequest().flush({ data: feedData([], false, null) });
+    lastWeekRequest().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await afterVariablesChange();
+
+    expect(store.hasError()).toBe(true);
+    expect(store.lastWeekLinks().map((l) => l.id)).toEqual(["w1"]);
+    expect(store.lastWeekCount()).toBe(1);
   });
 
   it("coalesces concurrent loadMoreLastWeek calls into one request", async () => {
@@ -1196,7 +1291,6 @@ describe("HomeStore: the service-day history reads", () => {
           useValue: {
             isLoggedIn: signal(false),
             isAdmin: () => false,
-            idToken: async () => "token",
             whenReady: Promise.resolve(),
           },
         },
@@ -1522,7 +1616,6 @@ describe("HomeStore: the feed line filter", () => {
           useValue: {
             isLoggedIn: signal(false),
             isAdmin: () => false,
-            idToken: async () => "token",
             whenReady: Promise.resolve(),
           },
         },
@@ -1664,23 +1757,35 @@ describe("HomeStore: the feed line filter", () => {
     await store.loadMore();
     await store.loadMoreLastWeek();
 
-    expect(requestMock).toHaveBeenNthCalledWith(1, expect.stringContaining("query Feed"), {
-      first: FEED_PAGE_SIZE,
-      after: "cursor-x",
-      status: "LIVE",
-      currentServiceDayOnly: true,
-      collapseThreads: true,
-      lineId: "line-42",
-    });
-    expect(requestMock).toHaveBeenNthCalledWith(2, expect.stringContaining("query Feed"), {
-      first: LAST_WEEK_PAGE_SIZE,
-      after: "cursor-w",
-      status: "LIVE",
-      lastWeekOnly: true,
-      alignPageToDay: true,
-      collapseThreads: true,
-      lineId: "line-42",
-    });
+    expect(requestMock).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("query Feed"),
+      {
+        first: FEED_PAGE_SIZE,
+        after: "cursor-x",
+        status: "LIVE",
+        currentServiceDayOnly: true,
+        collapseThreads: true,
+        lineId: "line-42",
+      },
+      undefined,
+      { anonymous: true },
+    );
+    expect(requestMock).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("query Feed"),
+      {
+        first: LAST_WEEK_PAGE_SIZE,
+        after: "cursor-w",
+        status: "LIVE",
+        lastWeekOnly: true,
+        alignPageToDay: true,
+        collapseThreads: true,
+        lineId: "line-42",
+      },
+      undefined,
+      { anonymous: true },
+    );
   });
 
   it("DROPS every appended page for both feeds when the filter changes", async () => {
@@ -1817,7 +1922,6 @@ describe("HomeStore: the board partition", () => {
           useValue: {
             isLoggedIn: signal(false),
             isAdmin: () => false,
-            idToken: async () => "token",
             whenReady: Promise.resolve(),
           },
         },
@@ -2082,7 +2186,6 @@ describe("HomeStore: the Pro filters and the incidents read", () => {
           useValue: {
             isLoggedIn: signal(false),
             isAdmin: () => false,
-            idToken: async () => "token",
             whenReady: Promise.resolve(),
           },
         },
@@ -2323,8 +2426,10 @@ describe("HomeStore: the Pro filters and the incidents read", () => {
     const request = httpMock.expectOne(
       (r) => r.method === "POST" && r.body.query.includes("HomeRecentIncidents"),
     );
+    // 🔴 `status: LIVE` is the rider-facing gate: the root field has none of its own and would answer an
+    // anonymous caller with drafts. `activeNow` is the backend's clock ("started, not yet ended").
     expect(request.request.body.variables).toEqual({
-      filters: { OR: { ongoing: true } },
+      filters: { status: "LIVE", activeNow: true },
       order: { startDatetime: "DESC" },
     });
     request.flush({ data: { calendarIncidents: [] } });
@@ -2388,24 +2493,333 @@ describe("HomeStore: the Pro filters and the incidents read", () => {
     expect(store.isRefreshing()).toBe(false);
     expect(store.isLoadingLastWeek()).toBe(false);
   });
+
+  /* ---- the board's Notice and Planned works chips: the same reads, grouped by line ---- */
+
+  /** One incident row, as `HOME_RECENT_INCIDENTS_QUERY` returns it. */
+  function incident(
+    id: string,
+    lineIds: string[],
+    overrides: Partial<HomeIncidentItem> = {},
+  ): HomeIncidentItem {
+    return {
+      id,
+      startDatetime: "2026-10-22T08:00:00",
+      endDatetime: null,
+      severity: "MINOR",
+      title: `Incident ${id}`,
+      brief: "",
+      lines: lineIds.map((lineId) => ({ id: lineId, code: lineId.toUpperCase() })),
+      ...overrides,
+    };
+  }
+
+  const isIncidentsRead = (r: HttpRequest<unknown>): boolean =>
+    r.method === "POST" && (r.body as { query: string }).query.includes("HomeRecentIncidents");
+  const readsFilter =
+    (key: string) =>
+    (r: HttpRequest<unknown>): boolean =>
+      isIncidentsRead(r) &&
+      key in ((r.body as { variables: { filters: object } }).variables.filters ?? {});
+  const ongoingRead = readsFilter("activeNow");
+  const plannedRead = readsFilter("upcomingWithinDays");
+
+  /** Opts one of the two reads in, lets it issue, answers it, and lets the answer land. */
+  async function answerRead(
+    ask: (store: HomeStore) => void,
+    matches: (r: HttpRequest<unknown>) => boolean,
+    calendarIncidents: HomeIncidentItem[],
+  ): Promise<HomeStore> {
+    const store = await startedWith([]);
+    ask(store);
+    await afterVariablesChange();
+    httpMock.expectOne(matches).flush({ data: { calendarIncidents } });
+    await Promise.resolve();
+    TestBed.tick();
+    return store;
+  }
+
+  it("groups EVERY ongoing incident by line, including the ones past the Pro widget's cap", async () => {
+    // The widget shows a slice of PRO_INCIDENT_LIMIT; a rider's chip must not depend on where an
+    // incident happens to sit in the newest-first list.
+    const crowded = Array.from({ length: PRO_INCIDENT_LIMIT + 2 }, (_, index) =>
+      incident(`i-${index}`, ["1"]),
+    );
+    const late = incident("late", ["2", "3"]);
+    const store = await answerRead((s) => s.requestIncidentsRead(), ongoingRead, [
+      ...crowded,
+      late,
+    ]);
+
+    expect(store.recentIncidents()).toHaveLength(PRO_INCIDENT_LIMIT);
+    expect(store.recentIncidents().map((i) => i.id)).not.toContain("late");
+    expect(store.noticesFor("1")).toHaveLength(PRO_INCIDENT_LIMIT + 2);
+    // One incident on two lines is on both.
+    expect(store.noticesFor("2")).toEqual([late]);
+    expect(store.noticesFor("3")).toEqual([late]);
+  });
+
+  it("keeps the backend's newest-first order inside a line", async () => {
+    const newer = incident("new", ["1"], { startDatetime: "2026-10-22T09:00:00" });
+    const older = incident("old", ["1"], { startDatetime: "2026-10-21T09:00:00" });
+    const store = await answerRead((s) => s.requestIncidentsRead(), ongoingRead, [newer, older]);
+
+    expect(store.noticesFor("1").map((i) => i.id)).toEqual(["new", "old"]);
+  });
+
+  it("answers the SAME empty array for a line with no incident, before the read, while it loads and after", async () => {
+    const store = await startedWith([]);
+    const before = store.noticesFor("1");
+    expect(before).toEqual([]);
+
+    // Requested but unanswered: loading draws nothing (no skeleton belongs on a row).
+    store.requestIncidentsRead();
+    await afterVariablesChange();
+    expect(store.noticesFor("1")).toBe(before);
+
+    httpMock.expectOne(ongoingRead).flush({ data: { calendarIncidents: [incident("a", ["2"])] } });
+    await Promise.resolve();
+    TestBed.tick();
+    expect(store.noticesFor("1")).toBe(before);
+    expect(store.noticesFor("2")).toHaveLength(1);
+  });
+
+  it("gives a line no Notice chips when the incidents read failed, and leaves the page flags alone", async () => {
+    const store = await startedWith([]);
+    store.requestIncidentsRead();
+    await afterVariablesChange();
+    httpMock
+      .expectOne(ongoingRead)
+      .flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await Promise.resolve();
+    TestBed.tick();
+    await Promise.resolve();
+
+    expect(store.incidentsFailed()).toBe(true);
+    expect(store.noticesFor("1")).toEqual([]);
+    expect(store.hasError()).toBe(false);
+    expect(store.isRefreshing()).toBe(false);
+  });
+
+  it("does not send the planned-works read until the board asks for it", async () => {
+    const store = await startedWith([]);
+    store.requestIncidentsRead();
+    await afterVariablesChange();
+
+    // Asking for Notices must not drag the second read in: it is for pinned lines only.
+    expect(httpMock.match(plannedRead)).toHaveLength(0);
+    expect(store.plannedWorksFor("1")).toEqual([]);
+    httpMock.expectOne(ongoingRead).flush({ data: { calendarIncidents: [] } });
+  });
+
+  it("sends the planned-works literals: LIVE, starting within 7 days, soonest first", async () => {
+    const store = await startedWith([]);
+    store.requestPlannedWorksRead();
+    await afterVariablesChange();
+
+    const request = httpMock.expectOne(plannedRead);
+    expect(request.request.body.variables).toEqual({
+      filters: { status: "LIVE", upcomingWithinDays: 7 },
+      order: { startDatetime: "ASC" },
+    });
+    // The other read is not dragged in by this one either.
+    expect(httpMock.match(ongoingRead)).toHaveLength(0);
+    request.flush({ data: { calendarIncidents: [] } });
+  });
+
+  it("groups planned works by line in the backend's soonest-first order", async () => {
+    const soon = incident("soon", ["1", "2"], { startDatetime: "2026-10-24T22:00:00" });
+    const later = incident("later", ["1"], { startDatetime: "2026-10-27T22:00:00" });
+    const store = await answerRead((s) => s.requestPlannedWorksRead(), plannedRead, [soon, later]);
+
+    expect(store.plannedWorksFor("1").map((i) => i.id)).toEqual(["soon", "later"]);
+    expect(store.plannedWorksFor("2")).toEqual([soon]);
+    expect(store.plannedWorksFor("3")).toEqual([]);
+    // Planned works are not Notices: the two lists are separate reads.
+    expect(store.noticesFor("1")).toEqual([]);
+  });
+
+  it("keeps a FAILED planned-works read off the page's error state and hides its chips only", async () => {
+    const store = await startedWith([]);
+    store.requestPlannedWorksRead();
+    await afterVariablesChange();
+    httpMock
+      .expectOne(plannedRead)
+      .flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await Promise.resolve();
+    TestBed.tick();
+    await Promise.resolve();
+
+    expect(store.plannedWorksFor("1")).toEqual([]);
+    expect(store.hasError()).toBe(false);
+    expect(store.isLoading()).toBe(false);
+    expect(store.isRefreshing()).toBe(false);
+    expect(store.isLoadingLastWeek()).toBe(false);
+  });
+
+  it("sends both reads as two requests when both are asked for, and each answer stays with its own list", async () => {
+    const store = await startedWith([]);
+    store.requestIncidentsRead();
+    store.requestPlannedWorksRead();
+    await afterVariablesChange();
+
+    httpMock
+      .expectOne(ongoingRead)
+      .flush({ data: { calendarIncidents: [incident("now", ["1"])] } });
+    httpMock
+      .expectOne(plannedRead)
+      .flush({ data: { calendarIncidents: [incident("soon", ["1"])] } });
+    await Promise.resolve();
+    TestBed.tick();
+
+    expect(store.noticesFor("1").map((i) => i.id)).toEqual(["now"]);
+    expect(store.plannedWorksFor("1").map((i) => i.id)).toEqual(["soon"]);
+  });
+
+  /* ---- the beat: a chip must not outlive its incident ---- */
+
+  /** Answers the three page-critical reads a beat re-issues (lines, Today, Last Week) with empty pages. */
+  function answerPageReads(): void {
+    linesRequest().flush({ data: { lines: [] } });
+    feedRequest().flush({ data: feedData([], false, null) });
+    lastWeekRequest().flush({ data: feedData([], false, null) });
+  }
+
+  /** A store with both incident reads asked for and answered: `now` ongoing, `soon` planned, line 1. */
+  async function storeWithBothReadsAnswered(): Promise<HomeStore> {
+    const store = await startedWith([]);
+    store.requestIncidentsRead();
+    store.requestPlannedWorksRead();
+    await afterVariablesChange();
+    httpMock
+      .expectOne(ongoingRead)
+      .flush({ data: { calendarIncidents: [incident("now", ["1"])] } });
+    httpMock
+      .expectOne(plannedRead)
+      .flush({ data: { calendarIncidents: [incident("soon", ["1"])] } });
+    await afterVariablesChange();
+    return store;
+  }
+
+  it("re-reads both incident lists on the poll beat, so a chip goes when its incident ends", async () => {
+    // The chip says an incident is running NOW. Without a refresh a tab left open would keep saying so
+    // beside line statuses that are redrawn every 30 seconds.
+    const store = await storeWithBothReadsAnswered();
+    expect(store.noticesFor("1").map((i) => i.id)).toEqual(["now"]);
+
+    store.reloadFirstPages();
+    TestBed.tick();
+
+    // The same literal variables as the first read: the beat re-sends them, it computes nothing.
+    const ongoing = httpMock.expectOne(ongoingRead);
+    const planned = httpMock.expectOne(plannedRead);
+    expect(ongoing.request.body.variables).toEqual({
+      filters: { status: "LIVE", activeNow: true },
+      order: { startDatetime: "DESC" },
+    });
+    expect(planned.request.body.variables).toEqual({
+      filters: { status: "LIVE", upcomingWithinDays: 7 },
+      order: { startDatetime: "ASC" },
+    });
+    answerPageReads();
+    ongoing.flush({ data: { calendarIncidents: [incident("later", ["2"])] } });
+    planned.flush({ data: { calendarIncidents: [] } });
+    await afterVariablesChange();
+
+    expect(store.noticesFor("1")).toEqual([]);
+    expect(store.noticesFor("2").map((i) => i.id)).toEqual(["later"]);
+    expect(store.plannedWorksFor("1")).toEqual([]);
+  });
+
+  it("re-reads only the incident list a surface asked for", async () => {
+    const store = await startedWith([]);
+    store.requestIncidentsRead();
+    await afterVariablesChange();
+    httpMock.expectOne(ongoingRead).flush({ data: { calendarIncidents: [] } });
+    await afterVariablesChange();
+
+    store.reloadFirstPages();
+    TestBed.tick();
+
+    // Planned works were never asked for (nothing is pinned), so the beat does not send them either.
+    expect(httpMock.match(plannedRead)).toHaveLength(0);
+    answerPageReads();
+    httpMock.expectOne(ongoingRead).flush({ data: { calendarIncidents: [] } });
+  });
+
+  it("sends no incident read on the beat before any surface has asked", async () => {
+    const store = await startedWith([]);
+
+    store.reloadFirstPages();
+    TestBed.tick();
+
+    expect(httpMock.match(isIncidentsRead)).toHaveLength(0);
+    answerPageReads();
+  });
+
+  it("leaves both incident reads out of reloadAll: a submit or an edit changes no incident", async () => {
+    const store = await storeWithBothReadsAnswered();
+
+    store.reloadAll();
+    TestBed.tick();
+
+    expect(httpMock.match(isIncidentsRead)).toHaveLength(0);
+    linesRequest().flush({ data: { lines: [] } });
+    feedRequest().flush({ data: feedData([], false, null) });
+    lastWeekRequest().flush({ data: feedData([], false, null) });
+  });
+
+  it("keeps the last good Notices through a FAILED beat refresh, and leaves the page flags alone", async () => {
+    // One transient failure of a 30s beat must not blank every Notice on the board, as it does not blank
+    // the lines beside them. The failure still shows in `incidentsFailed`, which is the Pro widget's own
+    // hide signal; the chips do not read it.
+    const store = await storeWithBothReadsAnswered();
+
+    store.reloadFirstPages();
+    TestBed.tick();
+    const ongoing = httpMock.expectOne(ongoingRead);
+    const planned = httpMock.expectOne(plannedRead);
+    answerPageReads();
+    ongoing.flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    planned.flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await afterVariablesChange();
+    await Promise.resolve();
+
+    expect(store.incidentsFailed()).toBe(true);
+    expect(store.noticesFor("1").map((i) => i.id)).toEqual(["now"]);
+    expect(store.plannedWorksFor("1").map((i) => i.id)).toEqual(["soon"]);
+    expect(store.hasError()).toBe(false);
+    expect(store.isRefreshing()).toBe(false);
+  });
+
+  it("keeps an in-flight incident refresh out of isRefreshing, so 'Updating' tracks the page's data", async () => {
+    const store = await storeWithBothReadsAnswered();
+
+    store.reloadFirstPages();
+    TestBed.tick();
+    const ongoing = httpMock.expectOne(ongoingRead);
+    const planned = httpMock.expectOne(plannedRead);
+    answerPageReads();
+    await afterVariablesChange();
+
+    // The three page-critical reads are done and the two incident reads are still on the wire.
+    expect(store.isRefreshing()).toBe(false);
+    expect(store.noticesFor("1").map((i) => i.id)).toEqual(["now"]);
+
+    ongoing.flush({ data: { calendarIncidents: [] } });
+    planned.flush({ data: { calendarIncidents: [] } });
+  });
 });
 
 describe("HomeStore: the official-notices archive read", () => {
   let httpMock: HttpTestingController;
   let requestMock: ReturnType<typeof vi.fn>;
 
-  /** The three arguments that make a `Feed` read a PAGE read rather than the archive's, and the
-   *  GraphQL body they arrive in. Typed rather than `any` so the predicate cannot quietly accept a
-   *  malformed request. */
-  interface FeedBodyVars {
-    currentServiceDayOnly?: boolean;
-    lastWeekOnly?: boolean;
-    after?: string | null;
-  }
-
-  interface FeedBody {
+  /** The GraphQL body the archive arrives in. Typed rather than `any` so the predicate cannot quietly
+   *  accept a malformed request. */
+  interface ArchiveBody {
     query: string;
-    variables?: FeedBodyVars;
+    variables?: Record<string, unknown>;
   }
 
   beforeEach(() => {
@@ -2423,7 +2837,6 @@ describe("HomeStore: the official-notices archive read", () => {
           useValue: {
             isLoggedIn: signal(false),
             isAdmin: () => false,
-            idToken: async () => "token",
             whenReady: Promise.resolve(),
           },
         },
@@ -2439,22 +2852,10 @@ describe("HomeStore: the official-notices archive read", () => {
     localStorage.clear();
   });
 
-  /**
-   * Is this request the ARCHIVE rather than one of the three page reads?
-   *
-   * Necessary because the archive reuses `FEED_QUERY` on purpose (no second document, no contract
-   * change), so "the query is `Feed`" identifies nothing. What DOES identify it is the absence of
-   * every page-read argument: no window flag and no cursor. That absence is also the widget's
-   * contract — it is an archive, not a window — so the same predicate is asserted as variables below.
-   */
-  function isArchiveRequest(r: HttpRequest<FeedBody>) {
-    const body = r.body as FeedBody;
-    return (
-      body.query.includes("query Feed") &&
-      body.variables?.currentServiceDayOnly === undefined &&
-      body.variables?.lastWeekOnly === undefined &&
-      body.variables?.after === undefined
-    );
+  /** Is this request the ARCHIVE? It has a document of its own (`query OfficialNotices`), so the
+   *  operation name is enough; the three page reads are `query Feed` / `FrontPageLines`. */
+  function isArchiveRequest(r: HttpRequest<ArchiveBody>) {
+    return (r.body as ArchiveBody).query.includes("query OfficialNotices");
   }
 
   /** Dequeued by `expectOne`, which IS the existence assertion (see the history spec's note). */
@@ -2462,7 +2863,7 @@ describe("HomeStore: the official-notices archive read", () => {
     return httpMock.expectOne((r) => r.method === "POST" && isArchiveRequest(r));
   }
 
-  /** Settles the three page reads, so the only `query Feed` left is the archive's. */
+  /** Settles the page reads, so the only request left is the archive's. */
   async function started(): Promise<HomeStore> {
     const store = TestBed.inject(HomeStore);
     TestBed.tick();
@@ -2481,6 +2882,21 @@ describe("HomeStore: the official-notices archive read", () => {
     return store;
   }
 
+  /** What `OFFICIAL_NOTICES_QUERY` selects and nothing more: no `isAutomated`, no tree, no tags. */
+  function notice(id: string): OfficialNotice {
+    return {
+      id,
+      url: `https://example.com/${id}`,
+      title: `Notice ${id}`,
+      occurredAt: "2026-08-01T08:00:00",
+      lines: [{ id: "1", code: "KJL" }],
+    };
+  }
+
+  function noticesData(nodes: OfficialNotice[]): OfficialNoticesQueryData {
+    return { publicSocialMediaLinks: { edges: nodes.map((node) => ({ node })) } };
+  }
+
   it("does not fire until the WIDGET that draws it opts in", async () => {
     // The `graphqlResource` gate is defeated by its own install-time effect, so an unrequested
     // resource would fire for every store — every Rider visit, every feed-focused spec.
@@ -2493,15 +2909,15 @@ describe("HomeStore: the official-notices archive read", () => {
     store.requestOfficialNotices();
     await afterVariablesChange();
 
-    archiveRequest().flush({ data: feedData([], false, null) });
+    archiveRequest().flush({ data: noticesData([]) });
   });
 
-  it("sends ONE constant variables object with NO window flags — an archive, not a day", async () => {
-    // Two properties in one assertion, because they are one decision. `first` is the constant page
-    // size; the absence of `currentServiceDayOnly` / `lastWeekOnly` is what makes the panel newest-first
-    // over ALL time (backend default `false`), and a client-computed window would break SSR's variable
-    // equality besides. `collapseThreads` rides along so one conversation cannot push older operator
-    // posts off the end of the page.
+  it("asks the BACKEND for the official posts: one constant variables object, no window flags", async () => {
+    // Four properties in one assertion, because they are one decision. `automatedOnly` is what makes
+    // "official" the backend's call; `first` is the constant page size; the absence of
+    // `currentServiceDayOnly` / `lastWeekOnly` is what makes the panel newest-first over ALL time
+    // (backend default `false`), and a client-computed window would break SSR's variable equality
+    // besides. `collapseThreads` keeps one row per statement.
     const store = await started();
     store.requestOfficialNotices();
     await afterVariablesChange();
@@ -2511,35 +2927,26 @@ describe("HomeStore: the official-notices archive read", () => {
       first: OFFICIAL_NOTICES_PAGE_SIZE,
       status: "LIVE",
       collapseThreads: true,
+      automatedOnly: true,
     });
-    request.flush({ data: feedData([], false, null) });
+    request.flush({ data: noticesData([]) });
   });
 
-  it("filters client-side to isAutomated === true, in the order the backend returned", async () => {
-    // The plan's own condition for a backend `isAutomated` argument was "only if client-side
-    // filtering proves insufficient". This is the proof it is not: the flag is already selected.
+  it("returns the rows the backend sent, in its order, with NO client-side official filter", async () => {
+    // The backend decides who is official, so the store must not second-guess it: this row carries no
+    // `isAutomated` at all (the document does not select it), and it still shows up. A re-added
+    // `isAutomated === true` filter would drop every row here.
     const store = await started();
     store.requestOfficialNotices();
     await afterVariablesChange();
 
-    archiveRequest().flush({
-      data: feedData(
-        [
-          makeFeedLink("rider-1"),
-          { ...makeFeedLink("official-1"), isAutomated: true },
-          makeFeedLink("rider-2"),
-          { ...makeFeedLink("official-2"), isAutomated: true },
-        ],
-        false,
-        null,
-      ),
-    });
+    archiveRequest().flush({ data: noticesData([notice("official-1"), notice("official-2")]) });
     await Promise.resolve();
     TestBed.tick();
 
-    // `=== true`, not truthiness: this flag IS the definition of "official", so a truthy check would
-    // one day admit a string. Newest-first order is the backend's `occurredAt DESC, id DESC`, kept.
-    expect(store.officialNotices().map((link) => link.id)).toEqual(["official-1", "official-2"]);
+    // Newest-first order is the backend's `occurredAt DESC, id DESC`, kept.
+    expect(store.officialNotices().map((row) => row.id)).toEqual(["official-1", "official-2"]);
+    expect(store.officialNoticesLoading()).toBe(false);
   });
 
   it("keeps a FAILED archive read off the page's error state, its loading and its refresh flag", async () => {
@@ -2556,8 +2963,7 @@ describe("HomeStore: the official-notices archive read", () => {
     await Promise.resolve();
 
     expect(store.officialNoticesFailed()).toBe(true);
-    // 🔴 Reading the payload would THROW (`data()` errors rather than returning undefined), so the
-    // projection returning `[]` here is what keeps a failed read from taking the page down.
+    // 🔴 A failed read draws NOTHING: the projection answers `[]` (the failure flag wins over the payload).
     expect(store.officialNotices()).toEqual([]);
     expect(store.officialNoticesLoading()).toBe(false);
     // The four page-level flags, individually and explicitly — the store's documented asymmetry and
@@ -2566,5 +2972,141 @@ describe("HomeStore: the official-notices archive read", () => {
     expect(store.isLoading()).toBe(false);
     expect(store.isRefreshing()).toBe(false);
     expect(store.isLoadingLastWeek()).toBe(false);
+  });
+});
+
+describe("HomeStore: the server's fetch time in TransferState", () => {
+  let httpMock: HttpTestingController;
+  let transferState: TransferState;
+
+  function configureServer(): HomeStore {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        HomeStore,
+        { provide: PLATFORM_ID, useValue: "server" },
+        {
+          provide: AuthService,
+          useValue: {
+            isLoggedIn: signal(false),
+            isAdmin: () => false,
+            whenReady: Promise.resolve(),
+          },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    transferState = TestBed.inject(TransferState);
+    return TestBed.inject(HomeStore);
+  }
+
+  afterEach(() => {
+    httpMock.verify();
+    localStorage.clear();
+  });
+
+  function linesRead() {
+    return httpMock.expectOne(
+      (r) => r.method === "POST" && r.body.query.includes("FrontPageLines"),
+    );
+  }
+
+  function todayRead() {
+    return httpMock.expectOne(
+      (r) =>
+        r.method === "POST" &&
+        r.body.query.includes("query Feed") &&
+        r.body.variables?.lastWeekOnly !== true,
+    );
+  }
+
+  async function settle(): Promise<void> {
+    await Promise.resolve();
+    TestBed.tick();
+    await Promise.resolve();
+    TestBed.tick();
+  }
+
+  it("stamps its own clock when BOTH page-critical reads have come back, and not before", async () => {
+    configureServer();
+    TestBed.tick();
+
+    // One read back is not a page: a stamp now would date the other half of it.
+    linesRead().flush({ data: { lines: [makeLine("a")] } });
+    await settle();
+    expect(transferState.hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
+
+    const before = Date.now();
+    todayRead().flush({ data: feedData([makeFeedLink("x")], false, null) });
+    await settle();
+    const after = Date.now();
+
+    const stamp = transferState.get(HOME_SERVER_FETCHED_AT, null);
+    expect(stamp).not.toBeNull();
+    expect(stamp).toBeGreaterThanOrEqual(before);
+    expect(stamp).toBeLessThanOrEqual(after);
+  });
+
+  it("writes no stamp for a render whose reads failed", async () => {
+    configureServer();
+    TestBed.tick();
+
+    linesRead().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    todayRead().flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
+    await settle();
+
+    expect(transferState.hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
+  });
+
+  it("serializes the stamp with the responses it describes", async () => {
+    configureServer();
+    TestBed.tick();
+    linesRead().flush({ data: { lines: [] } });
+    todayRead().flush({ data: feedData([], false, null) });
+    await settle();
+
+    expect(JSON.parse(transferState.toJson())).toHaveProperty(HOME_SERVER_FETCHED_AT);
+  });
+
+  it("writes nothing in the browser: only the server knows when it fetched", async () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        HomeStore,
+        { provide: PLATFORM_ID, useValue: "browser" },
+        {
+          provide: AuthService,
+          useValue: {
+            isLoggedIn: signal(false),
+            isAdmin: () => false,
+            whenReady: Promise.resolve(),
+          },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    transferState = TestBed.inject(TransferState);
+    TestBed.inject(HomeStore);
+    TestBed.tick();
+
+    // The three reads of a browser-built store are still on the wire; answer them like a page would.
+    httpMock
+      .match(() => true)
+      .forEach((req) =>
+        req.request.body.query.includes("FrontPageLines")
+          ? req.flush({ data: { lines: [] } })
+          : req.flush({ data: feedData([], false, null) }),
+      );
+    await settle();
+
+    expect(transferState.hasKey(HOME_SERVER_FETCHED_AT)).toBe(false);
   });
 });

@@ -1,11 +1,16 @@
 import { type WritableSignal } from "@angular/core";
 import { provideZonelessChangeDetection } from "@angular/core";
-import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { HttpErrorResponse } from "@angular/common/http";
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../../core/auth/auth.service";
-import { GraphQLClient } from "../../../core/graphql/graphql-client";
+import { GraphQLClient, GraphQLRequestError } from "../../../core/graphql/graphql-client";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { SUBMIT_SOCIAL_MEDIA_LINK_MUTATION } from "../data/insiden.queries";
 import { LinkSheetService } from "../data/link-sheet.service";
@@ -22,6 +27,7 @@ interface LinkFormModel {
 interface ComponentUnderTest {
   model: WritableSignal<LinkFormModel>;
   isSubmitting: WritableSignal<boolean>;
+  referenceResource: { reload(): void };
   submit(): Promise<void>;
   clear(): void;
 }
@@ -29,6 +35,14 @@ interface ComponentUnderTest {
 function asTestable(fixture: ComponentFixture<LinkFormComponent>): ComponentUnderTest {
   return fixture.componentInstance as unknown as ComponentUnderTest;
 }
+
+const REFERENCE = {
+  data: {
+    lines: [],
+    stations: [],
+    calendarIncidentCategories: [{ id: "C1", name: "Just Reporting" }],
+  },
+};
 
 function filledModel(): LinkFormModel {
   return { url: "https://x.com/prasarana/status/1", title: "Service update", occurredAt: "" };
@@ -51,24 +65,28 @@ describe("LinkFormComponent", () => {
   let fixture: ComponentFixture<LinkFormComponent>;
   let httpMock: HttpTestingController;
 
-  beforeEach(async () => {
-    requestMock = vi.fn().mockResolvedValue({ submitSocialMediaLink: { ok: true } });
-    toastMocks = { success: vi.fn(), error: vi.fn() };
-    authMocks = { isLoggedIn: vi.fn(() => true), isAdmin: vi.fn(() => false) };
-
-    await TestBed.configureTestingModule({
+  function configureTestingModule(): Promise<void> {
+    return TestBed.configureTestingModule({
       imports: [LinkFormComponent],
       providers: [
         provideZonelessChangeDetection(),
         provideHttpClientTesting(),
         {
           provide: AuthService,
-          useValue: { ...authMocks, idToken: async () => "token" },
+          useValue: { ...authMocks },
         },
         { provide: GraphQLClient, useValue: { request: requestMock } },
         { provide: ToastService, useValue: toastMocks },
       ],
     }).compileComponents();
+  }
+
+  beforeEach(async () => {
+    requestMock = vi.fn().mockResolvedValue({ submitSocialMediaLink: { ok: true } });
+    toastMocks = { success: vi.fn(), error: vi.fn() };
+    authMocks = { isLoggedIn: vi.fn(() => true), isAdmin: vi.fn(() => false) };
+
+    await configureTestingModule();
 
     sheet = TestBed.inject(LinkSheetService);
     httpMock = TestBed.inject(HttpTestingController);
@@ -298,6 +316,59 @@ describe("LinkFormComponent", () => {
     expect(sheet.editTarget()).toBeNull();
   });
 
+  it("toasts and rethrows when the submit fails for a non-GraphQL reason (offline, 5xx)", async () => {
+    // Only a GraphQLRequestError is toasted (by GraphQLClient). A dropped tunnel or a 502 reaches
+    // the catch as an HttpErrorResponse and used to leave a re-enabled button and no message.
+    const outage = new HttpErrorResponse({ status: 502, statusText: "Bad Gateway" });
+    requestMock.mockRejectedValueOnce(outage);
+    sheet.open();
+    const component = asTestable(fixture);
+    component.model.set(filledModel());
+
+    await expect(component.submit()).rejects.toBe(outage);
+
+    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't submit",
+      "Check your connection and try again.",
+    );
+    expect(sheet.isOpen()).toBe(true);
+    expect(component.isSubmitting()).toBe(false);
+  });
+
+  it("stays busy and sends one mutation when submit runs again while the first is in flight", async () => {
+    // Enter in the URL field reaches submit() past the sheet's disabled Submit button.
+    let answer!: (value: unknown) => void;
+    requestMock.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    sheet.open();
+    const component = asTestable(fixture);
+    component.model.set(filledModel());
+
+    const first = component.submit();
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+    await component.submit();
+    // Signal Forms' submit() already ignores a call while one runs, but the second call used to
+    // clear the busy flag on its way out, re-enabling Submit with the first request in flight.
+    expect(component.isSubmitting()).toBe(true);
+    answer({ submitSocialMediaLink: { ok: true } });
+    await first;
+
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(toastMocks.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds no toast of its own for a GraphQL rejection, which GraphQLClient already showed", async () => {
+    requestMock.mockRejectedValueOnce(new GraphQLRequestError([{ message: "Duplicate link" }]));
+    sheet.open();
+    const component = asTestable(fixture);
+    component.model.set(filledModel());
+
+    await component.submit();
+
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(toastMocks.error).not.toHaveBeenCalled();
+    expect(sheet.isOpen()).toBe(true);
+  });
+
   it("resets the edit target on clear so a stale link cannot be re-saved", () => {
     sheet.openEdit(makeLink());
     const component = asTestable(fixture);
@@ -349,6 +420,16 @@ describe("LinkFormComponent", () => {
       expect(vars.input).toHaveProperty("occurredAt", "2026-08-01T08:30:00");
       expect(vars.input.occurredAt).not.toContain("Z");
       expect(vars.input.occurredAt).not.toContain("+");
+    });
+
+    it("says the field is Malaysia time, since the rider's own clock may not be", async () => {
+      sheet.open();
+      await settle(fixture);
+
+      const hint = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="kl-time-hint"]',
+      );
+      expect(hint?.textContent?.trim()).toBe("Malaysia time (UTC+8)");
     });
 
     it("never reads the report instant (`created`) into the field — they are different things", async () => {
@@ -448,6 +529,135 @@ describe("LinkFormComponent", () => {
     await component.submit();
     const [, vars] = requestMock.mock.calls[0];
     expect(vars.input).not.toHaveProperty("occurredAt");
+  });
+
+  describe("tags", () => {
+    // TR-102 (id 5) runs on the Kelana Jaya Line (id 8), and `makeLink()` tags it with KTM1 (id 4)
+    // only: the shape an older row, or a line unticked after its vehicle was picked, leaves behind.
+    const TAGGED_REFERENCE = {
+      data: {
+        lines: [
+          {
+            id: "4",
+            code: "KTM1",
+            displayName: "KTM Komuter Line 1",
+            vehicleTypes: [
+              { id: "t4", displayName: "EMU", vehicles: [{ id: "7", identificationNo: "TR-201" }] },
+            ],
+          },
+          {
+            id: "8",
+            code: "KJL",
+            displayName: "Kelana Jaya Line",
+            vehicleTypes: [
+              {
+                id: "t8",
+                displayName: "Train",
+                vehicles: [{ id: "5", identificationNo: "TR-102" }],
+              },
+            ],
+          },
+        ],
+        stations: [{ id: "6", displayName: "KL Sentral", lines: [{ id: "8", code: "KJL" }] }],
+        calendarIncidentCategories: [{ id: "C1", name: "Just Reporting" }],
+      },
+    };
+
+    /** Label text and checked state of each option in the multi-select with this heading. */
+    function options(heading: string): Array<{ label: string; checked: boolean }> {
+      const select = Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll("app-asset-multi-select"),
+      ).find((element) => element.textContent?.trim().startsWith(heading));
+      if (!select) throw new Error(`${heading} multi-select not rendered`);
+      return Array.from(select.querySelectorAll("label")).map((label) => ({
+        label: label.querySelector("span")?.textContent?.trim() ?? "",
+        checked: label.querySelector<HTMLInputElement>("input")?.checked ?? false,
+      }));
+    }
+
+    it("keeps a tagged vehicle whose line is not tagged listed and ticked, so it can be removed", async () => {
+      asTestable(fixture).referenceResource.reload();
+      fixture.detectChanges();
+      httpMock.expectOne((r) => r.method === "POST").flush(TAGGED_REFERENCE);
+      sheet.openEdit(makeLink());
+      await settle(fixture);
+      fixture.detectChanges();
+
+      // Ticked options float to the top of this form's lists.
+      expect(options("Vehicles")).toEqual([
+        { label: "TR-102", checked: true },
+        { label: "TR-201", checked: false },
+      ]);
+      // Stations are never narrowed by line, so a tagged station on another line stays listed too.
+      expect(options("Stations")).toEqual([{ label: "KL Sentral", checked: true }]);
+    });
+  });
+
+  describe("when created lazily by the sheet", () => {
+    // The sheet creates this form only once it opens, and the form is what starts the app's
+    // reference read. The outer beforeEach already did and answered it, so start over with a new
+    // module (and so a new reference store): the form built here is the cold first open.
+    beforeEach(async () => {
+      TestBed.resetTestingModule();
+      await configureTestingModule();
+      sheet = TestBed.inject(LinkSheetService);
+      httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    function createLate(): { late: ComponentFixture<LinkFormComponent>; read: TestRequest } {
+      const late = TestBed.createComponent(LinkFormComponent);
+      late.detectChanges();
+      return { late, read: httpMock.expectOne((r) => r.method === "POST") };
+    }
+
+    it("moves focus to its first control when created with the sheet already open", async () => {
+      // Cold first open: the sheet's focus trap captured focus before the deferred form existed
+      // (onto the footer), and nothing else would ever move it into the form.
+      const footer = document.body.appendChild(document.createElement("button"));
+      footer.focus();
+      sheet.open();
+
+      const { late, read } = createLate();
+      read.flush(REFERENCE);
+      await late.whenStable();
+
+      const first = (late.nativeElement as HTMLElement).querySelector(
+        "input,select,textarea,button",
+      );
+      expect(first).not.toBeNull();
+      expect(document.activeElement).toBe(first);
+      footer.remove();
+    });
+
+    it("leaves focus alone when created while the sheet is closed", async () => {
+      const outside = document.body.appendChild(document.createElement("button"));
+      outside.focus();
+
+      const { late, read } = createLate();
+      read.flush(REFERENCE);
+      await late.whenStable();
+
+      expect(document.activeElement).toBe(outside);
+      outside.remove();
+    });
+
+    it("reports the reference read as loading until it answers, so Submit can wait for the defaults", async () => {
+      const { late, read } = createLate();
+      expect(late.componentInstance.isReferenceLoading()).toBe(true);
+
+      read.flush(REFERENCE);
+      await late.whenStable();
+
+      expect(late.componentInstance.isReferenceLoading()).toBe(false);
+    });
+
+    it("does not hold an edit back on the reference read, which it never needs", () => {
+      sheet.openEdit(makeLink());
+      const { late, read } = createLate();
+
+      expect(late.componentInstance.isReferenceLoading()).toBe(false);
+      read.flush(REFERENCE);
+    });
   });
 
   function makeLink(overrides: Partial<ReturnType<typeof makeLinkBase>> = {}) {

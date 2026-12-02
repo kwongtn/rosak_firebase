@@ -1,4 +1,9 @@
-<hlm-sheet [open]="sheet.isOpen()" (openChange)="sheet.setOpen($event)" side="right" [wide]="true">
+<hlm-sheet
+  [open]="sheet.isOpen()"
+  (openChange)="$event ? sheet.setOpen(true) : close()"
+  side="right"
+  [wide]="true"
+>
   <div hlmSheetHeader>
     <h2 class="text-base font-semibold">
       {{ isEditing() ? "Edit Incident" : "Report an Incident" }}
@@ -79,6 +84,9 @@
           <label class="flex min-w-0 flex-col gap-1.5 text-sm">
             Start
             <input hlmInput type="datetime-local" [formField]="incidentForm.startDatetime" />
+            <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+              Malaysia time (UTC+8)
+            </p>
             @if (incidentForm.startDatetime().invalid() && incidentForm.startDatetime().touched()) {
               <p class="text-destructive text-xs">
                 {{ incidentForm.startDatetime().errors()[0]?.message }}
@@ -91,6 +99,9 @@
               <span class="text-muted-foreground text-xs whitespace-nowrap">(optional)</span>
             </span>
             <input hlmInput type="datetime-local" [formField]="incidentForm.endDatetime" />
+            <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+              Malaysia time (UTC+8)
+            </p>
             @if (incidentForm.endDatetime().invalid() && incidentForm.endDatetime().touched()) {
               <p class="text-destructive text-xs">
                 {{ incidentForm.endDatetime().errors()[0]?.message }}
@@ -112,9 +123,57 @@
       </section>
 
       <section class="border-border flex flex-col gap-3 rounded-lg border p-3">
-        <h3 class="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3
+          #affectedHeading
+          tabindex="-1"
+          class="text-muted-foreground text-xs font-semibold tracking-wide uppercase"
+          data-testid="affected-heading"
+        >
           Affected
         </h3>
+
+        <p class="sr-only" role="status" data-testid="fill-status">{{ fillAnnouncement() }}</p>
+
+        @if (fillChips().length > 0 || fillUnmatched().length > 0) {
+          <div class="flex flex-col gap-1.5" data-testid="fill-summary">
+            @if (fillChips().length > 0) {
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-muted-foreground text-xs">Filled from link</span>
+                @for (chip of fillChips(); track chip.kind + chip.id) {
+                  <span hlmBadge variant="secondary" data-testid="fill-chip">
+                    {{ chip.label }}
+                    <button
+                      type="button"
+                      class="hover:bg-foreground/10 focus-visible:ring-ring/50 inline-flex rounded-full p-0.5 outline-none focus-visible:ring-2"
+                      [attr.aria-label]="'Remove ' + chip.label"
+                      (click)="dismissFillChip(chip)"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        class="size-3"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M18 6 6 18M6 6l12 12"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </span>
+                }
+              </div>
+            }
+            @if (fillUnmatched().length > 0) {
+              <p class="text-muted-foreground text-xs" data-testid="fill-unmatched">
+                Couldn't match: {{ fillUnmatched().join(", ") }}
+              </p>
+            }
+          </div>
+        }
 
         @if (referenceResource.hasError()) {
           <app-error-box
@@ -207,7 +266,10 @@
         </div>
 
         @for (chronology of chronologies(); track chronology.key; let i = $index) {
-          <div class="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3">
+          <div
+            class="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3"
+            data-testid="chronology-row"
+          >
             <div
               class="flex cursor-pointer items-center justify-between gap-2"
               [attr.aria-expanded]="!chronology.collapsed"
@@ -295,6 +357,16 @@
               </div>
             </div>
 
+            @if (rowErrors().get(chronology.key); as message) {
+              <p
+                class="text-destructive text-xs"
+                [id]="'chronology-error-' + chronology.key"
+                data-testid="chronology-error"
+              >
+                {{ message }}
+              </p>
+            }
+
             @if (!chronology.collapsed) {
               <div class="flex flex-col gap-2">
                 <div class="flex flex-col gap-2 md:flex-row">
@@ -303,20 +375,25 @@
                     class="text-sm md:w-36 md:shrink-0"
                     [disabled]="isExtracting(chronology.key)"
                     [value]="chronology.indicator"
-                    (change)="chronology.indicator = $any($event.target).value"
+                    (change)="setChronologyIndicator(chronology.key, $event)"
                   >
                     @for (indicator of indicators; track indicator) {
                       <option [value]="indicator">{{ indicatorLabel(indicator) }}</option>
                     }
                   </select>
-                  <input
-                    hlmInput
-                    type="datetime-local"
-                    class="min-w-0 flex-1 text-sm"
-                    [disabled]="isExtracting(chronology.key)"
-                    [value]="chronology.datetime"
-                    (change)="chronology.datetime = $any($event.target).value"
-                  />
+                  <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <input
+                      hlmInput
+                      type="datetime-local"
+                      class="text-sm"
+                      [disabled]="isExtracting(chronology.key)"
+                      [value]="chronology.datetime"
+                      (input)="editChronology(chronology.key, 'datetime', $event)"
+                    />
+                    <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+                      Malaysia time (UTC+8)
+                    </p>
+                  </div>
                 </div>
                 <div class="flex items-center gap-2">
                   <input
@@ -326,7 +403,7 @@
                     [disabled]="isExtracting(chronology.key)"
                     placeholder="Source URL (optional)"
                     [value]="chronology.sourceUrl"
-                    (change)="chronology.sourceUrl = $any($event.target).value"
+                    (input)="editChronology(chronology.key, 'sourceUrl', $event)"
                   />
                   <button
                     hlmBtn
@@ -349,7 +426,7 @@
                         <circle cx="12" cy="12" r="9" class="opacity-25" />
                         <path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round" />
                       </svg>
-                      Extracting…
+                      Filling…
                     } @else {
                       <svg
                         viewBox="0 0 24 24"
@@ -365,7 +442,7 @@
                           stroke-linejoin="round"
                         />
                       </svg>
-                      Extract
+                      Fill from link
                     }
                   </button>
                 </div>
@@ -376,7 +453,11 @@
                   [disabled]="isExtracting(chronology.key)"
                   placeholder="What happened at this point"
                   [value]="chronology.content"
-                  (change)="chronology.content = $any($event.target).value"
+                  [attr.aria-invalid]="rowErrors().has(chronology.key) || null"
+                  [attr.aria-describedby]="
+                    rowErrors().has(chronology.key) ? 'chronology-error-' + chronology.key : null
+                  "
+                  (input)="editChronology(chronology.key, 'content', $event)"
                 ></textarea>
                 @if (hasLateResult(chronology.key)) {
                   <div
@@ -446,13 +527,7 @@
       {{ isEditing() ? "Undo All" : "Clear form" }}
     </button>
     <div class="flex items-center gap-2">
-      <button
-        hlmBtn
-        variant="outline"
-        type="button"
-        [disabled]="isSubmitting()"
-        (click)="sheet.close()"
-      >
+      <button hlmBtn variant="outline" type="button" [disabled]="isSubmitting()" (click)="close()">
         Cancel
       </button>
       <button

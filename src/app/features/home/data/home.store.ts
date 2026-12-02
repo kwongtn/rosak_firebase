@@ -1,4 +1,13 @@
-import { Injectable, computed, inject, signal } from "@angular/core";
+import {
+  Injectable,
+  TransferState,
+  computed,
+  effect,
+  inject,
+  makeStateKey,
+  signal,
+  untracked,
+} from "@angular/core";
 import type { OnDestroy } from "@angular/core";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
@@ -8,8 +17,16 @@ import { PollingSource } from "../../../core/polling/polling-source";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
 import { FeedDayGroup, groupFeedLinksByDay } from "./feed-day-groups.util";
 import { FRONT_PAGE_LINES_QUERY, FrontPageLinesQueryData, LinePulse } from "./home-board.queries";
-import { FEED_QUERY, FeedQueryData, FeedQueryVars } from "./home-feed.queries";
-import { FeedLink, FeedLinkEdge, FeedLinkPageInfo } from "./home-feed-items";
+import {
+  FEED_QUERY,
+  FeedQueryData,
+  FeedQueryVars,
+  OFFICIAL_NOTICES_QUERY,
+  OfficialNotice,
+  OfficialNoticesQueryData,
+  OfficialNoticesQueryVars,
+} from "./home-feed.queries";
+import { FeedLink } from "./home-feed-items";
 import {
   LINES_STATUS_HISTORY_QUERY,
   LineStatusHourBucket,
@@ -20,6 +37,7 @@ import {
   NetworkStatusHistoryQueryVars,
 } from "./home-history.queries";
 import {
+  HOME_PLANNED_WORKS_VARS,
   HOME_RECENT_INCIDENT_VARS,
   HOME_RECENT_INCIDENTS_QUERY,
   HomeIncidentItem,
@@ -38,19 +56,18 @@ import {
   partitionBoardLines,
 } from "./board-lines.util";
 import type { BoardLineGroups, BoardSort } from "./board-lines.util";
+import { groupIncidentsByLine } from "./incident-notices.util";
 import { filterByLineFamily } from "./line-family.util";
 import {
   FEED_PAGE_SIZE,
   HOME_FEED_COLLAPSE_VARS,
   LAST_WEEK_PAGE_SIZE,
   OFFICIAL_NOTICES_VARS,
-  dedupeEdges,
-  maxFeedTotalCount,
-  mergeFeedPageInfo,
   recordSubtreeVotes,
   resolveUserVote,
 } from "./home-feed.util";
 import { NetworkSummary, summarizeNetwork } from "./network-summary.util";
+import { PagedFeed } from "./paged-feed";
 
 /**
  * How long the post-submit highlight ring stays on the line that was reported about.
@@ -73,16 +90,59 @@ export const HIGHLIGHT_VISIBLE_MS = 2000;
 export const HISTORY_LINE_ID_CAP = 64;
 
 /**
+ * When the SERVER fetched the page-critical reads it rendered (epoch ms, the server's own clock),
+ * carried in TransferState next to the responses it describes. Written by the store on the server,
+ * read once (and removed) by the refresh control in the browser.
+ *
+ * The browser reuses those responses without asking again, so nothing else says how old they are:
+ * the HTML may come from the CDN up to 80 seconds after the render (`s-maxage=20` plus
+ * `stale-while-revalidate=60`), and the first beat only fires 30 seconds after hydration. The control
+ * stamps "Last updated" from this instead of from the moment it mounted. Both sides are assumed to
+ * keep their clocks within seconds of each other, as phones do; a client clock that runs behind the
+ * server reads "just now" (the control never shows a negative age), and one that runs ahead of it
+ * overstates the first age by the difference.
+ */
+export const HOME_SERVER_FETCHED_AT = makeStateKey<number>("home-server-fetched-at");
+
+/**
+ * The variables of the two feed windows, WITHOUT the line filter: the one place each window's shape is
+ * written down. The first-page resource and its `loadMore` continuation both add the filter on top
+ * (and `after`, for the continuation); the authenticated vote-overlay read sends them as they are —
+ * which is exactly the "same read, less `lineId`" parity `loadVoteOverlay()` documents, made true by
+ * construction instead of by keeping three literals in step.
+ *
+ * Compile-time constants, so the server render and the client hydration send structurally identical
+ * variables and the SSR TransferState payload is reused.
+ */
+const TODAY_FEED_VARS: FeedQueryVars = {
+  first: FEED_PAGE_SIZE,
+  status: "LIVE",
+  currentServiceDayOnly: true,
+  ...HOME_FEED_COLLAPSE_VARS,
+};
+const LAST_WEEK_FEED_VARS: FeedQueryVars = {
+  first: LAST_WEEK_PAGE_SIZE,
+  status: "LIVE",
+  lastWeekOnly: true,
+  alignPageToDay: true,
+  ...HOME_FEED_COLLAPSE_VARS,
+};
+
+/** What a line with no incident answers: ONE frozen array, so a row's computed sees an unchanged value
+ *  instead of a fresh `[]` on every read. */
+const NO_INCIDENTS: readonly HomeIncidentItem[] = Object.freeze([]);
+
+/**
  * Route-scoped store for the community front page (provided by the route in a later wave —
  * deliberately NOT `providedIn: "root"`). Owns the three page-critical reads (the line pulse
  * list and the two feed windows), the two LAZY service-day history reads behind the history
  * widgets, cursor pagination for the feed, a shared polling beat, a per-user vote overlay, and the
  * feed's line filter.
  *
- * The overlay exists because `graphqlResource()` sends no auth token, so `userVote` from the
- * feed is always 0. When logged in, two authenticated `GraphQLClient.request` reads — one per feed
- * resource, with the same variables each of those resources sends EXCEPT the feed's `lineId`
- * filter, plus the caller's idToken as a header — record every non-zero vote; `userVoteFor()`
+ * The overlay exists because the feed's `graphqlResource()` reads are anonymous, so `userVote` from
+ * the feed is always 0. When logged in, two `GraphQLClient.request` reads, which the auth interceptor
+ * signs — one per feed resource, with the same variables each of those resources sends EXCEPT the
+ * feed's `lineId` filter — record every non-zero vote; `userVoteFor()`
  * prefers that overlay over the anonymous feed value, and `userVotes` exposes the whole map for
  * hosts that render one conversation (root plus its whole tree) per row. The read's variables and
  * its window are load-bearing, not a convenience: see the invariant on `loadVoteOverlay()`.
@@ -99,6 +159,7 @@ export class HomeStore {
   private readonly graphql = inject(GraphQLClient);
   private readonly auth = inject(AuthService);
   private readonly isBrowser = injectIsBrowser();
+  private readonly transferState = inject(TransferState);
 
   /**
    * Reader-owned display state (which lines are pinned, which view the reader chose).
@@ -154,14 +215,8 @@ export class HomeStore {
       return;
     }
     this._lineFilter.set(next);
-    this.appendedEdges.set([]);
-    this.appendedHasNext.set(null);
-    this.appendedTotalCount.set(null);
-    this.nextCursor.set(null);
-    this.lastWeekAppendedEdges.set([]);
-    this.lastWeekAppendedHasNext.set(null);
-    this.lastWeekAppendedTotalCount.set(null);
-    this.lastWeekNextCursor.set(null);
+    this.today.reset();
+    this.lastWeek.reset();
   }
 
   /**
@@ -178,16 +233,30 @@ export class HomeStore {
     return lineId === null ? {} : { lineId };
   });
 
+  /**
+   * The Today window's variables: its shape plus the line filter. Conditionally spread so "no filter"
+   * is the key's ABSENCE — see `FeedQueryVars.lineId`. The first-page resource and the `loadMore`
+   * continuation both send exactly this (the continuation adds `after`): a cursor minted under one
+   * filter must not be continued under another (see `setLineFilter`), and an uncollapsed page 2
+   * appended to a collapsed page 1 would re-list every root and render members as loose rows.
+   */
+  private readonly todayVars = (): FeedQueryVars => ({
+    ...TODAY_FEED_VARS,
+    ...this._lineFilterVars(),
+  });
+
+  /** The Last Week window's variables — see {@link todayVars}. Collapses threads too: this surface
+   * renders `app-link-thread` per day group exactly like the today feed, so an uncollapsed last week
+   * would split a group across two day headers. Static (never a computed date), so SSR's
+   * TransferState hydrates without a refetch. */
+  private readonly lastWeekVars = (): FeedQueryVars => ({
+    ...LAST_WEEK_FEED_VARS,
+    ...this._lineFilterVars(),
+  });
+
   private readonly feedResource = graphqlResource<FeedQueryData, FeedQueryVars>(() => ({
     query: FEED_QUERY,
-    variables: {
-      first: FEED_PAGE_SIZE,
-      status: "LIVE",
-      currentServiceDayOnly: true,
-      ...HOME_FEED_COLLAPSE_VARS,
-      // Conditionally spread so "no filter" is the key's ABSENCE — see `FeedQueryVars.lineId`.
-      ...this._lineFilterVars(),
-    },
+    variables: this.todayVars(),
   }));
 
   /**
@@ -209,25 +278,12 @@ export class HomeStore {
 
   /** The collapsed "Last Week" section's first page: a 7-calendar-day window with TODAY EXCLUDED
    * (the backend's `displayTodayInLastWeek` default is `false`, so the newest day group is
-   * "Yesterday"), day-aligned pages. Variables are STATIC (only the boolean flags, never a computed
-   * date) so SSR's TransferState hydrates without a refetch. Collapses threads too — this surface
-   * renders `app-link-thread` per day group exactly like the today feed, so an uncollapsed last week
-   * would split a group across two day headers. Inert until {@link requestLastWeek}. */
+   * "Yesterday"), day-aligned pages. Inert until {@link requestLastWeek}. */
   private readonly lastWeekResource = graphqlResource<FeedQueryData, FeedQueryVars>(() => {
     if (!this._lastWeekRequested()) {
       return undefined;
     }
-    return {
-      query: FEED_QUERY,
-      variables: {
-        first: LAST_WEEK_PAGE_SIZE,
-        status: "LIVE",
-        lastWeekOnly: true,
-        alignPageToDay: true,
-        ...HOME_FEED_COLLAPSE_VARS,
-        ...this._lineFilterVars(),
-      },
-    };
+    return { query: FEED_QUERY, variables: this.lastWeekVars() };
   });
 
   readonly lines = computed<LinePulse[]>(() => this.linesResource.data()?.lines ?? []);
@@ -529,23 +585,35 @@ export class HomeStore {
   }
 
   /* ------------------------------------------------------------------ *
-   * The Pro dashboard's INCIDENTS read — a third lazy, ISOLATED read
+   * The INCIDENTS read — the Pro widget's list AND the board's Notice
+   * chips — a third lazy, ISOLATED read
    * ------------------------------------------------------------------ *
    *
    * The same arrangement as the two history reads above, for the same reason: a supporting widget
    * that cannot load must hide ITSELF and never put the page's retry banner over a working page. So
-   * `incidentsResource` is gated on the Pro widget's explicit opt-in, feeds
-   * {@link recentIncidents} / {@link incidentsFailed}, and appears in NEITHER `hasError` NOR
+   * `incidentsResource` is gated on an explicit opt-in, feeds {@link recentIncidents} /
+   * {@link noticesFor} / {@link incidentsFailed}, and appears in NEITHER `hasError` NOR
    * `isRefreshing` — a chart-and-list pair must not be able to hold the refresh confirmation open or
-   * replace the board with an error banner.
+   * replace the board with an error banner. A read that cannot answer draws no chips; it never costs
+   * the reader a line row.
+   *
+   * Two surfaces opt in (the Pro widget and the network board) and they share this ONE resource, so
+   * a Pro reader whose board and widget both ask still sends one request.
    *
    * Its variables are the module-level {@link HOME_RECENT_INCIDENT_VARS} constant — NOT computed per
    * call and certainly not from a clock — so the server render and the client hydration send the
-   * same object and the TransferState payload is reused.
+   * same object and the TransferState payload is reused. 🔴 They carry `status: LIVE`: the root
+   * `calendarIncidents` field would otherwise hand drafts to this public page.
+   *
+   * 🔴 **The beat re-reads it** (`reloadFirstPages()`, once a surface has asked), so a Notice for an
+   * incident that has ended goes away with the line statuses around it instead of staying until the
+   * tab is closed. It stays out of `reloadAll()`: a submitted link, report or edit changes no incident,
+   * and the resource retries a failed read on its own backoff.
    */
   private readonly _incidentsRequested = signal(false);
 
-  /** Asks the store to read the ongoing-incidents list. Called by the Pro widget's constructor. */
+  /** Asks the store to read the ongoing-incidents list. Called by the Pro widget's constructor and by
+   *  the network board's (idempotent: the second call changes nothing). */
   requestIncidentsRead(): void {
     this._incidentsRequested.set(true);
   }
@@ -561,27 +629,85 @@ export class HomeStore {
   });
 
   /**
+   * EVERY LIVE incident running now, newest first — uncapped.
+   *
+   * The Pro widget shows a slice of this ({@link recentIncidents}); the board's chips group the WHOLE
+   * list ({@link noticesFor}), because a line's incident can sit past the widget's slice.
+   *
+   * 🔴 **A failed refresh KEEPS the last good list.** `data()` is total and holds the last answer to
+   * the same request through a failed beat, exactly as `lines()` does beside the retry banner, so one
+   * transient failure of a 30s beat must not blank every Notice on the board. A read that has never
+   * answered has no data and so no chips. The Pro widget decides for itself whether to hide on
+   * {@link incidentsFailed}; that is its own check, not this list's.
+   */
+  private readonly ongoingIncidents = computed<HomeIncidentItem[]>(
+    () => this.incidentsResource.data()?.calendarIncidents ?? [],
+  );
+
+  /**
    * The newest ongoing incidents, capped at {@link PRO_INCIDENT_LIMIT}.
    *
    * The backend returns an ordered LIST with no limit argument, so the cap is a slice here. It is a
    * slice rather than a claim of completeness, and the widget says "newest first" rather than
    * "everything" so the reader is not misled about what the other rows were.
    */
-  readonly recentIncidents = computed<HomeIncidentItem[]>(() => {
-    // 🔴 **The failure flag is read BEFORE `data()`, and that order is load-bearing.** A
-    // `graphqlResource`'s `data()` THROWS while the resource is in an error state rather than
-    // returning undefined, so a computed that reached for the payload on a failed read would take the
-    // page down from inside a `computed` — the exact opposite of "hide the widget". Returning early on
-    // the flag is what makes this signal TOTAL, which is why the widget's own visibility check is a
-    // belt-and-braces second gate rather than the only one.
-    if (this.incidentsFailed()) {
-      return [];
-    }
-    return (this.incidentsResource.data()?.calendarIncidents ?? []).slice(0, PRO_INCIDENT_LIMIT);
-  });
+  readonly recentIncidents = computed<HomeIncidentItem[]>(() =>
+    this.ongoingIncidents().slice(0, PRO_INCIDENT_LIMIT),
+  );
 
   /** True when the incidents read failed — the widget's OWN hide signal, never `hasError`. */
   readonly incidentsFailed = this.incidentsResource.hasError;
+
+  private readonly noticesByLine = computed(() => groupIncidentsByLine(this.ongoingIncidents()));
+
+  /**
+   * The ongoing incidents tagged with this line, newest first — the board's Notice chips. A shared
+   * empty array for a line with none, and while the first read is in flight or when it failed: a row
+   * draws nothing for an unanswered read (no skeleton), so "no answer yet" and "no incident" look the
+   * same on purpose. O(1) per row: the grouping is one computed over the read, like `linesHistoryFor`.
+   */
+  noticesFor(lineId: string): readonly HomeIncidentItem[] {
+    return this.noticesByLine().get(lineId) ?? NO_INCIDENTS;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The board's PLANNED WORKS read — one more lazy, ISOLATED read
+   * ------------------------------------------------------------------ *
+   *
+   * Same arrangement again: opt-in, in neither `hasError` nor `isRefreshing`, re-read by the beat once
+   * asked for and absent from `reloadAll()`, and a failed refresh keeps the last good list. It asks for
+   * LIVE incidents that START within the next seven days ({@link HOME_PLANNED_WORKS_VARS}, literal
+   * variables, the backend counts the days) and only a pinned line draws it, so the board opts in once
+   * a pinned line is on screen — an unpinned reader never sends it.
+   */
+  private readonly _plannedWorksRequested = signal(false);
+
+  /** Asks the store to read the planned-works list. Called by the network board once a pinned line is drawn. */
+  requestPlannedWorksRead(): void {
+    this._plannedWorksRequested.set(true);
+  }
+
+  private readonly plannedWorksResource = graphqlResource<
+    HomeRecentIncidentsQueryData,
+    HomeRecentIncidentsQueryVars
+  >(() => {
+    if (!this._plannedWorksRequested()) {
+      return undefined;
+    }
+    return { query: HOME_RECENT_INCIDENTS_QUERY, variables: HOME_PLANNED_WORKS_VARS };
+  });
+
+  /** Grouped like the ongoing list, and like it keeps the last good answer through a failed refresh
+   *  (see `ongoingIncidents`). Nothing reads this read's failure flag, so it cannot reach `hasError`. */
+  private readonly plannedWorksByLine = computed(() =>
+    groupIncidentsByLine(this.plannedWorksResource.data()?.calendarIncidents ?? []),
+  );
+
+  /** The LIVE works starting within seven days that are tagged with this line, soonest first. A shared
+   *  empty array when none, while the first read is in flight and when it failed. */
+  plannedWorksFor(lineId: string): readonly HomeIncidentItem[] {
+    return this.plannedWorksByLine().get(lineId) ?? NO_INCIDENTS;
+  }
 
   /* ------------------------------------------------------------------ *
    * The Pro dashboard's OFFICIAL-NOTICES ARCHIVE read — a fourth lazy,
@@ -600,10 +726,10 @@ export class HomeStore {
    * because the feed renders votable cards and an id-keyed overlay has to cover exactly those ids.
    * The archive renders NO votes and NO edit affordance — it is a reference panel of "what the
    * operator last said", so a reader cannot vote a row there and there is no overlay to be complete.
-   * Adding a fourth `FEED_QUERY` read that shares the document but not the id set is therefore safe
-   * precisely BECAUSE it is read-only; the moment it grows a vote button it inherits the invariant and
-   * `loadVoteOverlay()` has to cover its ids too. The widget's doc says the same thing from the other
-   * side.
+   * It is a document of its own (`OFFICIAL_NOTICES_QUERY`), not `FEED_QUERY` with other variables, so it
+   * is outside that invariant by construction; the moment it grows a vote button it inherits the
+   * invariant and `loadVoteOverlay()` has to cover its ids too. The widget's doc says the same thing
+   * from the other side.
    *
    * It sends {@link OFFICIAL_NOTICES_VARS} and nothing derived, and it is deliberately absent from
    * `reloadAll()` — a link submit or edit changes what an official archive should hold, but the
@@ -617,36 +743,37 @@ export class HomeStore {
     this._officialNoticesRequested.set(true);
   }
 
-  private readonly officialNoticesResource = graphqlResource<FeedQueryData, FeedQueryVars>(() => {
+  private readonly officialNoticesResource = graphqlResource<
+    OfficialNoticesQueryData,
+    OfficialNoticesQueryVars
+  >(() => {
     if (!this._officialNoticesRequested()) {
       return undefined;
     }
-    return { query: FEED_QUERY, variables: OFFICIAL_NOTICES_VARS };
+    return { query: OFFICIAL_NOTICES_QUERY, variables: OFFICIAL_NOTICES_VARS };
   });
 
   /**
-   * The official posts in the newest public page, newest first.
+   * The newest official posts, newest first, exactly as the backend returned them.
    *
-   * 🔴 **The failure flag is read BEFORE `data()`, and that order is load-bearing** — exactly as in
-   * {@link recentIncidents}: `data()` THROWS while the resource is in an error state, so reaching for
-   * the payload on a failed read would take the page down from inside a `computed`.
+   * 🔴 **The failure flag wins over the payload, on purpose** — exactly as in
+   * {@link recentIncidents}: `data()` keeps the last good answer through a failed refresh, but a
+   * failed archive hides ITSELF instead of showing old notices as current.
    *
-   * 🔴 **The `isAutomated` filter is CLIENT-SIDE, on purpose.** `FEED_QUERY` already selects
-   * `isAutomated` on every node (it is what draws the feed card's "Official" chip), so filtering the
-   * answer here needs no backend argument, no contract change and no second document — and the plan's
-   * own amendment says to add an `isAutomated` filter argument only if client-side filtering proves
-   * insufficient. It is not: the page is small, the filter is a `=== true` on a field the query already
-   * returns, and it keeps the archive reading the SAME document as the feed beside it. `=== true`
-   * rather than truthiness, because this flag is the entire definition of "official" and a truthy
-   * check would one day admit a string.
+   * 🔴 **There is no `isAutomated` filter here, on purpose.** "Official" is decided by the backend: the
+   * document sends `automatedOnly: true` (see {@link OFFICIAL_NOTICES_VARS}), so every row in the
+   * answer is an operator post and the order is the backend's `occurredAt DESC, id DESC`. The browser
+   * used to ask for the newest 50 public links and keep the `isAutomated === true` ones, which sent
+   * ~91% of the payload to the bin and, in a busy week, could push every official post out of the
+   * window. The document does not even select `isAutomated`, so a client-side re-check could not run.
    */
-  readonly officialNotices = computed<FeedLink[]>(() => {
+  readonly officialNotices = computed<OfficialNotice[]>(() => {
     if (this.officialNoticesFailed()) {
       return [];
     }
-    return (this.officialNoticesResource.data()?.publicSocialMediaLinks.edges ?? [])
-      .map((edge) => edge.node)
-      .filter((node) => node.isAutomated === true);
+    return (this.officialNoticesResource.data()?.publicSocialMediaLinks.edges ?? []).map(
+      (edge) => edge.node,
+    );
   });
 
   /** True when the archive read failed — the widget's OWN hide signal, never `hasError`. */
@@ -737,78 +864,45 @@ export class HomeStore {
    */
   readonly othersLines = computed<LinePulse[]>(() => this._boardPartition().others);
 
-  private readonly appendedEdges = signal<FeedLinkEdge[]>([]);
-  private readonly appendedHasNext = signal<boolean | null>(null);
-  private readonly appendedTotalCount = signal<number | null>(null);
-  private readonly nextCursor = signal<string | null>(null);
-  private readonly loadingMore = signal(false);
-
-  private readonly lastWeekAppendedEdges = signal<FeedLinkEdge[]>([]);
-  private readonly lastWeekAppendedHasNext = signal<boolean | null>(null);
-  private readonly lastWeekAppendedTotalCount = signal<number | null>(null);
-  private readonly lastWeekNextCursor = signal<string | null>(null);
-  private readonly lastWeekLoadingMore = signal(false);
-
-  /** First page (resource) + appended continuation pages, in backend order, de-duplicated by
-   *  `node.id` — see `dedupeEdges`: a refresh of page one can overlap an appended page, and a
-   *  duplicate id would throw on the page's `track link.id`. */
-  private readonly edges = computed<FeedLinkEdge[]>(() =>
-    dedupeEdges([
-      ...(this.feedResource.data()?.publicSocialMediaLinks.edges ?? []),
-      ...this.appendedEdges(),
-    ]),
+  /** The Today window: its first page (the resource) plus the Load More pages appended behind it.
+   * Every page is anonymous like the first; the viewer's votes come from the vote overlay. */
+  private readonly today = new PagedFeed(
+    () => this.feedResource.data(),
+    this.todayVars,
+    (variables) =>
+      this.graphql.request<FeedQueryData, FeedQueryVars>(FEED_QUERY, variables, undefined, {
+        anonymous: true,
+      }),
   );
 
-  readonly feedLinks = computed<FeedLink[]>(() => this.edges().map((edge) => edge.node));
-
-  readonly feedPageInfo = computed<FeedLinkPageInfo | null>(() =>
-    mergeFeedPageInfo(
-      this.feedResource.data()?.publicSocialMediaLinks.pageInfo ?? null,
-      this.appendedHasNext(),
-      this.nextCursor(),
-    ),
+  /** The Last Week window, paginated like {@link today}. Its pages are day-aligned (see
+   * {@link lastWeekVars}), so a Load More never ends mid-day. */
+  private readonly lastWeek = new PagedFeed(
+    () => this.lastWeekResource.data(),
+    this.lastWeekVars,
+    (variables) =>
+      this.graphql.request<FeedQueryData, FeedQueryVars>(FEED_QUERY, variables, undefined, {
+        anonymous: true,
+      }),
   );
 
-  /** The "Showing N of M" denominator for the today feed — see {@link maxFeedTotalCount} for why it
-   * is the `Math.max` of the live first page and the appended reading. */
-  readonly feedTotalCount = computed<number>(() =>
-    maxFeedTotalCount(
-      this.appendedTotalCount(),
-      this.feedResource.data()?.publicSocialMediaLinks.totalCount ?? null,
-    ),
-  );
+  /** First page + appended pages, de-duplicated by `node.id` (see {@link PagedFeed}). */
+  readonly feedLinks = this.today.links;
 
-  /** First page (resource) + appended continuation pages of the last-week section, in backend
-   * order (newest-first), de-duplicated by `node.id` like the today feed. */
-  private readonly lastWeekEdges = computed<FeedLinkEdge[]>(() =>
-    dedupeEdges([
-      ...(this.lastWeekResource.data()?.publicSocialMediaLinks.edges ?? []),
-      ...this.lastWeekAppendedEdges(),
-    ]),
-  );
+  readonly feedPageInfo = this.today.pageInfo;
 
-  readonly lastWeekLinks = computed<FeedLink[]>(() =>
-    this.lastWeekEdges().map((edge) => edge.node),
-  );
+  /** The "Showing N of M" denominator for the today feed. */
+  readonly feedTotalCount = this.today.totalCount;
 
-  readonly lastWeekPageInfo = computed<FeedLinkPageInfo | null>(() =>
-    mergeFeedPageInfo(
-      this.lastWeekResource.data()?.publicSocialMediaLinks.pageInfo ?? null,
-      this.lastWeekAppendedHasNext(),
-      this.lastWeekNextCursor(),
-    ),
-  );
+  /** The last-week section's links, in backend order (newest-first), de-duplicated like the today feed. */
+  readonly lastWeekLinks = this.lastWeek.links;
 
-  /** The "Showing N of M" denominator for the last-week section — `Math.max` of the two sources for
-   * exactly the reason `feedTotalCount` documents. */
-  readonly lastWeekTotalCount = computed<number>(() =>
-    maxFeedTotalCount(
-      this.lastWeekAppendedTotalCount(),
-      this.lastWeekResource.data()?.publicSocialMediaLinks.totalCount ?? null,
-    ),
-  );
+  readonly lastWeekPageInfo = this.lastWeek.pageInfo;
 
-  /** The last-week links bucketed into local calendar days (up to 7 groups, newest first). */
+  /** The "Showing N of M" denominator for the last-week section. */
+  readonly lastWeekTotalCount = this.lastWeek.totalCount;
+
+  /** The last-week links bucketed into Kuala Lumpur calendar days (up to 7 groups, newest first). */
   readonly lastWeekDayGroups = computed<FeedDayGroup[]>(() =>
     groupFeedLinksByDay(this.lastWeekLinks()),
   );
@@ -821,8 +915,8 @@ export class HomeStore {
    * has not failed. The panel's skeleton signal: it covers the beat between selecting the tab and
    * the answer landing, which `isLoadingLastWeek` cannot (that one is false for an unrequested read).
    *
-   * `hasError` is checked BEFORE `data()`, for the same reason as `recentIncidents`: the payload
-   * read throws while the resource is in an error state.
+   * `hasError` is part of the test because a FAILED first read leaves `data()` undefined for good,
+   * which would otherwise read as pending forever: a skeleton over a section that will not answer.
    */
   readonly lastWeekPending = computed(
     () =>
@@ -833,19 +927,19 @@ export class HomeStore {
 
   /**
    * The Last Week tab's count, or `null` while it is not yet known — before the tab is requested,
-   * while its first page is pending, and after a failure. The tab renders `null` as "–", so a
-   * section that has not loaded is never labelled "0" as if it were empty.
+   * while its first page is pending, and after a failed FIRST read. The tab renders `null` as "–",
+   * so a section that has not loaded is never labelled "0" as if it were empty. A failed refresh of
+   * a section that did load keeps its count: `data()` retains the last good payload, so the rows
+   * stay visible and the count must match them.
    */
   readonly lastWeekCount = computed<number | null>(() =>
-    this._lastWeekRequested() &&
-    !this.lastWeekResource.hasError() &&
-    this.lastWeekResource.data() !== undefined
+    this._lastWeekRequested() && this.lastWeekResource.data() !== undefined
       ? this.lastWeekTotalCount()
       : null,
   );
 
   /** True while a `loadMoreLastWeek()` continuation page is in flight. */
-  readonly isLoadingMoreLastWeek = this.lastWeekLoadingMore.asReadonly();
+  readonly isLoadingMoreLastWeek = this.lastWeek.isLoadingMore;
 
   readonly isLoading = computed(
     () => this.linesResource.isLoading() || this.feedResource.isLoading(),
@@ -874,7 +968,7 @@ export class HomeStore {
 
   /** True while a `loadMore()` continuation page is in flight (the resources' own loading state
    * doesn't cover the manual request, so the page hides "Load More" on this too). */
-  readonly isLoadingMore = this.loadingMore.asReadonly();
+  readonly isLoadingMore = this.today.isLoadingMore;
 
   readonly hasError = computed(
     () =>
@@ -886,6 +980,19 @@ export class HomeStore {
     // working page with the retry banner. Each history widget hides itself on its own
     // `networkHistoryFailed` / `linesHistoryFailed` instead. `home.store.spec.ts` fails a history
     // read and asserts this stays false.
+  );
+
+  /**
+   * True when `hasError` is up but every failed page resource still holds its last good payload, so
+   * the page keeps showing the old board and the retry banner can say so instead of claiming
+   * nothing loaded.
+   */
+  readonly isStale = computed(
+    () =>
+      this.hasError() &&
+      [this.linesResource, this.feedResource, this.lastWeekResource].every(
+        (resource) => !resource.hasError() || resource.data() !== undefined,
+      ),
   );
 
   /** Per-user vote overlay, keyed by link id. Populated only for logged-in callers. */
@@ -985,6 +1092,22 @@ export class HomeStore {
     this._highlightedLineId.set(lineId);
   }
 
+  /**
+   * Server only: records when the two page-critical reads both came back, so it is the time of the
+   * data in TransferState (the HTTP transfer cache keeps the latest response per request, and so does
+   * this). An effect rather than `onSerialize`, so the stamp is the response time and not the end of
+   * whatever else the render waited for. The lazy reads are not part of it: they are opt-in and kept
+   * out of page state.
+   */
+  private stampServerFetch(): void {
+    effect(() => {
+      if (this.linesResource.data() === undefined || this.feedResource.data() === undefined) {
+        return;
+      }
+      untracked(() => this.transferState.set(HOME_SERVER_FETCHED_AT, Date.now()));
+    });
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this._highlightTimer);
     this._highlightTimer = undefined;
@@ -1005,6 +1128,8 @@ export class HomeStore {
     this.lastWeekLinks();
     if (this.isBrowser) {
       void this.loadVoteOverlay();
+    } else {
+      this.stampServerFetch();
     }
   }
 
@@ -1055,14 +1180,8 @@ export class HomeStore {
    * beat deliberately does NOT (`reloadFirstPages`) — a chart that redraws every 30 seconds is noise,
    * and the service-day aggregate it draws barely changes inside one tick. */
   reloadAll(): void {
-    this.appendedEdges.set([]);
-    this.appendedHasNext.set(null);
-    this.appendedTotalCount.set(null);
-    this.nextCursor.set(null);
-    this.lastWeekAppendedEdges.set([]);
-    this.lastWeekAppendedHasNext.set(null);
-    this.lastWeekAppendedTotalCount.set(null);
-    this.lastWeekNextCursor.set(null);
+    this.today.reset();
+    this.lastWeek.reset();
     this.linesResource.reload();
     this.feedResource.reload();
     this.reloadLastWeekIfRequested();
@@ -1073,13 +1192,14 @@ export class HomeStore {
   /**
    * The poll beat's refresh (and the manual click's — the countdown control drives the same store
    * beat): re-reads page one of ALL THREE resources and bumps `linesRefreshTick` for the open line
-   * accordions.
+   * accordions. The incident lists behind the board's chips ride the same beat once a surface has
+   * asked for them (see {@link reloadIncidentsIfRequested}).
    *
    * Every appended-page signal is deliberately LEFT ALONE. Dropping them would be simplest and
    * would also be wrong at a 30-second cadence: the reader's Load More progress would be thrown
    * away every tick, and the first page's rows would be the only thing on screen. The overlap that
    * creates instead (a refetched page one can re-include a row an appended page already holds) is
-   * absorbed by the `dedupeEdges` merge in `edges`/`lastWeekEdges` — which is why the two pieces
+   * absorbed by the `dedupeEdges` merge in `PagedFeed` — which is why the two pieces
    * belong together and neither is optional.
    *
    * The flip side, stated so nobody reads the merge as a full reconciliation: a row DELETED server
@@ -1094,6 +1214,27 @@ export class HomeStore {
     this.linesRefreshTick.update((tick) => tick + 1);
     this.feedResource.reload();
     this.reloadLastWeekIfRequested();
+    this.reloadIncidentsIfRequested();
+  }
+
+  /**
+   * Re-reads the two incident lists behind the board's Notice and Planned works chips, for each one a
+   * surface has asked for. The beat's job is "the page is current": a chip that says an incident is
+   * running now must go away when it ends, next to line statuses that are redrawn every 30 seconds.
+   *
+   * Only an asked-for read is reloaded (an unrequested resource is inert, and the explicit gate makes
+   * that the stated contract). `reload()` keeps the last good list on screen while it runs, and neither
+   * read is part of `isRefreshing`, so the "Updating" label tracks the three page-critical reads only.
+   * `reloadAll()` leaves both alone: nothing it is called for (a submit, an edit, a report) changes an
+   * approved incident.
+   */
+  private reloadIncidentsIfRequested(): void {
+    if (this._incidentsRequested()) {
+      this.incidentsResource.reload();
+    }
+    if (this._plannedWorksRequested()) {
+      this.plannedWorksResource.reload();
+    }
   }
 
   /**
@@ -1107,69 +1248,17 @@ export class HomeStore {
     }
   }
 
-  /** Loads the next feed page through the same query with the last page's cursor. Coalesced by
-   * `loadingMore`; a no-op when there is no next page or no cursor.
-   *
-   * `HOME_FEED_COLLAPSE_VARS` is repeated here (not inherited from the resource) because a
-   * continuation page is a fresh request with its own variables: an uncollapsed page 2 appended to a
-   * collapsed page 1 would re-list every root and render members as loose rows. */
-  async loadMore(): Promise<void> {
-    const pageInfo = this.feedPageInfo();
-    const cursor = pageInfo?.endCursor ?? null;
-    if (this.loadingMore() || !pageInfo?.hasNextPage || !cursor) {
-      return;
-    }
-    this.loadingMore.set(true);
-    try {
-      const data = await this.graphql.request<FeedQueryData, FeedQueryVars>(FEED_QUERY, {
-        first: FEED_PAGE_SIZE,
-        after: cursor,
-        status: "LIVE",
-        currentServiceDayOnly: true,
-        ...HOME_FEED_COLLAPSE_VARS,
-        // The same conditional spread the resource uses, and for the same reason: a continuation
-        // page is a FRESH request with its own variables, so a cursor minted under one filter must
-        // not be continued under another (see `setLineFilter`).
-        ...this._lineFilterVars(),
-      });
-      const connection = data.publicSocialMediaLinks;
-      this.appendedEdges.update((prev) => [...prev, ...connection.edges]);
-      this.appendedHasNext.set(connection.pageInfo.hasNextPage);
-      this.appendedTotalCount.set(connection.totalCount);
-      this.nextCursor.set(connection.pageInfo.endCursor);
-    } finally {
-      this.loadingMore.set(false);
-    }
+  /** Loads the next feed page through the same query with the last page's cursor. Coalesced; a no-op
+   * when there is no next page or no cursor. The continuation is a fresh request that sends the
+   * window's whole variables again (collapse flag and line filter included) — see {@link todayVars}. */
+  loadMore(): Promise<void> {
+    return this.today.loadMore();
   }
 
-  /** Loads the next day-aligned last-week page through the same query with the last page's
-   * cursor. Coalesced by `lastWeekLoadingMore`; a no-op when there is no next page or no cursor.
-   * Collapses threads, like its first page (see `loadMore`). */
-  async loadMoreLastWeek(): Promise<void> {
-    const pageInfo = this.lastWeekPageInfo();
-    const cursor = pageInfo?.endCursor ?? null;
-    if (this.lastWeekLoadingMore() || !pageInfo?.hasNextPage || !cursor) {
-      return;
-    }
-    this.lastWeekLoadingMore.set(true);
-    try {
-      const data = await this.graphql.request<FeedQueryData, FeedQueryVars>(FEED_QUERY, {
-        first: LAST_WEEK_PAGE_SIZE,
-        after: cursor,
-        status: "LIVE",
-        lastWeekOnly: true,
-        alignPageToDay: true,
-        ...HOME_FEED_COLLAPSE_VARS,
-        ...this._lineFilterVars(),
-      });
-      const connection = data.publicSocialMediaLinks;
-      this.lastWeekAppendedEdges.update((prev) => [...prev, ...connection.edges]);
-      this.lastWeekAppendedHasNext.set(connection.pageInfo.hasNextPage);
-      this.lastWeekAppendedTotalCount.set(connection.totalCount);
-      this.lastWeekNextCursor.set(connection.pageInfo.endCursor);
-    } finally {
-      this.lastWeekLoadingMore.set(false);
-    }
+  /** Loads the next day-aligned last-week page through the same query with the last page's cursor.
+   * Coalesced like {@link loadMore}; collapses threads, like its first page. */
+  loadMoreLastWeek(): Promise<void> {
+    return this.lastWeek.loadMore();
   }
 
   /** Two authenticated reads — the today feed's first page and the last-week first page — merged
@@ -1229,42 +1318,25 @@ export class HomeStore {
     if (!this.auth.isLoggedIn()) {
       return;
     }
-    const token = await this.auth.idToken();
-    if (!token) {
+    // A gate, not a header: without a token both reads would be the render's again, so send none.
+    // A failed refresh rejects here, before either read, and reaches Sentry as an unhandled
+    // rejection of the constructor's `void this.loadVoteOverlay()`.
+    if (!(await this.auth.idToken())) {
       return;
     }
-    const headers = { "firebase-auth-key": token };
+    // The auth interceptor signs both reads; that token is the only thing they add to the render's.
     // allSettled, not all: if one read fails, the other's votes must still land in the overlay.
-    // A per-request failure is already surfaced by `GraphQLClient` (toast + Sentry), so there is
-    // nothing to rethrow — and swallowing it keeps the constructor's fire-and-forget
-    // `void this.loadVoteOverlay()` from producing an unhandled rejection.
+    // A GraphQL-level failure is already surfaced by `GraphQLClient` (toast + Sentry); a transport
+    // failure only leaves that read's votes out. Nothing is rethrown, so one failed read cannot
+    // turn the constructor's fire-and-forget call into an unhandled rejection.
     //
-    // 🔴 Neither variables object below spreads the feed's `lineId` filter, and that is the ONE
-    // documented asymmetry with the two resources. Do not "fix" it by copying the spread across:
-    // a filtered overlay is a NARROWER read than the render, which is the direction that loses
-    // votes (see the invariant above).
+    // 🔴 Neither read below adds the feed's `lineId` filter (`todayVars` / `lastWeekVars` do), and that
+    // is the ONE documented asymmetry with the two resources: they send the window constants as they
+    // are. Do not "fix" it by sending `todayVars()` instead: a filtered overlay is a NARROWER read
+    // than the render, which is the direction that loses votes (see the invariant above).
     const results = await Promise.allSettled([
-      this.graphql.request<FeedQueryData, FeedQueryVars>(
-        FEED_QUERY,
-        {
-          first: FEED_PAGE_SIZE,
-          status: "LIVE",
-          currentServiceDayOnly: true,
-          ...HOME_FEED_COLLAPSE_VARS,
-        },
-        headers,
-      ),
-      this.graphql.request<FeedQueryData, FeedQueryVars>(
-        FEED_QUERY,
-        {
-          first: LAST_WEEK_PAGE_SIZE,
-          status: "LIVE",
-          lastWeekOnly: true,
-          alignPageToDay: true,
-          ...HOME_FEED_COLLAPSE_VARS,
-        },
-        headers,
-      ),
+      this.graphql.request<FeedQueryData, FeedQueryVars>(FEED_QUERY, TODAY_FEED_VARS),
+      this.graphql.request<FeedQueryData, FeedQueryVars>(FEED_QUERY, LAST_WEEK_FEED_VARS),
     ]);
     const overlay: Record<string, number> = {};
     for (const result of results) {

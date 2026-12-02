@@ -1,5 +1,4 @@
 import type { SocialMediaLinkRow } from "../data/insiden-console.queries";
-import { canNest } from "../../../insiden/data/link-thread-selection.util";
 
 /** Width in pixels of ONE depth rail — which is also, because the rail STACK is
  *  the indent, the pixels a row is pushed right per level of conversation depth
@@ -235,44 +234,76 @@ export function siblingsOf(runs: LinkRuns, link: SocialMediaLinkRow): SocialMedi
  *  key anyway (a stale cache, a host that stopped selecting it) — and
  *  `strictNullChecks` is off, so the compiler would never report it. The profile
  *  surface's identical check is load-bearing for real there, where the field is
- *  genuinely optional. */
+ *  genuinely optional.
+ *
+ *  This is the WRITE path's gate (`reorderSiblings`, once per click). The per-row
+ *  buttons read the same answer from `sequencePlacesOf`. */
 export function runOrderIsKnown(runs: LinkRuns, link: SocialMediaLinkRow): boolean {
   return siblingsOf(runs, link).every((row) => typeof row.position === "number");
 }
 
-/** The row's own index in its sibling run — in the STORED order, because that is
- *  what `siblingsOf` returns — or -1 if it is not in the run (a row re-fetched out
- *  from under a click). Every move decision below is an index test against this
- *  one array, which is what keeps a button's enabled state and the payload that
- *  button produces in agreement. */
-export function siblingIndexOf(runs: LinkRuns, link: SocialMediaLinkRow): number {
-  return siblingsOf(runs, link).findIndex((row) => row.id === link.id);
+/** Where one row sits in its sibling run: its index in the STORED order, the run's
+ *  length, and whether every sibling arrived with a `position` (`runOrderIsKnown`
+ *  for the whole run). */
+export interface SequencePlace {
+  index: number;
+  length: number;
+  orderKnown: boolean;
+}
+
+/** What a row that is in no loaded run answers: not in the run (index -1), so
+ *  neither move is offered and both ends read as "already first / last". */
+const NOT_IN_RUN: SequencePlace = { index: -1, length: 0, orderKnown: true };
+
+/** Every loaded row's `SequencePlace`, built in ONE pass over the runs.
+ *
+ *  WHY A MAP AND NOT A SCAN PER ROW. The template asks `canMoveUp`, `canMoveDown`
+ *  and `moveBlockedReason` (twice) for every row on every change-detection pass,
+ *  and each used to scan the row's whole sibling run (`every`, `findIndex`). Every
+ *  ungrouped link sits in the ONE root run, so a pass over N rows was O(N²): about
+ *  255 ms at 2,000 rows and 1.9 s at 5,000, in the "Show all links" state where the
+ *  buttons are drawn. Built once per change to the loaded rows (`useLinksTree` holds
+ *  it in a `computed`), each answer is a lookup.
+ *
+ *  Same source as everything else about a run: the index comes from the run array
+ *  `groupRunsByParentId` sorted, so a button's enabled state, the reason on its
+ *  tooltip and the payload `reorderSiblings` builds from `siblingsOf` cannot
+ *  disagree about where a row sits. */
+export function sequencePlacesOf(runs: LinkRuns): Map<string, SequencePlace> {
+  const places = new Map<string, SequencePlace>();
+  for (const run of runs.values()) {
+    const orderKnown = run.every((row) => typeof row.position === "number");
+    run.forEach((row, index) => places.set(row.id, { index, length: run.length, orderKnown }));
+  }
+  return places;
+}
+
+function placeOf(places: ReadonlyMap<string, SequencePlace>, link: SocialMediaLinkRow) {
+  return places.get(link.id) ?? NOT_IN_RUN;
 }
 
 /** Offered at every row except the head of its run. A one-row run disables both
  *  directions, which is the common case for an ungrouped link: there is no
  *  sequence to put it in. */
 export function canMoveUp(
-  runs: LinkRuns,
+  places: ReadonlyMap<string, SequencePlace>,
   link: SocialMediaLinkRow,
   queueIsComplete: boolean,
 ): boolean {
-  return queueIsComplete && runOrderIsKnown(runs, link) && siblingIndexOf(runs, link) > 0;
+  const place = placeOf(places, link);
+  return queueIsComplete && place.orderKnown && place.index > 0;
 }
 
 /** Offered at every row except the tail of its run — the mirror of `canMoveUp`,
  *  kept as its own function so the template never computes an index to decide a
  *  disabled state. */
 export function canMoveDown(
-  runs: LinkRuns,
+  places: ReadonlyMap<string, SequencePlace>,
   link: SocialMediaLinkRow,
   queueIsComplete: boolean,
 ): boolean {
-  if (!queueIsComplete || !runOrderIsKnown(runs, link)) {
-    return false;
-  }
-  const index = siblingIndexOf(runs, link);
-  return index >= 0 && index < siblingsOf(runs, link).length - 1;
+  const place = placeOf(places, link);
+  return queueIsComplete && place.orderKnown && place.index >= 0 && place.index < place.length - 1;
 }
 
 /** Why a sequence action is off, as copy for the disabled button's tooltip, or
@@ -286,7 +317,7 @@ export function canMoveDown(
  *  or a future template that wants to show a disabled button again gets the honest
  *  reason instead of a `null` title on a control that cannot work. */
 export function moveBlockedReason(
-  runs: LinkRuns,
+  places: ReadonlyMap<string, SequencePlace>,
   link: SocialMediaLinkRow,
   direction: "up" | "down",
   queueIsComplete: boolean,
@@ -294,15 +325,15 @@ export function moveBlockedReason(
   if (!queueIsComplete) {
     return "Reordering needs every link loaded — a filtered page may be missing siblings of this link, and a partial sequence would push the hidden ones to the end of the conversation. Use “Show all links”.";
   }
-  if (!runOrderIsKnown(runs, link)) {
+  const place = placeOf(places, link);
+  if (!place.orderKnown) {
     // Direction-agnostic on purpose: the whole run is unorderable, so neither of
     // its ends can honestly be named — "already first" would be a claim about an
     // order this queue cannot read.
     return "Can't reorder this conversation yet: one of these links arrived without its stored order (`position`), so the sequence they are in is unknown and reordering it would write a guess.";
   }
-  const index = siblingIndexOf(runs, link);
   const atEnd =
-    direction === "up" ? index <= 0 : index < 0 || index >= siblingsOf(runs, link).length - 1;
+    direction === "up" ? place.index <= 0 : place.index < 0 || place.index >= place.length - 1;
   if (!atEnd) {
     return null;
   }
@@ -314,22 +345,34 @@ export function moveBlockedReason(
 /** May the ticked rows be nested under this row? ONE tick is enough — see `canNest`
  *  for why the target mode differs from the no-target grouping minimum. The target
  *  itself being ticked stays a cycle the server rejects wholesale, so it is refused
- *  here rather than sent. */
-export function canNestUnder(selectedIds: readonly string[], link: SocialMediaLinkRow): boolean {
-  return canNest(selectedIds) && !selectedIds.includes(link.id);
+ *  here rather than sent.
+ *
+ *  `nestReady` is `canNest(selection)`, answered once per change to the selection by the
+ *  host (`nestSelectionReady`), and `selected` is the same ticks as a Set: this runs for
+ *  every row on every change-detection pass, so the selection is not scanned (`includes`)
+ *  or copied (`canNest` builds a Set) per row — that made a pass O(rows x ticked), the
+ *  whole queue squared once Select all has ticked it. */
+export function canNestUnder(
+  nestReady: boolean,
+  selected: ReadonlySet<string>,
+  link: SocialMediaLinkRow,
+): boolean {
+  return nestReady && !selected.has(link.id);
 }
 
 /** Why Nest-under is off, or `null` when it is available. Both reasons are
  *  things the server would REJECT THE WHOLE CALL for, so the copy names them
- *  rather than showing a dead button. */
+ *  rather than showing a dead button. `nestReady` and `selected` are as for
+ *  `canNestUnder`. */
 export function nestBlockedReason(
-  selectedIds: readonly string[],
+  nestReady: boolean,
+  selected: ReadonlySet<string>,
   link: SocialMediaLinkRow,
 ): string | null {
-  if (selectedIds.includes(link.id)) {
+  if (selected.has(link.id)) {
     return "This link is ticked too — nesting a selection under one of its own links is a cycle, and the whole call is rejected.";
   }
-  if (!canNest(selectedIds)) {
+  if (!nestReady) {
     return "Tick a link first — the ticked links become the direct children of this one.";
   }
   return null;
@@ -431,4 +474,51 @@ export function renderedLinksOf(
     }
   }
   return rendered;
+}
+
+/** Would the public see this row, judged on the row alone? Mirrors the backend's
+ *  `is_publicly_visible` (`incident/services/social_link_visibility.py`): not HIDDEN, and not an
+ *  unapproved automated capture. A community link awaiting approval IS visible. */
+export function isPubliclyVisible(link: SocialMediaLinkRow): boolean {
+  return link.status !== "HIDDEN" && !(link.isAutomated && link.status === "PENDING_APPROVAL");
+}
+
+/** `rows` with the loaded ancestors' `sublinkCount` brought in line with a write that turned
+ *  `before` into `after`, so a single-row write can patch the row instead of refetching the queue.
+ *
+ *  `sublinkCount` counts a node's PUBLICLY VISIBLE descendants, and a hidden row takes everything
+ *  below it out of an ancestor's count. So a write that flips whether the public can see the row
+ *  moves the count of every ancestor that reached it, by the row and its own visible subtree:
+ *  `1 + sublinkCount`, the row's own count not depending on its own visibility. The walk starts at
+ *  the parent and stops after the first ancestor the public cannot see: that ancestor still counts
+ *  the row, but its own ancestors no longer reach it. A write that leaves visibility alone (a
+ *  completion, a community link's approval) returns `rows` untouched.
+ *
+ *  shortcut: the walk also stops at the first ancestor that is not loaded (a filtered queue), so a
+ *  loaded ancestor above that gap keeps a stale count until the next load; upgrade by refetching
+ *  when the chain leaves the loaded rows, if that ever matters. */
+export function withAncestorCountsAdjusted(
+  rows: readonly SocialMediaLinkRow[],
+  before: SocialMediaLinkRow,
+  after: SocialMediaLinkRow,
+): readonly SocialMediaLinkRow[] {
+  const wasVisible = isPubliclyVisible(before);
+  if (wasVisible === isPubliclyVisible(after)) {
+    return rows;
+  }
+  const delta = (wasVisible ? -1 : 1) * (1 + after.sublinkCount);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const shifted = new Set<string>();
+  let cursorId = after.parentId;
+  while (cursorId && cursorId !== after.id && byId.has(cursorId) && !shifted.has(cursorId)) {
+    shifted.add(cursorId);
+    const ancestor = byId.get(cursorId);
+    if (!ancestor || !isPubliclyVisible(ancestor)) {
+      break;
+    }
+    cursorId = ancestor.parentId;
+  }
+  return rows.map((row) =>
+    shifted.has(row.id) ? { ...row, sublinkCount: Math.max(0, row.sublinkCount + delta) } : row,
+  );
 }

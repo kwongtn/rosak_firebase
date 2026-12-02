@@ -6,15 +6,17 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
+  untracked,
   viewChild,
 } from "@angular/core";
 
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
-import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../core/routing/revalidate-on-return";
+import { queryParamForWrite, writeQueryParams } from "../../../core/url-state/query-param.util";
 import { resolveAdSlot } from "../../../core/ads/ads.config";
 import { HlmBadge } from "../../../ui/badge/badge";
 import { HlmButton } from "../../../ui/button/button";
@@ -24,13 +26,9 @@ import { AdSlotComponent } from "../../../ui/ad-slot/ad-slot.component";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { LineStatusBadge } from "../../../domain-ui/line-status-badge/line-status-badge";
 import { VehicleStatus } from "../../../core/graphql/types";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
-import { isSpottingLineRoute } from "../data/spotting-route-patterns";
-import {
-  VEHICLE_TYPES_QUERY,
-  VehicleTypesQueryData,
-  VehicleTypesQueryVars,
-} from "../data/spotting.queries";
+import { lineRouteOf } from "../data/spotting-route-patterns";
 import { FleetSummaryComponent } from "./fleet-summary/fleet-summary.component";
 import { LineStatusBoardComponent } from "./line-status-board/line-status-board.component";
 import { LineSwitcherComponent } from "./line-switcher/line-switcher.component";
@@ -140,9 +138,9 @@ function isSortColumn(value: string | null): value is SortColumn {
         </div>
       </div>
 
-      @if (vehicleTypesResource.hasError()) {
+      @if (vehicleTypesResource().hasError()) {
         <app-retry-banner
-          [resource]="vehicleTypesResource"
+          [resource]="vehicleTypesResource()"
           message="Couldn't load this line's fleet."
         />
       } @else {
@@ -164,21 +162,41 @@ function isSortColumn(value: string | null): value is SortColumn {
 
           <div class="flex flex-col gap-6">
             @for (vehicleType of _vehicleTypes(); track vehicleType.id) {
-              <app-vehicle-list
-                [vehicleType]="vehicleType"
-                [statusFilter]="statusFilter()"
-                [sortColumn]="sortColumn()"
-                [sortDirection]="sortDirection()"
-                [stickyOffset]="vehicleListStickyTop()"
-                (statusSelected)="statusFilter.set($event)"
-                (sortChanged)="onSortChanged($event)"
-              />
-              @if ($index === 0) {
+              @if ($first) {
+                <app-vehicle-list
+                  [vehicleType]="vehicleType"
+                  [statusFilter]="statusFilter()"
+                  [sortColumn]="sortColumn()"
+                  [sortDirection]="sortDirection()"
+                  [stickyOffset]="vehicleListStickyTop()"
+                  (statusSelected)="statusFilter.set($event)"
+                  (sortChanged)="onSortChanged($event)"
+                />
                 <app-ad-slot
                   [slotId]="lineOverviewBetweenTypesSlotId"
                   [minHeightPx]="250"
                   [label]="'Advertisement'"
                 />
+              } @else {
+                <!-- Every type below the first renders at the first idle moment after
+                                 hydration, so the server HTML and the hydration pass carry the
+                                 first roster only (a long fleet is 100+ vehicles) while in-page
+                                 find still reaches every vehicle soon after load. Not "on
+                                 viewport": its trigger adds 1.6 kB to the initial bundle for a
+                                 list that idle renders a moment later anyway. -->
+                @defer (on idle) {
+                  <app-vehicle-list
+                    [vehicleType]="vehicleType"
+                    [statusFilter]="statusFilter()"
+                    [sortColumn]="sortColumn()"
+                    [sortDirection]="sortDirection()"
+                    [stickyOffset]="vehicleListStickyTop()"
+                    (statusSelected)="statusFilter.set($event)"
+                    (sortChanged)="onSortChanged($event)"
+                  />
+                } @placeholder {
+                  <div hlmSkeleton class="h-40 w-full rounded-xl"></div>
+                }
               }
             }
           </div>
@@ -202,44 +220,53 @@ export class LineOverviewPage {
   private readonly isBrowser = injectIsBrowser();
 
   protected readonly _line = computed(() => this.linesStore.lineById(this.lineId()));
-  protected readonly statusFilter = signal<VehicleStatus | null>(null);
+  /** Resets to "no filter" on every line change: a filter must not silently carry over and hide
+   * vehicles on a line the user hasn't looked at yet. */
+  protected readonly statusFilter = linkedSignal<string, VehicleStatus | null>({
+    source: this.lineId,
+    computation: () => null,
+  });
 
-  /** Sort state for every vehicle-type table on this line, all kept in lockstep — see
-   * VehicleListComponent's own doc comment on `sortColumn`/`sortDirection`. URL-synced (`sort`/
-   * `dir` query params) so a sorted view is deep-linkable and survives a reload, but the params
-   * only ever appear once the user actually changes the sort away from the default; see the two
-   * effects below for the read (URL → signal) and write (signal → URL) halves of that sync. */
-  protected readonly sortColumn = signal<SortColumn>(DEFAULT_SORT_COLUMN);
-  protected readonly sortDirection = signal<SortDirection>(DEFAULT_SORT_DIRECTION);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     initialValue: this.route.snapshot.queryParamMap,
   });
+  /** Sort state for every vehicle-type table on this line, all kept in lockstep — see
+   * VehicleListComponent's own doc comment on `sortColumn`/`sortDirection`. Derived from the
+   * `sort`/`dir` query params (the URL is the only source of truth), so a sorted view is
+   * deep-linkable, survives a reload and follows back/forward and the nav chips' `preserve`/reset
+   * handling. A missing or unrecognized value reads as the default, which is what makes "no query
+   * params" and "the default sort" the same state. SSR-safe: pure param parsing. `onSortChanged`
+   * is the write half. */
+  protected readonly sortColumn = computed<SortColumn>(() => {
+    const sort = this.queryParamMap().get("sort");
+    return isSortColumn(sort) ? sort : DEFAULT_SORT_COLUMN;
+  });
+  protected readonly sortDirection = computed<SortDirection>(() =>
+    this.queryParamMap().get("dir") === "desc" ? "desc" : DEFAULT_SORT_DIRECTION,
+  );
 
-  protected readonly vehicleTypesResource = graphqlResource<
-    VehicleTypesQueryData,
-    VehicleTypesQueryVars
-  >(() => ({
-    query: VEHICLE_TYPES_QUERY,
-    variables: { lineId: this.lineId() },
-  }));
+  private readonly fleetStore = inject(SpottingFleetStore);
+
+  /** This line's fleet read, shared with the details and vehicle pages (see `SpottingFleetStore`). */
+  protected readonly vehicleTypesResource = computed(() => this.fleetStore.forLine(this.lineId()));
 
   protected readonly _vehicleTypes = computed(
-    () => this.vehicleTypesResource.data()?.vehicleTypes ?? [],
+    () => this.vehicleTypesResource().data()?.vehicleTypes ?? [],
   );
 
   /** Whether the stat cards / Total chip row should show skeletons instead of real (or
-   * zeroed-out) values — deliberately *not* `vehicleTypesResource.isLoading()`: that only
-   * ever reports `true` for this resource's very first fetch (see `graphqlResource`'s own
-   * doc comment), so it stays `false` on every later fetch too, e.g. this page re-mounting
-   * for a different `lineId`. Gating on that left the stat cards briefly rendering `0`/`—`
+   * zeroed-out) values — deliberately *not* `vehicleTypesResource().isLoading()`: that only
+   * ever reports `true` for a resource's very first fetch (see `graphqlResource`'s own
+   * doc comment), so it stays `false` on every later fetch too, e.g. a reload or a retry after
+   * a failure. Gating on that left the stat cards briefly rendering `0`/`—`
    * (computed from an empty `_vehicleTypes()`) rather than skeletons whenever the resource
    * hadn't ever-loaded-before but also wasn't in its very first fetch. `resource.data()`
-   * itself is cleared back to `undefined` synchronously the moment the request's variables
-   * actually change, so checking for its absence — same pattern as the vehicle-spotting
-   * grid's `isAwaitingCurrentView` — is what actually tracks "no data for what's currently
-   * asked for yet", not just "has this resource ever loaded before". */
+   * is `undefined` until the shown line's fleet has loaded (another line is another resource
+   * in `SpottingFleetStore`), so checking for its absence — same pattern as the
+   * vehicle-spotting grid's `isAwaitingCurrentView` — is what actually tracks "no data for
+   * what's currently asked for yet", not just "has this resource ever loaded before". */
   protected readonly _isAwaitingCurrentView = computed(
-    () => !this.vehicleTypesResource.data() && !this.vehicleTypesResource.hasError(),
+    () => !this.vehicleTypesResource().data() && !this.vehicleTypesResource().hasError(),
   );
 
   /** Drives the desktop fleet-summary merge into the sticky line-name row (see the template) —
@@ -264,50 +291,12 @@ export class LineOverviewPage {
 
   constructor() {
     // Revalidate silently on return; the keep-alive page retains its existing data.
-    revalidateOnReturn(isSpottingLineRoute, () => this.vehicleTypesResource.reload());
-
-    // Clear the status filter when navigating to a different line — it shouldn't silently
-    // carry over and hide vehicles on a line the user hasn't looked at yet.
-    effect(() => {
-      this.lineId();
-      this.statusFilter.set(null);
-    });
-
-    // URL → signal: read `sort`/`dir` out of the query params on every navigation (initial
-    // load, a deep link, browser back/forward, or the desktop nav chips' own `preserve`/reset
-    // handling below) rather than just once — an unrecognized/missing value on either falls
-    // back to the shared default, which is what makes "no query params" and "the default sort"
-    // the same state. SSR-safe (pure param parsing, no browser APIs), unlike the write-back
-    // effect below.
-    effect(() => {
-      const params = this.queryParamMap();
-      const sort = params.get("sort");
-      this.sortColumn.set(isSortColumn(sort) ? sort : DEFAULT_SORT_COLUMN);
-      this.sortDirection.set(params.get("dir") === "desc" ? "desc" : DEFAULT_SORT_DIRECTION);
-    });
-
-    // Signal → URL: mirrors a user-driven sort change into `sort`/`dir` query params, omitting
-    // whichever half already matches the default so a still-default sort never shows up in the
-    // URL at all. `replaceUrl` keeps every column click from piling up its own back-button stop.
-    // Browser-only — see the existing not-found redirect below for why a *reactive* navigate()
-    // during SSR is a known hang, not just an unnecessary one; this would otherwise fire on the
-    // very first render pass too.
-    effect(() => {
-      const column = this.sortColumn();
-      const direction = this.sortDirection();
-      if (!this.isBrowser) {
-        return;
-      }
-      this.router.navigate([], {
-        relativeTo: this.route,
-        queryParams: {
-          sort: column === DEFAULT_SORT_COLUMN ? null : column,
-          dir: direction === DEFAULT_SORT_DIRECTION ? null : direction,
-        },
-        queryParamsHandling: "merge",
-        replaceUrl: true,
-      });
-    });
+    revalidateOnReturn(lineRouteOf(this.lineId), () =>
+      this.fleetStore.refreshIfStale(this.lineId()),
+    );
+    // The fleet read of a line this page starts to show (its first, or another one) may already be
+    // in the store and old: show it at once and ask again behind it.
+    effect(() => this.fleetStore.refreshIfStale(this.lineId()));
 
     // Top rootMargin = vehicle-list's own sticky offset (nav + this page's sticky row,
     // *measured*, not guessed — see stickyBarHeight above). That shifts the observer's
@@ -385,18 +374,33 @@ export class LineOverviewPage {
         // first-line redirect, which fires before any content renders and works fine).
         // Deferring to the client means a direct hit on a stale link renders blank during
         // SSR and redirects immediately on hydration instead of hanging indefinitely.
-        const fallback = this.linesStore.firstLineId();
-        this.toast.error("Line not found", "Showing the first available line instead.");
-        if (fallback) {
-          this.router.navigate(["/spotting", fallback], { replaceUrl: true });
-        }
+        // untracked: toast.error() reads, then rewrites, the toast list. Tracked, that write
+        // re-runs this effect, which raises another toast, forever — the tab freezes solid.
+        untracked(() => {
+          const fallback = this.linesStore.firstLineId();
+          this.toast.error("Line not found", "Showing the first available line instead.");
+          if (fallback) {
+            this.router.navigate(["/spotting", fallback], { replaceUrl: true });
+          }
+        });
       }
     });
   }
 
+  /** Signal → URL: writes a user-driven sort change into `sort`/`dir`, omitting whichever half
+   * matches the default so a default sort never shows in the URL, and replacing the history entry
+   * so column clicks don't pile up back-button stops. `sortColumn`/`sortDirection` follow once the
+   * navigation lands. Browser-only (`writeQueryParams`' guard), like the not-found redirect above. */
   protected onSortChanged(change: SortChange): void {
-    this.sortColumn.set(change.column);
-    this.sortDirection.set(change.direction);
+    writeQueryParams(
+      this.router,
+      this.route,
+      {
+        sort: queryParamForWrite(change.column, DEFAULT_SORT_COLUMN),
+        dir: queryParamForWrite(change.direction, DEFAULT_SORT_DIRECTION),
+      },
+      this.isBrowser,
+    );
   }
 
   protected onSwitchLine(lineId: string): void {

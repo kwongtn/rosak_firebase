@@ -39,10 +39,13 @@ function stubMatchMedia(matches: boolean): void {
       [showMethodologyLink]="showMethodologyLink()"
       [iconPosition]="iconPosition()"
       [triggerClasses]="triggerClasses()"
+      [extraTpl]="extra"
     >
       <span data-testid="trigger-content">Reliability</span>
-      <span popoverExtra data-testid="popover-extra">Updated hourly</span>
     </app-info-popover>
+    <ng-template #extra>
+      <span data-testid="popover-extra">Updated hourly</span>
+    </ng-template>
   `,
 })
 class InfoPopoverHost {
@@ -703,7 +706,7 @@ describe("InfoPopover", () => {
     expect(host().querySelector('[data-testid="custom-popover-panel"]')).not.toBeNull();
   });
 
-  it("projects trigger content into the button and extras into the panel", async () => {
+  it("projects trigger content into the button and stamps the extras template into the panel", async () => {
     stubMatchMedia(false);
     await render();
 

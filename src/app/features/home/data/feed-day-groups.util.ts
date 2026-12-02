@@ -1,6 +1,11 @@
-import { formatDate } from "@angular/common";
-
+import { klDateKey } from "../../../core/time/kl-date";
+import {
+  linkDateKey,
+  linkDayLabel,
+  linkDisplayInstant,
+} from "../../insiden/data/link-day-group.util";
 import { FeedLink } from "./home-feed-items";
+import { incidentDayLabel } from "./incident-notices.util";
 
 export interface FeedDayGroup {
   key: string;
@@ -8,38 +13,21 @@ export interface FeedDayGroup {
   links: FeedLink[];
 }
 
-/** LOCAL calendar-day key (YYYY-MM-DD) of a parsed date. Local — not UTC like
- * `insiden/link-day-group.util` — because the home feed's timestamps are naive
- * Asia/Kuala_Lumpur datetimes (backend `USE_TZ=False`), so their local fields already carry the
- * MY calendar day. */
-function localDayKey(date: Date): string {
-  const pad2 = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
-
-/** Whole calendar days between `date`'s local midnight and `now`'s local midnight. */
-function calendarDaysAgo(date: Date, now: Date): number {
-  const from = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  return Math.round((to - from) / 86_400_000);
-}
-
-function dayLabel(date: Date, now: Date): string {
-  const days = calendarDaysAgo(date, now);
-  if (days === 0) {
-    return "Today";
-  }
-  if (days === 1) {
-    return "Yesterday";
-  }
-  return formatDate(date, "EEE, d MMM", "en-US");
+/** "Today" / "Yesterday" for the Kuala Lumpur days around `todayKey`, else the day as `Thu, 22 Oct`,
+ * or "" for an unreadable key. It reads the two day keys and never a `Date`, so no zone moves it. */
+function dayLabel(key: string, todayKey: string): string {
+  return linkDayLabel(key, todayKey) || (incidentDayLabel(key, "EEE, d MMM") ?? "");
 }
 
 /**
- * Groups links (already `occurredAt DESC, id DESC` from the backend) into local calendar-day
- * buckets. A day's links merge into one group even when interleaved, preserving first-encounter
- * (newest-first) order; a day with no links never appears. Labels: "Today" / "Yesterday" /
- * `EEE, d MMM`.
+ * Groups links (already `occurredAt DESC, id DESC` from the backend) into Kuala Lumpur
+ * calendar-day buckets. A day's links merge into one group even when interleaved, preserving
+ * first-encounter (newest-first) order; a day with no links never appears. Labels: "Today" /
+ * "Yesterday" / `EEE, d MMM`.
+ *
+ * Every day here is a Kuala Lumpur day, the frame the backend writes its naive datetimes in: the
+ * bucket key is `linkDateKey` of the link's instant, and `todayKey` defaults to `klDateKey()`, so the
+ * UTC SSR server and a browser in any zone agree on which group is Today.
  *
  * The bucket key is the DISPLAYED instant — `occurredAt ?? created`, the same value
  * `app-link-card` shows — not `created`. This has to agree with the ordering: the backend sorts the
@@ -50,19 +38,20 @@ function dayLabel(date: Date, now: Date): string {
  * uses: `occurredAt` is optional on `LinkCardItem` because it is selected per document, so a host
  * or fixture without it must still group, not produce an unparseable `Invalid Date` bucket.
  *
- * Pure and deterministic — the caller supplies `now` (defaults to the real clock) so specs and
- * SSR both pin the reference day.
+ * Pure and deterministic — the caller supplies `todayKey` (the real Kuala Lumpur day by default) so
+ * specs and SSR both pin the reference day.
  */
-export function groupFeedLinksByDay(links: FeedLink[], now: Date = new Date()): FeedDayGroup[] {
+export function groupFeedLinksByDay(
+  links: FeedLink[],
+  todayKey: string = klDateKey(),
+): FeedDayGroup[] {
   const groups: FeedDayGroup[] = [];
   const byKey = new Map<string, FeedDayGroup>();
   for (const link of links) {
-    const date = new Date(link.occurredAt ?? link.created);
-    const valid = !Number.isNaN(date.getTime());
-    const key = valid ? localDayKey(date) : "";
+    const key = linkDateKey(linkDisplayInstant(link));
     let group = byKey.get(key);
     if (!group) {
-      group = { key, label: valid ? dayLabel(date, now) : "", links: [] };
+      group = { key, label: dayLabel(key, todayKey), links: [] };
       byKey.set(key, group);
       groups.push(group);
     }

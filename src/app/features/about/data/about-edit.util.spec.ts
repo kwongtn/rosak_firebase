@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SPEC_ZONES } from "../../../../testing/naive-myt";
 import { Personnel, Project, PublicAboutDocument } from "./about.model";
 import {
   draftFromDoc,
@@ -299,5 +300,58 @@ describe("formatPersonPeriod", () => {
 
   it("is empty when there is no period", () => {
     expect(formatPersonPeriod({ startDate: "", endDate: "" }, NOW)).toBe("");
+  });
+});
+
+/** The SSR server (UTC), a Malaysian browser, and a rider in Tokyo, an hour ahead of Kuala Lumpur. */
+const ZONES = [...SPEC_ZONES, "Asia/Tokyo"] as const;
+/** `getTimezoneOffset()` on 1 October 2026 in each zone of the matrix. */
+const OFFSET_MINUTES: Record<(typeof ZONES)[number], number> = {
+  UTC: 0,
+  "Asia/Kuala_Lumpur": -480,
+  "Asia/Tokyo": -540,
+};
+
+/**
+ * A tenure with no end month runs to the current month, and the month turns at 00:00 Kuala Lumpur
+ * for everyone. Read with the runtime zone's calendar it turned at 08:00 on the UTC server and an
+ * hour early for a rider in Tokyo.
+ */
+describe.each(ZONES)("formatElapsed across the Kuala Lumpur month turn in TZ=%s", (zone) => {
+  beforeAll(() => {
+    vi.stubEnv("TZ", zone);
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** The first instant of November in Kuala Lumpur, and the last millisecond before it. */
+  const NOVEMBER_BEGINS = new Date("2026-10-31T16:00:00.000Z");
+  const LAST_OF_OCTOBER = new Date("2026-10-31T15:59:59.999Z");
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(OFFSET_MINUTES[zone]);
+  });
+
+  it("counts the new month from 00:00 Kuala Lumpur on the 1st", () => {
+    expect(formatElapsed("2024-01", "", NOVEMBER_BEGINS)).toBe("2 years 10 months");
+    expect(formatElapsed("2026-10", "", NOVEMBER_BEGINS)).toBe("1 month");
+  });
+
+  it("keeps the old month to the last millisecond before that", () => {
+    expect(formatElapsed("2024-01", "", LAST_OF_OCTOBER)).toBe("2 years 9 months");
+    expect(formatElapsed("2026-10", "", LAST_OF_OCTOBER)).toBe("Less than a month");
+  });
+
+  it("composes the same tenure after the month turn", () => {
+    expect(formatPersonPeriod({ startDate: "2024-01", endDate: "" }, NOVEMBER_BEGINS)).toBe(
+      "Jan 2024 - Present · 2 years 10 months",
+    );
+  });
+
+  it("leaves a tenure with an end month alone", () => {
+    expect(formatElapsed("2024-01", "2025-04", NOVEMBER_BEGINS)).toBe("1 year 3 months");
   });
 });

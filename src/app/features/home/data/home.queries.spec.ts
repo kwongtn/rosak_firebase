@@ -3,8 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
+import { METHODOLOGY_CONSTANTS } from "../../../core/methodology/methodology.constants";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { LinkSheetService } from "../../insiden/data/link-sheet.service";
 import { LinkFormComponent } from "../../insiden/link-form/link-form.component";
@@ -23,9 +25,17 @@ import {
   SUBMIT_FEED_LINK_MUTATION,
   UPVOTE_SOCIAL_MEDIA_LINK_MUTATION,
 } from "./home-feed-mutations.queries";
-import { FEED_QUERY } from "./home-feed.queries";
-import { LINES_STATUS_HISTORY_QUERY, NETWORK_STATUS_HISTORY_QUERY } from "./home-history.queries";
-import { HOME_RECENT_INCIDENT_VARS, HOME_RECENT_INCIDENTS_QUERY } from "./home-incidents.queries";
+import { FEED_QUERY, OFFICIAL_NOTICES_QUERY } from "./home-feed.queries";
+import {
+  LINES_STATUS_HISTORY_QUERY,
+  LINE_STATUS_WEEK_PROFILE_QUERY,
+  NETWORK_STATUS_HISTORY_QUERY,
+} from "./home-history.queries";
+import {
+  HOME_PLANNED_WORKS_VARS,
+  HOME_RECENT_INCIDENT_VARS,
+  HOME_RECENT_INCIDENTS_QUERY,
+} from "./home-incidents.queries";
 
 /* ---------------------------------------------------------------------- *
  * Why this file parses the document instead of trusting the types
@@ -42,158 +52,29 @@ import { HOME_RECENT_INCIDENT_VARS, HOME_RECENT_INCIDENTS_QUERY } from "./home-i
  *      like a `FeedLinkSublinkLevel3`, and TypeScript cannot see the string that
  *      populates it. Every fixture in the repo would keep passing, and a 3-level
  *      conversation would silently render 2.
- *   2. Substring matching is useless here. `FEED_QUERY` explains its own decisions in
- *      `#` prose that NAMES the fields — "sublinkCount", "parentId", "vehicles" — so
- *      `expect(doc).toContain("sublinks")` passes on a comment alone. Parsing the
- *      selection set and keeping only bare identifiers drops the comments, the arguments,
- *      and the sibling `cursor`/`pageInfo` selections in one pass.
+ *   2. Substring matching is useless here. A field name also turns up in the arguments and
+ *      in the sibling `cursor`/`pageInfo` selections, so `expect(doc).toContain("sublinks")`
+ *      cannot say which selection it found. (The document's `#` prose, which NAMES the fields,
+ *      is stripped by `gql` before the exported text is built.) `selectedUnder`
+ *      (`src/testing/graphql-selection.ts`) parses the document and answers the field names
+ *      under a path, which drops the arguments and the siblings in one pass and reaches any
+ *      depth, `sublinks` chain included; a path the document does not select throws.
  *   3. A fixture cannot catch this. A hand-written fixture can invent any field it likes;
  *      the server will simply never send it. The only thing that knows what the server
  *      sends is the document.
  */
 
-/** One parsed selection set: the bare field names at this level, plus each named
- *  sub-selection parsed the same way so a caller can descend into `sublinks`. */
-interface SelectionSet {
-  /** Every field named at this level, including the ones that carry a sub-selection
-   *  (`lines`, `sublinks`, ...) — the shape the flat hosts' parsers produce. */
-  fields: string[];
-  /** Field name -> its own parsed selection set. Absent for a scalar field. */
-  nested: Record<string, SelectionSet>;
-}
-
-/** Drops every `#` comment line.
- *
- *  GraphQL's `#` comment runs to end of line, so these documents put one `#` at the
- *  start of each line of a block — which is what makes whole-line stripping correct here.
- *  A TRAILING `#` on a line of selection would defeat it, and stripping must happen
- *  BEFORE brace counting or the prose's own `{` characters unbalance the walk. */
-function withoutComments(document: string): string {
-  return document
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
-}
-
-/** Index of the `}` that closes the `{` whose body starts at `bodyStart`. Counts braces so
- *  a nested sub-selection (`voteBreakdown { ... }`) cannot end the walk early. */
-function closingBraceIndex(document: string, bodyStart: number): number {
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < document.length && depth > 0) {
-    const ch = document[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return cursor - 1;
-}
-
-/** Parses one GraphQL selection set body — the text BETWEEN a pair of braces — into its field
- *  names and recursively-parsed sub-selections.
- *
- *  Deliberately a scanner, not a parser: a selection set contains only `name`,
- *  `name { ... }` and (on the arguments above it) parenthesised lists, and the only nesting
- *  that matters here is the `sublinks` chain. Anything unrecognised is stepped over rather
- *  than guessed at, which is safe because a field this misses surfaces as a missing
- *  assertion below, never as a silent pass. */
-function parseSelectionSet(body: string): SelectionSet {
-  const fields: string[] = [];
-  const nested: Record<string, SelectionSet> = {};
-  const NAME = /^([A-Za-z_][A-Za-z0-9_]*)[ \t\r\n]*/;
-  let cursor = 0;
-  while (cursor < body.length) {
-    const match = NAME.exec(body.slice(cursor));
-    if (!match) {
-      cursor++;
-      continue;
-    }
-    const name = match[1];
-    cursor += match[0].length;
-    fields.push(name);
-
-    // A `{` with only whitespace (or a separating comma) between it and the name makes this
-    // a sub-selection rather than a scalar.
-    const ahead = /^[ \t\r\n]*/.exec(body.slice(cursor));
-    const gap = ahead ? ahead[0].length : 0;
-    const next = body[cursor + gap];
-    if (next === "{") {
-      const innerStart = cursor + gap + 1;
-      const innerEnd = closingBraceIndex(body, innerStart);
-      nested[name] = parseSelectionSet(body.slice(innerStart, innerEnd));
-      cursor = innerEnd + 1;
-    } else if (next === ",") {
-      cursor += gap + 1;
-    }
-  }
-  return { fields, nested };
-}
-
-/** The selection set hanging off `<parent> { ... }` in a comment-stripped document. */
-function selectionUnder(rawDocument: string, parent: string): SelectionSet {
-  const document = withoutComments(rawDocument);
-  const marker = `${parent} {`;
-  const open = document.indexOf(marker);
-  if (open < 0) {
-    throw new Error(`no "${marker}" selection in the document`);
-  }
-  const bodyStart = open + marker.length;
-  return parseSelectionSet(document.slice(bodyStart, closingBraceIndex(document, bodyStart)));
-}
-
-/** `selectionUnder` for a root field that takes ARGUMENTS.
- *
- *  `selectionUnder`'s marker is the literal `"<field> {"`, which a mutation root field with a
- *  variable argument (`upvoteSocialMediaLink(socialMediaLinkId: $id) {`) never produces. */
-function selectionUnderArgs(rawDocument: string, field: string): SelectionSet {
-  const document = withoutComments(rawDocument);
-  const match = new RegExp(`\\b${field}\\s*(\\([^)]*\\))?\\s*\\{`).exec(document);
-  if (!match) {
-    throw new Error(`no "${field}" selection in the document`);
-  }
-  const bodyStart = match.index + match[0].length;
-  return parseSelectionSet(document.slice(bodyStart, closingBraceIndex(document, bodyStart)));
-}
-
-/** A link's own selection plus every nested `sublinks` level beneath it, outermost first.
- *
- *  Returns the CHAIN rather than one level, because the whole defect class is "the root
- *  selects it and the third level does not": asserting on the root alone is exactly what
- *  let this through in the first place. */
-function linkChain(rawDocument: string, rootField: string): SelectionSet[] {
-  const chain: SelectionSet[] = [];
-  let level: SelectionSet | undefined = selectionUnder(rawDocument, rootField);
-  while (level) {
-    chain.push(level);
-    level = level.nested["sublinks"];
-  }
-  return chain;
-}
-
-/** `FEED_QUERY`'s `node { ... }` and its nested levels. */
-function feedLevel(index: number): SelectionSet {
-  const level = linkChain(FEED_QUERY, "node")[index];
-  if (!level) {
-    throw new Error(
-      `FEED_QUERY has no sublinks level ${index} — expected root plus ` +
-        `${EXPECTED_LINK_LEVELS - 1} nested sublinks blocks`,
-    );
-  }
-  return level;
-}
-
-/** `SUBMIT_FEED_LINK_MUTATION`'s `link { ... }` and its nested levels. The mutation's payload
- *  declares `link: FeedLink`, so this selection has to mirror FEED_QUERY's exactly. */
-function submittedLinkLevel(index: number): SelectionSet {
-  const level = linkChain(SUBMIT_FEED_LINK_MUTATION, "link")[index];
-  if (!level) {
-    throw new Error(`SUBMIT_FEED_LINK_MUTATION has no sublinks level ${index}`);
-  }
-  return level;
-}
+/** `FEED_QUERY`'s `node { ... }` and the `sublinks` blocks below it: level 0 is the root, level 4
+ *  the deepest. Give a relation to read what that relation selects at the level (`vehicles`). */
+const feedLevel = (level: number, ...relation: string[]): string[] =>
+  selectedUnder(
+    FEED_QUERY,
+    "publicSocialMediaLinks",
+    "edges",
+    "node",
+    ...Array<string>(level).fill("sublinks"),
+    ...relation,
+  );
 
 /** Root + FOUR `sublinks` blocks.
  *
@@ -230,10 +111,9 @@ const EDIT_ROUND_TRIP_SELECTIONS: Array<{ relation: string; fields: string[] }> 
  *  that grew the tree without it renders a blank time rather than failing to compile. */
 const TREE_FIELDS = ["parentId", "isThreadRoot", "sublinkCount", "created"];
 
-/** `FRONT_PAGE_LINES_QUERY`'s per-line selection. */
-function lineLevel(): SelectionSet {
-  return selectionUnder(FRONT_PAGE_LINES_QUERY, "lines");
-}
+/** `FRONT_PAGE_LINES_QUERY`'s per-line selection, or what one of its relations selects. */
+const lineLevel = (...relation: string[]): string[] =>
+  selectedUnder(FRONT_PAGE_LINES_QUERY, "lines", ...relation);
 
 describe("FRONT_PAGE_LINES_QUERY selection", () => {
   it("asks for isAutomated on every pulse link, which is what makes 'official' possible", () => {
@@ -243,51 +123,47 @@ describe("FRONT_PAGE_LINES_QUERY selection", () => {
     // only thing that knows whether the SERVER was asked is the document itself. Without this
     // selection the field is `undefined` at runtime and every line silently degrades to "confirmed
     // by riders" with no error anywhere.
-    expect(lineLevel().nested["pulseLinks"]?.fields).toContain("isAutomated");
+    expect(lineLevel("pulseLinks")).toContain("isAutomated");
   });
 
   it("keeps the pulse link a single flat level — no conversation tree follows it in", () => {
     // The card renders one fixed-height row per related link, so the nested `sublinks` chain the
     // feed carries is deliberately NOT selected here. Asserted so a future copy-paste of the feed's
     // node selection into this one is a red test rather than a payload-size surprise.
-    expect(lineLevel().nested["pulseLinks"]?.nested["sublinks"]).toBeUndefined();
+    expect(lineLevel("pulseLinks")).not.toContain("sublinks");
   });
 
   it("selects only the pulse-link and line fields the board reads", () => {
     // Asserted so re-adding a field with no consumer under features/home (normalizedUrl, occurredAt,
     // votes, lines, user, passengerStatusMessage) is a deliberate, red change rather than drift.
-    expect(lineLevel().nested["pulseLinks"]?.fields).toEqual([
-      "id",
-      "url",
-      "title",
-      "created",
-      "isAutomated",
-    ]);
-    expect(lineLevel().fields).not.toContain("passengerStatusMessage");
+    expect(lineLevel("pulseLinks")).toEqual(["id", "url", "title", "created", "isAutomated"]);
+    expect(lineLevel()).not.toContain("passengerStatusMessage");
   });
 });
 
 describe("FEED_QUERY selection", () => {
   it("nests sublinks exactly as deep as the document documents (root plus four levels)", () => {
-    expect(linkChain(FEED_QUERY, "node")).toHaveLength(EXPECTED_LINK_LEVELS);
+    // The deepest level has to exist (a missing one throws) and has to stop there (an extra one
+    // would select `sublinks` too).
+    expect(feedLevel(EXPECTED_LINK_LEVELS - 1)).not.toContain("sublinks");
   });
 
   it.each(LEVEL_INDEXES)("selects the conversation-tree fields at level %i", (level) => {
     for (const field of TREE_FIELDS) {
-      expect(feedLevel(level).fields).toContain(field);
+      expect(feedLevel(level)).toContain(field);
     }
   });
 
   it.each(NESTING_INDEXES)(
     "selects sublinks at level %i, so the level below it is reachable at all",
     (level) => {
-      expect(feedLevel(level).fields).toContain("sublinks");
+      expect(feedLevel(level)).toContain("sublinks");
     },
   );
 
   it("selects occurredAt at every level: the card shows it and every feed ordering keys on it", () => {
     for (const level of LEVEL_INDEXES) {
-      expect(feedLevel(level).fields).toContain("occurredAt");
+      expect(feedLevel(level)).toContain("occurredAt");
     }
   });
 
@@ -295,7 +171,7 @@ describe("FEED_QUERY selection", () => {
     "selects %s at EVERY level — the edit sheet round-trips them and the input is replace-not-patch",
     (relation) => {
       for (const level of LEVEL_INDEXES) {
-        expect(feedLevel(level).fields).toContain(relation);
+        expect(feedLevel(level)).toContain(relation);
       }
     },
   );
@@ -304,19 +180,16 @@ describe("FEED_QUERY selection", () => {
     "selects $relation with only its identifying pair, at every level",
     ({ relation, fields }) => {
       for (const level of LEVEL_INDEXES) {
-        expect(feedLevel(level).nested[relation]?.fields).toEqual(fields);
+        expect(feedLevel(level, relation)).toEqual(fields);
       }
     },
   );
 
-  it("never selects normalizedUrl below the root — matching the Omit<> on the level types", () => {
-    // The mirror of a selection rule rather than a contract rule: nothing renders
-    // `normalizedUrl` for a child, so the nested levels omit it AND
-    // `FeedLinkSublinkScalars` omits it from the type. If either half moves alone, the other
-    // becomes a lie.
-    expect(feedLevel(0).fields).toContain("normalizedUrl");
-    for (const level of LEVEL_INDEXES.slice(1)) {
-      expect(feedLevel(level).fields).not.toContain("normalizedUrl");
+  it("never selects normalizedUrl at any level — nothing renders it, and `FeedLink` has no such member", () => {
+    // A selection rule rather than a contract rule: the field costs bytes on every row of every
+    // feed page and no consumer reads it, so re-adding it is a deliberate, red change.
+    for (const level of LEVEL_INDEXES) {
+      expect(feedLevel(level)).not.toContain("normalizedUrl");
     }
   });
 });
@@ -333,13 +206,8 @@ describe("FEED_QUERY selection", () => {
  * ---------------------------------------------------------------------- */
 
 describe("FEED_QUERY line filter", () => {
-  /** The comment-stripped document, so a prose line cannot satisfy a field assertion. */
-  function bare(document: string): string {
-    return withoutComments(document);
-  }
-
   it("declares $lineId and passes it to the connection", () => {
-    const document = bare(FEED_QUERY);
+    const document = FEED_QUERY;
     expect(document).toMatch(/\$lineId:\s*ID\b/);
     // Passing it, not just declaring it: a declared-but-unused GraphQL variable is a validation
     // error, so a document that declared it WITHOUT using it would be rejected outright — which is
@@ -348,7 +216,7 @@ describe("FEED_QUERY line filter", () => {
   });
 
   it("keeps collapseThreads in the same argument list — the six-read invariant is untouched", () => {
-    const document = bare(FEED_QUERY);
+    const document = FEED_QUERY;
     expect(document).toMatch(
       /publicSocialMediaLinks\([\s\S]*?collapseThreads:\s*\$collapseThreads/,
     );
@@ -358,11 +226,68 @@ describe("FEED_QUERY line filter", () => {
     // `collapseThreads` decides the SHAPE the page renders (roots with whole subtrees under them) and
     // the overlay walk depends on it. A line filter is a narrower WINDOW over the same connection, so
     // it must not be allowed to change what a row is.
-    expect(selectionUnderArgs(FEED_QUERY, "publicSocialMediaLinks").fields).toEqual([
+    expect(selectedUnder(FEED_QUERY, "publicSocialMediaLinks")).toEqual([
       "edges",
       "pageInfo",
       "totalCount",
     ]);
+  });
+});
+
+/* ---------------------------------------------------------------------- *
+ * The Pro dashboard's official-notices read
+ *
+ * Its own slim document, not `FEED_QUERY` with other variables. Two things are invisible in the type
+ * and only the document knows them: that the backend narrowing really is passed on (a declared but
+ * unused variable is a validation error, but an argument that is simply never sent is a silent
+ * fall-back to "the newest 50 public links", which is the bug this document exists to end), and that
+ * the selection stayed what the widget draws.
+ * ---------------------------------------------------------------------- */
+
+describe("OFFICIAL_NOTICES_QUERY", () => {
+  /** The path to one official post: `publicSocialMediaLinks { edges { node { ... } } }`. */
+  const NOTICE_NODE = ["publicSocialMediaLinks", "edges", "node"];
+
+  it("declares AND passes automatedOnly, so the backend decides who is official", () => {
+    const document = OFFICIAL_NOTICES_QUERY;
+    expect(document).toMatch(/\$automatedOnly:\s*Boolean\b/);
+    expect(document).toMatch(/publicSocialMediaLinks\([\s\S]*?automatedOnly:\s*\$automatedOnly/);
+  });
+
+  it("keeps the status and collapse flags, and sends no window argument", () => {
+    const document = OFFICIAL_NOTICES_QUERY;
+    expect(document).toMatch(/publicSocialMediaLinks\([\s\S]*?status:\s*\$status/);
+    expect(document).toMatch(
+      /publicSocialMediaLinks\([\s\S]*?collapseThreads:\s*\$collapseThreads/,
+    );
+    // The archive is all-time: a window argument here would make it a day or a week.
+    expect(document).not.toMatch(/currentServiceDayOnly|lastWeekOnly|alignPageToDay/);
+  });
+
+  it("selects the edges only: the widget has no pager and shows no total", () => {
+    expect(selectedUnder(OFFICIAL_NOTICES_QUERY, "publicSocialMediaLinks")).toEqual(["edges"]);
+  });
+
+  it("selects exactly what the widget draws, and no conversation tree or edit tags", () => {
+    // `toEqual`, not `toContain`: a field added back is the 41 kB payload this document replaced
+    // (the feed node's five-level tree, votes and edit tags, for a panel of titles and links).
+    expect(selectedUnder(OFFICIAL_NOTICES_QUERY, ...NOTICE_NODE)).toEqual([
+      "id",
+      "url",
+      "title",
+      "occurredAt",
+      "lines",
+    ]);
+    expect(selectedUnder(OFFICIAL_NOTICES_QUERY, ...NOTICE_NODE, "lines")).toEqual(["id", "code"]);
+    expect(OFFICIAL_NOTICES_QUERY).not.toMatch(
+      /\b(sublinks|vehicles|stations|categories|voteBreakdown|isAutomated)\b/,
+    );
+  });
+
+  it("selects occurredAt, never created: the row says when the post HAPPENED", () => {
+    const node = selectedUnder(OFFICIAL_NOTICES_QUERY, ...NOTICE_NODE);
+    expect(node).toContain("occurredAt");
+    expect(node).not.toContain("created");
   });
 });
 
@@ -382,18 +307,22 @@ describe("the service-day history documents", () => {
   const STATUS_COUNT_FIELDS = ["status", "count"];
 
   it("networkStatusHistory selects the same bucket shape as the per-line chart", () => {
-    const buckets = selectionUnderArgs(NETWORK_STATUS_HISTORY_QUERY, "networkStatusHistory");
-    expect(buckets.fields).toEqual(BUCKET_FIELDS);
-    expect(buckets.nested["statusCounts"]?.fields).toEqual(STATUS_COUNT_FIELDS);
+    expect(selectedUnder(NETWORK_STATUS_HISTORY_QUERY, "networkStatusHistory")).toEqual(
+      BUCKET_FIELDS,
+    );
+    expect(
+      selectedUnder(NETWORK_STATUS_HISTORY_QUERY, "networkStatusHistory", "statusCounts"),
+    ).toEqual(STATUS_COUNT_FIELDS);
   });
 
   it("linesStatusHistory keys each entry by line and nests the same buckets", () => {
-    const entries = selectionUnderArgs(LINES_STATUS_HISTORY_QUERY, "linesStatusHistory");
-    expect(entries.fields).toEqual(["lineId", "buckets"]);
+    const entries = (...path: string[]): string[] =>
+      selectedUnder(LINES_STATUS_HISTORY_QUERY, "linesStatusHistory", ...path);
+    expect(entries()).toEqual(["lineId", "buckets"]);
     // `lineId` is what the store keys the per-line map by — a strip that could not tell which line a
     // bucket belonged to would draw the same history on every row.
-    expect(entries.nested["buckets"]?.fields).toEqual(BUCKET_FIELDS);
-    expect(entries.nested["buckets"]?.nested["statusCounts"]?.fields).toEqual(STATUS_COUNT_FIELDS);
+    expect(entries("buckets")).toEqual(BUCKET_FIELDS);
+    expect(entries("buckets", "statusCounts")).toEqual(STATUS_COUNT_FIELDS);
   });
 
   it("declares and passes dayStartHour on the network read, so the defaulting call is legal", () => {
@@ -401,32 +330,61 @@ describe("the service-day history documents", () => {
     // side builds, so the backend's default of 3 (the 03:00→02:00 service day) applies. A declared
     // variable nothing references is a validation error, so "we never send it" can never quietly
     // become "we removed it" without the server rejecting the query.
-    const bare = withoutComments(NETWORK_STATUS_HISTORY_QUERY);
-    expect(bare).toMatch(/\$dayStartHour:\s*Int\b/);
-    expect(bare).toMatch(/dayStartHour:\s*\$dayStartHour/);
+    const document = NETWORK_STATUS_HISTORY_QUERY;
+    expect(document).toMatch(/\$dayStartHour:\s*Int\b/);
+    expect(document).toMatch(/dayStartHour:\s*\$dayStartHour/);
   });
 
   it("leaves dayStartHour off the multi-line read entirely, as the plan's document specifies", () => {
     // Only the network document declares it. The per-line document has no use for the argument, and
     // declaring a variable it never references would be a validation error — so the honest spelling is
     // absence, and the backend's default covers both windows identically anyway.
-    expect(withoutComments(LINES_STATUS_HISTORY_QUERY)).not.toContain("dayStartHour");
+    expect(LINES_STATUS_HISTORY_QUERY).not.toContain("dayStartHour");
   });
 
   it("declares lineIds as the only REQUIRED variable on the multi-line read", () => {
     // `[ID!]!` is non-null on the backend, so it has to be non-null here: a nullable declaration would
     // let a caller omit it and send the empty query the backend treats as "no lines at all".
-    expect(withoutComments(LINES_STATUS_HISTORY_QUERY)).toMatch(/\$lineIds:\s*\[ID!\]!/);
+    expect(LINES_STATUS_HISTORY_QUERY).toMatch(/\$lineIds:\s*\[ID!\]!/);
   });
 
   it("never asks for the history twice in one document — two roots would be a mistake", () => {
     // Cheap guard against a copy-paste that left a second root field behind: the parser's root walk is
     // per-field, so an extra root would simply be ignored by every consumer above.
-    expect(
-      selectionUnderArgs(NETWORK_STATUS_HISTORY_QUERY, "networkStatusHistory").fields.length,
-    ).toBe(BUCKET_FIELDS.length);
+    expect(selectedUnder(NETWORK_STATUS_HISTORY_QUERY, "networkStatusHistory")).toHaveLength(
+      BUCKET_FIELDS.length,
+    );
     expect(NETWORK_STATUS_HISTORY_QUERY).not.toContain("linesStatusHistory");
     expect(LINES_STATUS_HISTORY_QUERY).not.toContain("networkStatusHistory");
+  });
+});
+
+describe("LINE_STATUS_WEEK_PROFILE_QUERY", () => {
+  it("selects the slot shape the typical-week grid reads, and nothing else", () => {
+    const slots = (...path: string[]): string[] =>
+      selectedUnder(LINE_STATUS_WEEK_PROFILE_QUERY, "lineStatusWeekProfile", ...path);
+    // `weekday` and `hour` place a slot in the grid; without either the strip would have to guess a
+    // slot's position from its place in the list, which the display util deliberately never does.
+    expect(slots()).toEqual(["weekday", "hour", "count", "dominantStatus", "statusCounts"]);
+    expect(slots("statusCounts")).toEqual(["status", "count"]);
+  });
+
+  it("declares and passes all three arguments, so the explicit window and day start are legal", () => {
+    // The strip sends `weeks` and `dayStartHour` as literals instead of relying on the backend's
+    // defaults (see the document's note), so a variable that was declared and not passed on, or
+    // passed on and not declared, would turn the read into a validation error.
+    const document = LINE_STATUS_WEEK_PROFILE_QUERY;
+    expect(document).toMatch(/\$lineId:\s*ID!/);
+    expect(document).toMatch(/\$weeks:\s*Int\b/);
+    expect(document).toMatch(/\$dayStartHour:\s*Int\b/);
+    expect(document).toMatch(
+      /lineStatusWeekProfile\(\s*lineId:\s*\$lineId,\s*weeks:\s*\$weeks,\s*dayStartHour:\s*\$dayStartHour\s*\)/,
+    );
+  });
+
+  it("is a separate operation from the hourly history, which other reads match by name", () => {
+    expect(LINE_STATUS_WEEK_PROFILE_QUERY).toContain("query LineStatusWeekProfile(");
+    expect(LINE_STATUS_WEEK_PROFILE_QUERY).not.toContain("LineStatusHistory");
   });
 });
 
@@ -442,20 +400,21 @@ describe("the service-day history documents", () => {
 
 describe("HOME_RECENT_INCIDENTS_QUERY", () => {
   it("declares AND passes both variables, so the read is the one the store issues", () => {
-    const bare = withoutComments(HOME_RECENT_INCIDENTS_QUERY);
-    expect(bare).toMatch(/\$filters:\s*CalendarIncidentFilter\b/);
-    expect(bare).toMatch(/\$order:\s*CalendarIncidentOrder\b/);
-    expect(bare).toMatch(/calendarIncidents\([\s\S]*?filters:\s*\$filters/);
-    expect(bare).toMatch(/calendarIncidents\([\s\S]*?order:\s*\$order/);
+    const document = HOME_RECENT_INCIDENTS_QUERY;
+    expect(document).toMatch(/\$filters:\s*CalendarIncidentFilter\b/);
+    expect(document).toMatch(/\$order:\s*CalendarIncidentOrder\b/);
+    expect(document).toMatch(/calendarIncidents\([\s\S]*?filters:\s*\$filters/);
+    expect(document).toMatch(/calendarIncidents\([\s\S]*?order:\s*\$order/);
   });
 
   it("sends the CONTINUING window, never a date this client computed", () => {
-    // The whole reason this document exists. `ongoing: true` is the backend's `end_datetime IS NULL` and
-    // `startDatetime: DESC` puts the newest first, so a "recent" list needs no clock at all — and the
-    // variables are therefore byte-identical in every process, which is the property the whole home
-    // contract rests on (the same rule that makes the feed's `lastWeekOnly` a backend boolean).
+    // The whole reason this document exists. `activeNow: true` is the backend's "started and not yet
+    // ended" (an incident with no end time included) and `startDatetime: DESC` puts the newest first, so
+    // a "recent" list needs no clock at all — and the variables are therefore byte-identical in every
+    // process, which is the property the whole home contract rests on (the same rule that makes the
+    // feed's `lastWeekOnly` a backend boolean).
     expect(HOME_RECENT_INCIDENT_VARS).toEqual({
-      filters: { OR: { ongoing: true } },
+      filters: { status: "LIVE", activeNow: true },
       order: { startDatetime: "DESC" },
     });
     expect(JSON.stringify(HOME_RECENT_INCIDENT_VARS)).not.toMatch(/20\d\d-\d\d-\d\d/);
@@ -463,14 +422,52 @@ describe("HOME_RECENT_INCIDENTS_QUERY", () => {
 
   it("freezes the variables so no caller can mutate the constant the server render sent", () => {
     expect(Object.isFrozen(HOME_RECENT_INCIDENT_VARS)).toBe(true);
+    // All the way down: `VARS.filters.status = "DRAFT"` would put drafts on a public page with the
+    // outer freeze still intact.
+    expect(Object.isFrozen(HOME_RECENT_INCIDENT_VARS.filters)).toBe(true);
+    expect(Object.isFrozen(HOME_RECENT_INCIDENT_VARS.order)).toBe(true);
   });
+
+  it("sends the planned-works window as literals too: starting within 7 days, soonest first", () => {
+    // `upcomingWithinDays` is the BACKEND's clock (`now < start <= now + N days`), so there is no date
+    // here either.
+    expect(HOME_PLANNED_WORKS_VARS).toEqual({
+      filters: { status: "LIVE", upcomingWithinDays: 7 },
+      order: { startDatetime: "ASC" },
+    });
+    expect(JSON.stringify(HOME_PLANNED_WORKS_VARS)).not.toMatch(/20\d\d-\d\d-\d\d/);
+    expect(Object.isFrozen(HOME_PLANNED_WORKS_VARS)).toBe(true);
+    expect(Object.isFrozen(HOME_PLANNED_WORKS_VARS.filters)).toBe(true);
+    expect(Object.isFrozen(HOME_PLANNED_WORKS_VARS.order)).toBe(true);
+  });
+
+  it("publishes the window it sends: the methodology page's seven days are this constant", () => {
+    // The popover and /methodology say "within N days" from a registry token; this is the pin that
+    // keeps the sentence and the variable from drifting apart.
+    expect(HOME_PLANNED_WORKS_VARS.filters.upcomingWithinDays).toBe(
+      METHODOLOGY_CONSTANTS["PLANNED_WORKS_WINDOW_DAYS"].value,
+    );
+  });
+
+  it.each([
+    ["the ongoing read", HOME_RECENT_INCIDENT_VARS],
+    ["the planned-works read", HOME_PLANNED_WORKS_VARS],
+  ])(
+    "sends status LIVE on %s, because the root field has no status gate of its own",
+    (_name, vars) => {
+      // `calendarIncidents` answers an anonymous caller with drafts, pending and rejected incidents
+      // unless it is told `status: LIVE`. Every rider-facing read of it must say so; a filter added to
+      // either object that dropped this key would publish drafts.
+      expect(vars.filters.status).toBe("LIVE");
+    },
+  );
 
   it("asks for a MINIMAL row — no details, medias, chronologies or nested links", () => {
     // The insiden page's own document selects all of those because its cards render them. This widget
     // draws one row per incident, so asking for them would multiply payload and resolver fan-out across
     // the WHOLE dataset for fields nothing here reads. `toEqual`, not `toContain`: an added field is the
     // failure this assertion exists to catch.
-    expect(selectionUnderArgs(HOME_RECENT_INCIDENTS_QUERY, "calendarIncidents").fields).toEqual([
+    expect(selectedUnder(HOME_RECENT_INCIDENTS_QUERY, "calendarIncidents")).toEqual([
       "id",
       "startDatetime",
       "endDatetime",
@@ -482,24 +479,35 @@ describe("HOME_RECENT_INCIDENTS_QUERY", () => {
   });
 
   it("takes only the identifying pair off each line", () => {
-    const rows = selectionUnderArgs(HOME_RECENT_INCIDENTS_QUERY, "calendarIncidents");
-    expect(rows.nested["lines"]?.fields).toEqual(["id", "code"]);
+    expect(selectedUnder(HOME_RECENT_INCIDENTS_QUERY, "calendarIncidents", "lines")).toEqual([
+      "id",
+      "code",
+    ]);
   });
 });
 
 describe("SUBMIT_FEED_LINK_MUTATION selection", () => {
-  it("mirrors FEED_QUERY's level depth", () => {
-    expect(linkChain(SUBMIT_FEED_LINK_MUTATION, "link")).toHaveLength(EXPECTED_LINK_LEVELS);
+  it("asks for the acknowledgement scalars and the link's id, in that order", () => {
+    // The submit box reads `isDuplicate`, `duplicateOfId`, `userVote` and `link.id` and nothing else;
+    // the new row reaches the page through `reloadAll()`, not through this payload.
+    expect(selectedUnder(SUBMIT_FEED_LINK_MUTATION, "submitFeedLink")).toEqual([
+      "ok",
+      "isDuplicate",
+      "duplicateOfId",
+      "userVote",
+      "link",
+    ]);
+    // `toEqual`, not `toContain`: a field added back here is the 9 kB regression this pins.
+    expect(selectedUnder(SUBMIT_FEED_LINK_MUTATION, "submitFeedLink", "link")).toEqual(["id"]);
   });
 
-  it.each(EDIT_ROUND_TRIP_SELECTIONS)(
-    "selects $relation with the same identifying pair at every level, because the payload's declared type IS FeedLink",
-    ({ relation, fields }) => {
-      for (const level of LEVEL_INDEXES) {
-        expect(submittedLinkLevel(level).nested[relation]?.fields).toEqual(fields);
-      }
-    },
-  );
+  it("selects no conversation tree and no edit tags: nothing renders the payload's link", () => {
+    // The mirror it replaced existed because the payload type was `FeedLink`; the type is now
+    // `Pick<FeedLink, "id">`, so the document must not grow a tree behind its back.
+    expect(SUBMIT_FEED_LINK_MUTATION).not.toMatch(
+      /\b(sublinks|vehicles|stations|categories|voteBreakdown)\b/,
+    );
+  });
 });
 
 /* ---------------------------------------------------------------------- *
@@ -538,7 +546,7 @@ describe("link vote mutation selection", () => {
   it.each(VOTE_MUTATIONS)(
     "$name asks for the whole vote state, not a bare ok",
     ({ document, rootField }) => {
-      expect(selectionUnderArgs(document, rootField).fields).toEqual([
+      expect(selectedUnder(document, rootField)).toEqual([
         "ok",
         "userVote",
         "voteScore",
@@ -550,9 +558,7 @@ describe("link vote mutation selection", () => {
 
   it("keeps all three documents in step — one shape, so the control has one code path", () => {
     const shapes = new Set(
-      VOTE_MUTATIONS.map(({ document, rootField }) =>
-        selectionUnderArgs(document, rootField).fields.join(","),
-      ),
+      VOTE_MUTATIONS.map(({ document, rootField }) => selectedUnder(document, rootField).join(",")),
     );
     expect(shapes.size).toBe(1);
   });
@@ -583,7 +589,7 @@ describe("incident/chronology vote mutation selection", () => {
   it.each(VOTE_MUTATIONS)(
     "$name asks for the whole vote state, not a bare ok",
     ({ document, rootField }) => {
-      expect(selectionUnderArgs(document, rootField).fields).toEqual([
+      expect(selectedUnder(document, rootField)).toEqual([
         "ok",
         "userVote",
         "voteScore",
@@ -596,12 +602,9 @@ describe("incident/chronology vote mutation selection", () => {
   it("matches the link mutations' shape field-for-field", () => {
     // All nine acknowledge identically on the server (`VoteMutationPayload`), so a divergence
     // here would mean one target's control silently fell back to its own arithmetic.
-    const linkShape = selectionUnderArgs(
-      UPVOTE_SOCIAL_MEDIA_LINK_MUTATION,
-      "upvoteSocialMediaLink",
-    ).fields;
+    const linkShape = selectedUnder(UPVOTE_SOCIAL_MEDIA_LINK_MUTATION, "upvoteSocialMediaLink");
     for (const { document, rootField } of VOTE_MUTATIONS) {
-      expect(selectionUnderArgs(document, rootField).fields).toEqual(linkShape);
+      expect(selectedUnder(document, rootField)).toEqual(linkShape);
     }
   });
 });
@@ -637,13 +640,13 @@ describe("a feed row round-trips its tags through the shared edit sheet", () => 
   function feedRowTags(): FeedRowTags {
     const root = feedLevel(0);
     const tags: FeedRowTags = {};
-    if (root.fields.includes("vehicles")) {
+    if (root.includes("vehicles")) {
       tags.vehicles = [{ id: "vehicles-1", identificationNo: "TR-1" }];
     }
-    if (root.fields.includes("stations")) {
+    if (root.includes("stations")) {
       tags.stations = [{ id: "stations-1", displayName: "KL Sentral" }];
     }
-    if (root.fields.includes("categories")) {
+    if (root.includes("categories")) {
       tags.categories = [{ id: "categories-1", name: "Signal" }];
     }
     return tags;
@@ -664,7 +667,7 @@ describe("a feed row round-trips its tags through the shared edit sheet", () => 
         provideHttpClientTesting(),
         {
           provide: AuthService,
-          useValue: { isLoggedIn: () => true, isAdmin: () => false, idToken: async () => "token" },
+          useValue: { isLoggedIn: () => true, isAdmin: () => false },
         },
         { provide: GraphQLClient, useValue: { request: requestMock } },
         { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn() } },

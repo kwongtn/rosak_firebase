@@ -1,5 +1,6 @@
 import { DatePipe } from "@angular/common";
 import { Component, computed, effect, input } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { HlmBadge } from "../../../ui/badge/badge";
 import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
@@ -19,11 +20,13 @@ const SKELETON_ROWS = 3;
 
 /** One chip of the per-station strip: the station's display name and how many loaded reports named
  * it. `key` is the name too — the strip groups by display name, so the two are the same string and
- * `track` can use either. */
+ * `track` can use either. `stationId` is what the chip links to (`/station/:id`): the backend keeps
+ * display names unique (a DB constraint on `Station.display_name`), so a name is one station. */
 export interface StationStripEntry {
   key: string;
   label: string;
   count: number;
+  stationId: string;
 }
 
 /**
@@ -35,7 +38,7 @@ export interface StationStripEntry {
  */
 @Component({
   selector: "app-line-status-reports",
-  imports: [DatePipe, HlmBadge, HlmSkeleton, RetryBannerComponent],
+  imports: [DatePipe, RouterLink, HlmBadge, HlmSkeleton, RetryBannerComponent],
   template: `
     @if (expanded()) {
       <section class="flex flex-col gap-2" data-testid="line-status-reports">
@@ -68,14 +71,23 @@ export interface StationStripEntry {
                page would be a lie the reader cannot detect. The strip therefore HIDES itself rather
                than showing a partial count when there is no station data at all. -->
           @if (_stations().length > 0) {
+            <!-- Each chip opens its station's page. The hidden word after the count makes the
+                 link's name "KLCC 3 reports" for a screen reader, not a bare "KLCC 3". -->
             <div class="flex flex-wrap items-center gap-1.5" data-testid="station-strip">
               @for (station of _stations(); track station.key) {
-                <span hlmBadge variant="neutral" class="gap-1">
+                <a
+                  hlmBadge
+                  variant="neutral"
+                  class="focus-visible:ring-ring/50 gap-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
+                  [routerLink]="['/station', station.stationId]"
+                  data-testid="station-strip-link"
+                >
                   <span class="truncate">{{ station.label }}</span>
                   <span class="tabular-nums" data-testid="station-strip-count">
                     {{ station.count }}
                   </span>
-                </span>
+                  <span class="sr-only">{{ station.count === 1 ? " report" : " reports" }}</span>
+                </a>
               }
             </div>
           }
@@ -170,27 +182,33 @@ export class LineStatusReportsComponent {
    * is stable between reads.
    *
    * Grouped by `displayName` rather than by `id` because that is what the reader sees in the rows
-   * below and what the chip prints; two station rows sharing a display name are one place as far as
-   * this surface is concerned. `?? []` on both the report's stations and the report list, because
-   * `strictNullChecks` is OFF and a hand-built fixture must not throw inside a computed.
+   * below and what the chip prints; the backend keeps display names unique, so a name is one
+   * station and its chip links to that station's id. `?? []` on both the report's stations and the
+   * report list, because `strictNullChecks` is OFF and a hand-built fixture must not throw inside a
+   * computed.
    *
    * Only the LOADED page is counted — see the template comment for why that is a documented v1 limit
    * rather than an omission, and why the strip hides itself instead of showing a partial total.
    */
   protected readonly _stations = computed<StationStripEntry[]>(() => {
-    const counts = new Map<string, number>();
+    const entries = new Map<string, StationStripEntry>();
     for (const report of this.reports()) {
       for (const station of report.stations ?? []) {
         const key = station?.displayName ?? "";
         if (key === "") {
           continue;
         }
-        counts.set(key, (counts.get(key) ?? 0) + 1);
+        const entry = entries.get(key);
+        if (entry) {
+          entry.count += 1;
+        } else {
+          entries.set(key, { key, label: key, count: 1, stationId: station.id });
+        }
       }
     }
-    return [...counts.entries()]
-      .map(([key, count]) => ({ key, label: key, count }))
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    return [...entries.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+    );
   });
 
   constructor() {

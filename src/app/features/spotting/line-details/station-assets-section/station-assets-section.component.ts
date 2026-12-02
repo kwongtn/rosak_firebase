@@ -1,38 +1,36 @@
 import { Component, computed, inject, input } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../../core/composables/is-browser";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
+import { AssetStatusBadge } from "../../../../domain-ui/asset-status-badge/asset-status-badge";
 import { HlmBadge } from "../../../../ui/badge/badge";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { RetryBannerComponent } from "../../../../ui/retry-banner/retry-banner.component";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import {
-  AssetType,
+  ASSET_TYPE_LABEL,
   LINE_STATION_ASSETS_QUERY,
   LineStationAssetsQueryData,
   LineStationAssetsQueryVars,
 } from "../../data/spotting.queries";
 
-const ASSET_TYPE_LABEL: Record<AssetType, string> = {
-  LIFT: "Lift",
-  ESCALATOR: "Escalator",
-};
-
 /**
- * Read-only listing of each station's tracked assets (lifts, escalators) on this line — the
- * first piece of a larger "volunteers report station asset breakages" feature the backend
- * already has a real (if currently empty and status-blind) model for: `operation.models.Asset`
- * is a genuine Django model with a `status` field (under maintenance / in operation) and full
- * history tracking, but the GraphQL type doesn't expose `status` yet and there's no mutation for
- * reporting it — see the query's own doc comment in spotting.queries.ts. This section is
- * deliberately scoped to what's real *today* (what assets exist, per station) rather than
- * building UI against fields/mutations that don't exist on the backend yet; adding status
- * display and a report-a-breakage mutation is real follow-up work, not something to fake here.
+ * Read-only listing of each station's tracked assets (lifts, escalators) on this line, with each
+ * asset's status (`asset-status-badge`: "In service" / "Out of service"). That status is entered by
+ * the team in the backend (nothing else writes it today), not taken from live rider reports, and the
+ * section says so — a rider relying on a lift must know the badge can lag behind a breakdown. The
+ * note shows only while a status is on screen to qualify.
+ *
+ * This is the first half of a "volunteers report station asset breakages" feature. The second
+ * half (a report mutation, and a rule that turns reports into a status) does not exist on the
+ * backend, and is deliberately not faked here: see docs/components/spotting.md. The status
+ * itself is a real field (`Asset.status`, selected in spotting.queries.ts).
  */
 @Component({
   selector: "app-station-assets-section",
-  imports: [HlmBadge, HlmSkeleton, RetryBannerComponent],
+  imports: [RouterLink, AssetStatusBadge, HlmBadge, HlmSkeleton, RetryBannerComponent],
   template: `
     <div class="flex flex-col gap-3">
       <!-- bg-background sticky, matching every other section header on this page (the title
@@ -72,10 +70,16 @@ const ASSET_TYPE_LABEL: Record<AssetType, string> = {
             </svg>
           </button>
         </h2>
-        <p class="text-muted-foreground text-xs">
-          Lifts &amp; escalators — status tracking coming soon
-        </p>
+        <p class="text-muted-foreground text-xs">Lifts &amp; escalators</p>
       </div>
+      <!-- Outside the sticky header on purpose: a sentence here would make the pinned bar taller
+           on a phone, and it is only worth reading once, not while scrolling. -->
+      @if (hasAssets()) {
+        <p class="text-muted-foreground text-xs" data-testid="asset-status-note">
+          Each asset's status is set by the MLPTF team, not reported live by riders, so it can lag
+          behind a breakdown.
+        </p>
+      }
       @if (resource.isLoading()) {
         <div hlmSkeleton class="h-32 w-full"></div>
       } @else if (resource.hasError()) {
@@ -86,19 +90,28 @@ const ASSET_TYPE_LABEL: Record<AssetType, string> = {
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           @for (station of stations(); track station.id) {
             <div class="border-border flex flex-col gap-2 rounded-lg border p-3">
-              <h3 class="text-sm font-semibold">{{ station.displayName }}</h3>
+              <!-- The name opens the station's page (its lines, incidents and reports). -->
+              <h3 class="text-sm font-semibold">
+                <a
+                  [routerLink]="['/station', station.id]"
+                  class="underline-offset-2 hover:underline"
+                  data-testid="station-assets-station"
+                  >{{ station.displayName }}</a
+                >
+              </h3>
               @if (station.assets.length === 0) {
                 <p class="text-muted-foreground text-xs">No assets recorded yet.</p>
               } @else {
                 <div class="flex flex-col gap-1.5">
                   @for (asset of station.assets; track asset.id) {
-                    <div class="flex items-center gap-2 text-xs">
+                    <div class="flex items-center gap-2 text-xs" data-testid="station-asset">
                       <span hlmBadge variant="outline">{{
                         ASSET_TYPE_LABEL[asset.assetType]
                       }}</span>
                       <span class="text-muted-foreground truncate">
                         {{ asset.shortDescription || asset.officialid || "—" }}
                       </span>
+                      <asset-status-badge class="ml-auto shrink-0" [status]="asset.status" />
                     </div>
                   }
                 </div>
@@ -144,10 +157,13 @@ export class StationAssetsSectionComponent {
   }));
 
   protected readonly stations = computed(() => this.resource.data()?.lines[0]?.stations ?? []);
+  protected readonly hasAssets = computed(() =>
+    this.stations().some((station) => station.assets.length > 0),
+  );
 
   constructor() {
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.resource.reload();
     });
   }

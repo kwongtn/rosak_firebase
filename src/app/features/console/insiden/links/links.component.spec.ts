@@ -5,11 +5,9 @@ import { provideRouter } from "@angular/router";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AuthService } from "../../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../../core/graphql/graphql-client";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import {
-  CONSOLE_CATEGORIES_QUERY,
   DELETE_SOCIAL_MEDIA_LINK_MUTATION,
   MARK_LINK_COMPLETED_MUTATION,
   SOCIAL_MEDIA_LINKS_QUERY,
@@ -19,8 +17,8 @@ import {
 import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../../shell/app-footer/app-footer.component";
 import { SocialMediaLinksComponent } from "./links.component";
-import { dateInputToIsoStart, dateInputToIsoEnd } from "../data/date-range.util";
 import { isSameMinute } from "../data/same-minute.util";
+import { mytInstant, SPEC_ZONES } from "../../../../../testing/naive-myt";
 /* The real app-nav/footer pull in browser-only services (ThemeService needs
  * matchMedia); the shell chrome is irrelevant to these specs, so swap in
  * empty stand-ins. */
@@ -85,8 +83,9 @@ function withoutStoredOrder(row: SocialMediaLinkRow): SocialMediaLinkRow {
  * through this typed projection instead of leaking `any` into the suite. */
 interface ComponentUnderTest {
   isLoading: WritableSignal<boolean>;
+  busyIds: () => ReadonlySet<string>;
   links: WritableSignal<SocialMediaLinkRow[]>;
-  categories: WritableSignal<{ id: string; name: string }[]>;
+  categories: () => { id: string; name: string }[];
   selectedLink: WritableSignal<SocialMediaLinkRow | null>;
   editUrl: WritableSignal<string>;
   editTitle: WritableSignal<string>;
@@ -202,7 +201,6 @@ describe("SocialMediaLinksComponent", () => {
         provideRouter([]),
         provideHttpClientTesting(),
         { provide: GraphQLClient, useValue: { request: requestMock } },
-        { provide: AuthService, useValue: { idToken: async () => "token" } },
         { provide: ToastService, useValue: toastMocks },
       ],
     }).compileComponents();
@@ -229,11 +227,11 @@ describe("SocialMediaLinksComponent", () => {
   });
 
   /** Zoneless whenStable() does not track the constructor's fire-and-forget
-   * load promises — wait for both queries AND for the loading flag to drop,
+   * load promise — wait for the links query AND for the loading flag to drop,
    * otherwise a follow-up load() hits its own re-entrancy guard. */
   async function initialLoadsSettled(component: ComponentUnderTest): Promise<void> {
     await fixture.whenStable();
-    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(component.isLoading()).toBe(false));
   }
 
@@ -275,9 +273,9 @@ describe("SocialMediaLinksComponent", () => {
   /** The operation names in the order they were sent, so a two-step Approve can
    *  assert the SEQUENCE and not merely that both happened. */
   function operationSequence(): string[] {
-    return requestMock.mock.calls
-      .map((call) => (call[0] as string).match(/(?:query|mutation) (\w+)/)?.[1] ?? "")
-      .filter((name) => name !== "ConsoleCategories");
+    return requestMock.mock.calls.map(
+      (call) => (call[0] as string).match(/(?:query|mutation) (\w+)/)?.[1] ?? "",
+    );
   }
 
   /** Reorder, like the group verbs, is matched on its OPERATION name — the
@@ -307,6 +305,54 @@ describe("SocialMediaLinksComponent", () => {
 
   function unhideButton(): HTMLButtonElement | null {
     return rowButton("Unhide");
+  }
+
+  /** The button with the given label in the Nth tbody row. */
+  function buttonInRow(index: number, label: string): HTMLButtonElement | undefined {
+    const row = (fixture.nativeElement as HTMLElement).querySelectorAll("tbody tr")[index];
+    return Array.from(row?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent?.trim() === label,
+    );
+  }
+
+  /** Move the Status select to All, so no row can leave the list by changing status or
+   *  completion, and wait for that read to land. Counts the initial load as the first query. */
+  async function switchToAllView(): Promise<void> {
+    const component = asTestable(fixture);
+    component.onCompletedFilterChange("any");
+    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(2));
+    await vi.waitFor(() => expect(component.isLoading()).toBe(false));
+  }
+
+  /** Every write answers `ok` at once and the queue query answers an empty list. */
+  function answerWrites(): void {
+    requestMock.mockImplementation((query: string) => {
+      if (query.includes("mutation UpdateSocialMediaLink")) {
+        return Promise.resolve({ updateSocialMediaLink: { ok: true } });
+      }
+      if (query.includes("markSocialMediaLinkCompleted")) {
+        return Promise.resolve({ markSocialMediaLinkCompleted: { ok: true } });
+      }
+      return Promise.resolve({ socialMediaLinks: [] });
+    });
+  }
+
+  /** A mutation mock whose `updateSocialMediaLink` waits for the test to release it, one release per
+   *  call in order; every other document answers at once. */
+  function deferStatusWrites(): (() => void)[] {
+    const releases: (() => void)[] = [];
+    requestMock.mockImplementation((query: string) => {
+      if (query.includes("mutation UpdateSocialMediaLink")) {
+        return new Promise((resolve) => {
+          releases.push(() => resolve({ updateSocialMediaLink: { ok: true } }));
+        });
+      }
+      if (query.includes("markSocialMediaLinkCompleted")) {
+        return Promise.resolve({ markSocialMediaLinkCompleted: { ok: true } });
+      }
+      return Promise.resolve({ socialMediaLinks: [] });
+    });
+    return releases;
   }
 
   /** First tbody row button with the given label (the sheet's own buttons never match). */
@@ -398,7 +444,7 @@ describe("SocialMediaLinksComponent", () => {
     );
   }
 
-  it("loads links and categories on init with the pending default filter", async () => {
+  it("loads links on init with the pending default filter", async () => {
     await initialLoadsSettled(asTestable(fixture));
 
     const component = asTestable(fixture);
@@ -416,8 +462,133 @@ describe("SocialMediaLinksComponent", () => {
     expect("stationId" in linkVars).toBe(false);
     expect("occurredAfter" in linkVars).toBe(false);
     expect("occurredBefore" in linkVars).toBe(false);
-    const [, categoryVars] = callsFor("calendarIncidentCategories")[0];
-    expect(categoryVars).toBeUndefined();
+    // The Category filter reads the reference query's categories; no second categories query.
+    expect(callsFor("calendarIncidentCategories")).toHaveLength(0);
+  });
+
+  it("lists the reference read's categories in the Category filter", async () => {
+    (
+      fixture.componentInstance as unknown as { referenceResource: { reload(): void } }
+    ).referenceResource.reload();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.method === "POST")
+      .flush({
+        data: {
+          lines: [],
+          stations: [],
+          calendarIncidentCategories: [{ id: "c1", name: "Signal" }],
+        },
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const options = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll("app-links-filter-bar option"),
+    ).map((option) => option.textContent?.trim());
+    expect(options).toContain("Signal");
+  });
+
+  it("keeps a vehicle tagged without its line in the edit panel's vehicle options", async () => {
+    const component = fixture.componentInstance as unknown as {
+      referenceResource: { reload(): void };
+      vehicleOptions: () => { id: string }[];
+    };
+    component.referenceResource.reload();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.method === "POST")
+      .flush({
+        data: {
+          lines: [
+            {
+              id: "l1",
+              code: "KJL",
+              displayName: "Kelana Jaya",
+              vehicleTypes: [
+                {
+                  id: "t1",
+                  displayName: "Train",
+                  vehicles: [{ id: "v1", identificationNo: "18" }],
+                },
+              ],
+            },
+            {
+              id: "l2",
+              code: "AGL",
+              displayName: "Ampang",
+              vehicleTypes: [
+                {
+                  id: "t2",
+                  displayName: "Train",
+                  vehicles: [{ id: "v2", identificationNo: "42" }],
+                },
+              ],
+            },
+          ],
+          stations: [],
+          calendarIncidentCategories: [],
+        },
+      });
+    await fixture.whenStable();
+
+    asTestable(fixture).openLinkDetail(
+      makeLink({
+        lines: [{ id: "l2", code: "AGL", displayName: "Ampang" }],
+        vehicles: [{ id: "v1", identificationNo: "18" }],
+      }),
+    );
+
+    expect(component.vehicleOptions().map((option) => option.id)).toEqual(["v2", "v1"]);
+  });
+
+  it("labels the tags of a saved link from the shared reference read", async () => {
+    (
+      fixture.componentInstance as unknown as { referenceResource: { reload(): void } }
+    ).referenceResource.reload();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.method === "POST")
+      .flush({
+        data: {
+          lines: [
+            {
+              id: "l9",
+              code: "AGL",
+              displayName: "Ampang Line",
+              vehicleTypes: [
+                {
+                  id: "t9",
+                  displayName: "Train",
+                  vehicles: [{ id: "v9", identificationNo: "42" }],
+                },
+              ],
+            },
+          ],
+          stations: [{ id: "s9", displayName: "Bandaraya", lines: [] }],
+          calendarIncidentCategories: [{ id: "c9", name: "Signal fault" }],
+        },
+      });
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    requestMock.mockResolvedValue({ updateSocialMediaLink: { ok: true } });
+    const component = asTestable(fixture);
+    // A link with no tags of its own, so a label can only come from the reference read.
+    const link = makeLink({ lines: [], vehicles: [], stations: [], categories: [] });
+    component.links.set([link]);
+    component.openLinkDetail(link);
+    component.selectedLineIds.set(["l9"]);
+    component.selectedVehicleIds.set(["v9"]);
+    component.selectedStationIds.set(["s9"]);
+    component.selectedCategoryIds.set(["c9"]);
+
+    await component.saveLinkEdit();
+
+    const saved = component.links()[0];
+    expect(saved.lines.map((line) => line.displayName)).toEqual(["Ampang Line"]);
+    expect(saved.vehicles.map((vehicle) => vehicle.identificationNo)).toEqual(["42"]);
+    expect(saved.stations.map((station) => station.displayName)).toEqual(["Bandaraya"]);
+    expect(saved.categories.map((category) => category.name)).toEqual(["Signal fault"]);
   });
 
   it("debounces typing and refetches once with the trimmed term after 300ms", async () => {
@@ -533,7 +704,7 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.filterStationId()).toBe("");
   });
 
-  it("converts the date range to ISO instants and omits them when cleared", async () => {
+  it("sends the picked days as naive Kuala Lumpur bounds and omits them when cleared", async () => {
     await initialLoadsSettled(asTestable(fixture));
     vi.useFakeTimers();
     requestMock.mockClear();
@@ -548,8 +719,8 @@ describe("SocialMediaLinksComponent", () => {
       search: undefined,
       categoryId: undefined,
       completed: false,
-      occurredAfter: dateInputToIsoStart("2026-08-01"),
-      occurredBefore: dateInputToIsoEnd("2026-08-03"),
+      occurredAfter: "2026-08-01T00:00:00",
+      occurredBefore: "2026-08-03T23:59:59.999999",
     });
 
     requestMock.mockClear();
@@ -681,7 +852,7 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.selectedLink()).toBeNull();
   });
 
-  it("approve also marks the link completed, publishing FIRST and reloading ONCE", async () => {
+  it("approve also marks the link completed, publishing FIRST and never refetching the queue", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();
     requestMock.mockImplementation((query: string) => {
@@ -703,18 +874,13 @@ describe("SocialMediaLinksComponent", () => {
 
     expect(ok).toBe(true);
     // Both writes, in the one order that makes sense: completing a row that is
-    // still PENDING_APPROVAL would retire a link nobody can see.
-    expect(operationSequence()).toEqual([
-      "UpdateSocialMediaLink",
-      "MarkLinkCompleted",
-      // ...and exactly ONE reload. A refetch between the two writes would render
-      // the row as LIVE-and-still-pending, and a second one would race the next
-      // click.
-      "ConsoleSocialMediaLinks",
-    ]);
+    // still PENDING_APPROVAL would retire a link nobody can see. And no refetch:
+    // the row is patched from the two answers instead.
+    expect(operationSequence()).toEqual(["UpdateSocialMediaLink", "MarkLinkCompleted"]);
     expect(completeCalls()[0][1]).toEqual({ linkId: "pending-1" });
-    expect(callsFor("socialMediaLinks")).toHaveLength(1);
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
     expect(component.isLoading()).toBe(false);
+    expect(component.busyIds().size).toBe(0);
   });
 
   it("does NOT mark completed when the publish fails — no completion call, no reload", async () => {
@@ -739,7 +905,7 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.links().map((l) => l.id)).toEqual(["pending-1"]);
   });
 
-  it("says so explicitly when the publish lands but the completion fails, and still reloads", async () => {
+  it("says so explicitly when the publish lands but the completion fails, and patches the row to what the server holds", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();
     requestMock.mockImplementation((query: string) => {
@@ -773,43 +939,110 @@ describe("SocialMediaLinksComponent", () => {
       "Link approved, but not marked completed",
       expect.stringContaining("completion down"),
     );
-    // The reload still happens, so the row comes back as server truth: LIVE and
-    // still pending, which is the state the toast described.
-    expect(callsFor("socialMediaLinks")).toHaveLength(1);
+    // The row is patched to the state the toast described, LIVE and still pending,
+    // without asking the server for the whole queue.
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
     expect(component.links()).toEqual([
       makeLink({ id: "pending-1", status: "LIVE", completed: false }),
     ]);
     expect(component.isLoading()).toBe(false);
+    expect(component.busyIds().size).toBe(0);
   });
 
-  it("reloads the list after a successful approve so the row comes back LIVE", async () => {
+  it("takes an approved row out of the Pending queue, as the refetch used to", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();
-    requestMock.mockImplementation((query: string) => {
-      if (query.includes("updateSocialMediaLink")) {
-        return Promise.resolve({ updateSocialMediaLink: { ok: true } });
-      }
-      if (query.includes("markSocialMediaLinkCompleted")) {
-        return Promise.resolve({ markSocialMediaLinkCompleted: { ok: true } });
-      }
-      if (query.includes("socialMediaLinks")) {
-        return Promise.resolve({
-          socialMediaLinks: [makeLink({ id: "pending-1", status: "LIVE" })],
-        });
-      }
-      return Promise.resolve({ calendarIncidentCategories: [] });
-    });
+    answerWrites();
 
     const component = asTestable(fixture);
-    component.links.set([makeLink({ id: "pending-1" })]);
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await renderRows([makeLink({ id: "a" }), makeLink({ id: "b" })]);
 
     approveButton()?.click();
-    await vi.waitFor(() => expect(statusUpdateCalls()).toHaveLength(1));
-    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(1));
-    expect(component.links().map((l) => l.status)).toEqual(["LIVE"]);
-    expect(component.isLoading()).toBe(false);
+    await vi.waitFor(() => expect(completeCalls()).toHaveLength(1));
+    await vi.waitFor(() => expect(component.busyIds().size).toBe(0));
+
+    expect(component.links().map((l) => l.id)).toEqual(["b"]);
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
+  });
+
+  /**
+   * A local completion stamps `completedAt` with the Kuala Lumpur wall clock to the minute. The SSR
+   * server runs in UTC and a browser can be anywhere, so the stamp must not move with the zone the
+   * code runs in: 19:30:05 UTC is 03:30 the next day in Kuala Lumpur.
+   */
+  describe.each(SPEC_ZONES)("a local completion in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("runs in the zone it names", () => {
+      // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+      expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(zone === "UTC" ? 0 : -480);
+    });
+
+    it("keeps an approved row in the All view, LIVE and completed now on the Kuala Lumpur clock", async () => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      answerWrites();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(mytInstant("2026-10-21", "03:30:05"));
+      await renderRows([makeLink({ id: "a" }), makeLink({ id: "b" })]);
+
+      expect(await component.approveLink(makeLink({ id: "a" }))).toBe(true);
+
+      expect(component.links().map((l) => l.id)).toEqual(["a", "b"]);
+      expect(component.links()[0]).toEqual(
+        makeLink({
+          id: "a",
+          status: "LIVE",
+          completed: true,
+          // The naive wall time the server would have written, to the minute the sheet prints.
+          completedAt: "2026-10-21T03:30",
+          // The mutation answers `ok` only, so the completing admin is not invented.
+          completedBy: null,
+        }),
+      );
+      expect(component.links()[1]).toEqual(makeLink({ id: "b" }));
+      expect(callsFor("socialMediaLinks")).toHaveLength(0);
+    });
+
+    it("markCompleted patches the row in the All view and keeps the first completion of a done row", async () => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      answerWrites();
+      const done = makeLink({
+        id: "done",
+        completed: true,
+        completedAt: "2026-08-02T12:00:00",
+        completedBy: "Zul",
+      });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(mytInstant("2026-10-21", "03:30:05"));
+      await renderRows([makeLink({ id: "todo", status: "LIVE" }), done]);
+
+      await component.markCompleted(makeLink({ id: "todo", status: "LIVE" }));
+      // The server's mutation is a no-op on a completed row, so the patch must be too.
+      await component.markCompleted(done);
+
+      expect(component.links()).toEqual([
+        makeLink({
+          id: "todo",
+          status: "LIVE",
+          completed: true,
+          completedAt: "2026-10-21T03:30",
+        }),
+        done,
+      ]);
+      expect(callsFor("socialMediaLinks")).toHaveLength(0);
+    });
   });
 
   it("keeps the list untouched and toasts when the approve mutation fails", async () => {
@@ -832,6 +1065,417 @@ describe("SocialMediaLinksComponent", () => {
     expect(toastMocks.error).toHaveBeenCalledWith("Couldn't approve link", "backend down");
     expect(component.links().map((l) => l.id)).toEqual(["pending-1"]);
   });
+
+  it("holds only the row it acts on: another row's buttons stay enabled and the queue is not refetched", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    await switchToAllView();
+    requestMock.mockClear();
+    const releases = deferStatusWrites();
+    await renderRows([
+      makeLink({ id: "a", status: "LIVE" }),
+      makeLink({ id: "b", status: "LIVE" }),
+    ]);
+
+    buttonInRow(0, "Hide")?.click();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    fixture.detectChanges();
+
+    // Row A is mid-write; the queue as a whole is not.
+    expect(component.isLoading()).toBe(false);
+    expect([...component.busyIds()]).toEqual(["a"]);
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll("tbody tr");
+    expect(rows[0].getAttribute("aria-busy")).toBe("true");
+    expect(rows[1].hasAttribute("aria-busy")).toBe(false);
+    expect(buttonInRow(0, "Hide")?.disabled).toBe(true);
+    expect(buttonInRow(0, "Mark completed")?.disabled).toBe(true);
+    expect(buttonInRow(1, "Hide")?.disabled).toBe(false);
+    expect(buttonInRow(1, "Mark completed")?.disabled).toBe(false);
+
+    releases[0]();
+    await vi.waitFor(() => expect(component.busyIds().size).toBe(0));
+    fixture.detectChanges();
+
+    expect(component.links().map((l) => [l.id, l.status])).toEqual([
+      ["a", "HIDDEN"],
+      ["b", "LIVE"],
+    ]);
+    expect(buttonInRow(0, "Unhide")?.disabled).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).querySelector("tbody [aria-busy]")).toBeNull();
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
+  });
+
+  it("lets two rows be written at the same time", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    await switchToAllView();
+    requestMock.mockClear();
+    const releases = deferStatusWrites();
+    await renderRows([
+      makeLink({ id: "a", status: "LIVE" }),
+      makeLink({ id: "b", status: "LIVE" }),
+    ]);
+
+    buttonInRow(0, "Hide")?.click();
+    buttonInRow(1, "Hide")?.click();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    expect([...component.busyIds()].sort()).toEqual(["a", "b"]);
+
+    releases[1]();
+    await vi.waitFor(() => expect([...component.busyIds()]).toEqual(["a"]));
+    releases[0]();
+    await vi.waitFor(() => expect(component.busyIds().size).toBe(0));
+
+    expect(component.links().map((l) => l.status)).toEqual(["HIDDEN", "HIDDEN"]);
+  });
+
+  it("refuses a second write on a row that already has one in flight", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    const releases = deferStatusWrites();
+    const component = asTestable(fixture);
+    const row = makeLink({ id: "a", status: "LIVE" });
+    await renderRows([row]);
+
+    const first = component.hideLink(row);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // A double click, or the detail sheet's button racing the row's.
+    expect(await component.hideLink(row)).toBe(false);
+    expect(await component.markCompleted(row)).toBe(false);
+    expect(callsFor("updateSocialMediaLink")).toHaveLength(1);
+    expect(completeCalls()).toHaveLength(0);
+
+    releases[0]();
+    expect(await first).toBe(true);
+    expect(component.busyIds().size).toBe(0);
+  });
+
+  it("leaves the list alone when the row it wrote is no longer loaded", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    const releases = deferStatusWrites();
+    const component = asTestable(fixture);
+    const row = makeLink({ id: "a", status: "LIVE" });
+    const other = makeLink({ id: "b", status: "LIVE" });
+    await renderRows([row, other]);
+
+    const hiding = component.hideLink(row);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // The row is deleted (or filtered out) while its write is in flight.
+    component.links.set([other]);
+
+    releases[0]();
+    expect(await hiding).toBe(true);
+    expect(component.links()).toEqual([other]);
+    expect(component.busyIds().size).toBe(0);
+  });
+
+  it("releases the row when its write fails, so it can be tried again", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    requestMock.mockRejectedValueOnce(new Error("backend down"));
+    const component = asTestable(fixture);
+    const row = makeLink({ id: "a", status: "LIVE" });
+    await renderRows([row]);
+
+    expect(await component.markCompleted(row)).toBe(false);
+    expect(component.busyIds().size).toBe(0);
+    expect(component.links().map((l) => l.completed)).toEqual([false]);
+    expect(toastMocks.error).toHaveBeenCalledWith("Couldn't mark completed", "backend down");
+
+    answerWrites();
+    expect(await component.markCompleted(row)).toBe(true);
+  });
+
+  it("makes a read wait for a write in flight, so the read cannot overtake it", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    requestMock.mockClear();
+    const releases = deferStatusWrites();
+    const component = asTestable(fixture);
+    await renderRows([makeLink({ id: "a", status: "LIVE" })]);
+
+    buttonInRow(0, "Hide")?.click();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+
+    // A filter commit while row A is mid-write: the queue is occupied at once, but its
+    // query is held back until the write has landed.
+    component.onCategoryChange("c1");
+    expect(component.isLoading()).toBe(true);
+    await fixture.whenStable();
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
+
+    releases[0]();
+    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(1));
+    await vi.waitFor(() => expect(component.isLoading()).toBe(false));
+    expect(operationSequence()).toEqual(["UpdateSocialMediaLink", "ConsoleSocialMediaLinks"]);
+  });
+
+  it("still holds every row for a structural write, which refetches the queue", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    await switchToAllView();
+    requestMock.mockClear();
+    let release = (): void => undefined;
+    requestMock.mockImplementation((query: string) => {
+      if (query.includes("mutation UngroupSocialMediaLinks")) {
+        return Promise.resolve({ ungroupSocialMediaLinks: { ok: true } });
+      }
+      return new Promise((resolve) => {
+        release = () =>
+          resolve({ socialMediaLinks: [makeLink({ id: "a" }), makeLink({ id: "b" })] });
+      });
+    });
+    const parent = makeLink({ id: "a", status: "LIVE", sublinkCount: 1 });
+    const child = makeLink({ id: "b", parentId: "a", isThreadRoot: false, status: "LIVE" });
+    await renderRows([parent, child, makeLink({ id: "c", status: "LIVE" })]);
+    await expand("a");
+
+    const ungrouping = component.ungroupLink(child);
+    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(1));
+    fixture.detectChanges();
+
+    // The tree changes on the server, so nothing is clickable until the answer is in.
+    expect(component.isLoading()).toBe(true);
+    expect(buttonInRow(0, "Hide")?.disabled).toBe(true);
+    expect(buttonInRow(2, "Hide")?.disabled).toBe(true);
+
+    release();
+    expect(await ungrouping).toBe(true);
+    fixture.detectChanges();
+    expect(component.isLoading()).toBe(false);
+    expect(buttonInRow(0, "Hide")?.disabled).toBe(false);
+  });
+
+  it.each([
+    {
+      verb: "ungroup",
+      held: "c",
+      operation: "UngroupSocialMediaLinks",
+      start: (component: ComponentUnderTest, rows: Record<string, SocialMediaLinkRow>) =>
+        component.ungroupLink(rows["c"]),
+    },
+    {
+      verb: "group",
+      held: "r2",
+      operation: "GroupSocialMediaLinks",
+      start: (component: ComponentUnderTest) => {
+        component.toggleRowSelection("r1");
+        component.toggleRowSelection("r2");
+        return component.groupSelected();
+      },
+    },
+    {
+      verb: "reorder",
+      held: "r2",
+      operation: "ReorderSocialMediaLinks",
+      start: (component: ComponentUnderTest, rows: Record<string, SocialMediaLinkRow>) =>
+        component.moveLinkDown(rows["r1"]),
+    },
+  ])(
+    "makes a $verb wait for a write in flight on a row it changes, so the two never overlap",
+    async ({ held, operation, start }) => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      const releases = deferStatusWrites();
+      const rows = {
+        r1: makeLink({ id: "r1", status: "LIVE", position: 10, sublinkCount: 1 }),
+        r2: makeLink({ id: "r2", status: "LIVE", position: 20 }),
+        c: makeLink({ id: "c", parentId: "r1", isThreadRoot: false, status: "LIVE" }),
+      };
+      await renderRows(Object.values(rows));
+
+      // The server saves a whole row, so a group, ungroup or reorder landing between that write's
+      // read and its save would be overwritten with the row's older parent or position.
+      const hiding = component.hideLink(rows[held as keyof typeof rows]);
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const structural = start(component, rows);
+
+      // The queue is occupied at once, but nothing is sent while the other write is in flight.
+      expect(component.isLoading()).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(callsFor(`mutation ${operation}`)).toHaveLength(0);
+
+      releases[0]();
+      expect(await hiding).toBe(true);
+      expect(await structural).toBe(true);
+      expect(operationSequence()).toEqual([
+        "UpdateSocialMediaLink",
+        operation,
+        "ConsoleSocialMediaLinks",
+      ]);
+      expect(component.isLoading()).toBe(false);
+      expect(component.busyIds().size).toBe(0);
+    },
+  );
+
+  it.each([
+    // `t` is a pending row between two siblings, `h` the hidden sibling after it.
+    { held: "t", act: "hideLink" },
+    { held: "h", act: "unhideLink" },
+  ] as const)(
+    "turns off every verb of row $held while its write is in flight, and none of its neighbours' verbs",
+    async ({ held, act }) => {
+      await initialLoadsSettled(asTestable(fixture));
+      const component = asTestable(fixture);
+      await switchToAllView();
+      requestMock.mockClear();
+      const releases = deferStatusWrites();
+      const rows = {
+        p: makeLink({ id: "p", status: "LIVE", sublinkCount: 3, position: 10 }),
+        z: makeLink({ id: "z", status: "LIVE", position: 20 }),
+        c1: makeLink({
+          id: "c1",
+          parentId: "p",
+          isThreadRoot: false,
+          status: "LIVE",
+          position: 10,
+        }),
+        t: makeLink({ id: "t", parentId: "p", isThreadRoot: false, position: 20 }),
+        h: makeLink({
+          id: "h",
+          parentId: "p",
+          isThreadRoot: false,
+          status: "HIDDEN",
+          position: 30,
+        }),
+      };
+      await renderRows(Object.values(rows));
+      await expand("p");
+      // One tick draws the Nest-under verb on every row.
+      component.toggleRowSelection("z");
+      fixture.detectChanges();
+
+      /** The verbs a row offers right now: the labelled buttons by text, the icon-only ones by test id. */
+      const enabledVerbs = (id: string): string[] => {
+        const row = (fixture.nativeElement as HTMLElement).querySelectorAll("tbody tr")[
+          renderedRowIds().indexOf(id)
+        ];
+        return Array.from(row.querySelectorAll("button"))
+          .filter((button) => !button.disabled)
+          .map((button) => button.dataset["testid"] ?? button.textContent?.trim() ?? "")
+          .filter((name) => name !== "Delete");
+      };
+      const idle = { c1: enabledVerbs("c1"), t: enabledVerbs("t"), h: enabledVerbs("h") };
+      // Every verb the row draws is live before the write, so "off" below is the write's doing.
+      expect(idle.t).toEqual([
+        "Approve",
+        "Hide",
+        "Mark completed",
+        "move-link-up",
+        "move-link-down",
+        "nest-under",
+        "ungroup-link",
+      ]);
+      expect(idle.h).toEqual([
+        "Unhide",
+        "Mark completed",
+        "move-link-up",
+        "nest-under",
+        "ungroup-link",
+      ]);
+
+      const acting = component[act](rows[held]);
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      fixture.detectChanges();
+
+      expect(enabledVerbs(held)).toEqual([]);
+      for (const other of ["c1", "t", "h"] as const) {
+        if (other !== held) {
+          expect(enabledVerbs(other)).toEqual(idle[other]);
+        }
+      }
+
+      releases[0]();
+      await acting;
+    },
+  );
+
+  it("keeps a row's chip count in step when a write changes whether the public sees a sublink", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    await switchToAllView();
+    requestMock.mockClear();
+    answerWrites();
+    const root = makeLink({ id: "root", status: "LIVE", sublinkCount: 2 });
+    const first = makeLink({ id: "first", parentId: "root", isThreadRoot: false, status: "LIVE" });
+    const second = makeLink({
+      id: "second",
+      parentId: "root",
+      isThreadRoot: false,
+      status: "LIVE",
+    });
+    await renderRows([root, first, second]);
+    const chip = () => byTestId("link-thread")?.textContent?.trim();
+    expect(chip()).toBe("3 links");
+
+    await component.hideLink(first);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.links().find((l) => l.id === "root")?.sublinkCount).toBe(1);
+    expect(chip()).toBe("2 links");
+
+    await component.unhideLink({ ...first, status: "HIDDEN" });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.links().find((l) => l.id === "root")?.sublinkCount).toBe(2);
+    expect(chip()).toBe("3 links");
+
+    // A completion does not change what the public sees, so no count moves.
+    await component.markCompleted(second);
+    expect(component.links().find((l) => l.id === "root")?.sublinkCount).toBe(2);
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
+  });
+
+  it.each([
+    { status: "LIVE", act: "hideFromPanel", verbs: ["panel-hide"] },
+    { status: "PENDING_APPROVAL", act: "hideFromPanel", verbs: ["panel-approve", "panel-hide"] },
+    { status: "HIDDEN", act: "unhideFromPanel", verbs: ["panel-unhide"] },
+  ] as const)(
+    "disables every verb of the sheet for a $status row while the row is mid-write",
+    async ({ status, act, verbs }) => {
+      await initialLoadsSettled(asTestable(fixture));
+      requestMock.mockClear();
+      const releases = deferStatusWrites();
+      const component = asTestable(fixture);
+      const row = makeLink({ id: "a", status });
+      await renderRows([row]);
+      component.openLinkDetail(row);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      // The footer's own buttons: the table rows carry buttons with the same labels.
+      const sheetButton = (label: string) =>
+        Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button")).find(
+          (button) => !button.closest("tbody") && button.textContent?.trim() === label,
+        );
+      // Save is held too: its patch is built from the sheet's copy and would overwrite the write's.
+      const names = [...verbs, "Mark completed", "Save changes"];
+      const disabledNow = () =>
+        Object.fromEntries(
+          names.map((name) => [
+            name,
+            (name.startsWith("panel-")
+              ? (byTestId(name) as HTMLButtonElement | null)
+              : sheetButton(name)
+            )?.disabled,
+          ]),
+        );
+      const allDisabled = (disabled: boolean) =>
+        Object.fromEntries(names.map((name) => [name, disabled]));
+      expect(disabledNow()).toEqual(allDisabled(false));
+
+      const acting = component[act]();
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      fixture.detectChanges();
+      expect(disabledNow()).toEqual(allDisabled(true));
+
+      releases[0]();
+      await acting;
+      // Closes on success, like the row verbs it reuses.
+      expect(component.selectedLink()).toBeNull();
+    },
+  );
 
   it("offers Hide on every non-HIDDEN row and Unhide on a HIDDEN one", async () => {
     await initialLoadsSettled(asTestable(fixture));
@@ -893,36 +1537,53 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.selectedLink()).toBeNull();
   });
 
-  it("reloads the list after a successful hide so the row comes back HIDDEN", async () => {
+  it("patches the row to HIDDEN after a successful hide, without refetching the queue", async () => {
     await initialLoadsSettled(asTestable(fixture));
-    requestMock.mockClear();
-    requestMock.mockImplementation((query: string) => {
-      if (query.includes("updateSocialMediaLink")) {
-        return Promise.resolve({ updateSocialMediaLink: { ok: true } });
-      }
-      if (query.includes("socialMediaLinks")) {
-        return Promise.resolve({
-          socialMediaLinks: [makeLink({ id: "live-1", status: "HIDDEN" })],
-        });
-      }
-      return Promise.resolve({ calendarIncidentCategories: [] });
-    });
-
     const component = asTestable(fixture);
-    component.links.set([makeLink({ id: "live-1", status: "LIVE" })]);
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await switchToAllView();
+    requestMock.mockClear();
+    answerWrites();
+    await renderRows([makeLink({ id: "live-1", status: "LIVE" })]);
 
     hideButton()?.click();
     await vi.waitFor(() => expect(callsFor("updateSocialMediaLink")).toHaveLength(1));
-    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(1));
+    await vi.waitFor(() => expect(component.busyIds().size).toBe(0));
 
     expect(component.links().map((l) => l.status)).toEqual(["HIDDEN"]);
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
     expect(component.isLoading()).toBe(false);
     expect(toastMocks.success).toHaveBeenCalledWith(
       "Link hidden",
       "https://x.com/prasarana/status/1",
     );
+  });
+
+  it("drops a hidden row from the Visible-only view and an unhidden one from Hidden-only", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    component.onCompletedFilterChange("any");
+    component.onVisibilityFilterChange("visible");
+    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(3));
+    await vi.waitFor(() => expect(component.isLoading()).toBe(false));
+    requestMock.mockClear();
+    await renderRows([
+      makeLink({ id: "a", status: "LIVE" }),
+      makeLink({ id: "b", status: "LIVE" }),
+    ]);
+
+    await component.hideLink(makeLink({ id: "a", status: "LIVE" }));
+    expect(component.links().map((l) => l.id)).toEqual(["b"]);
+
+    component.onVisibilityFilterChange("hidden");
+    await vi.waitFor(() => expect(callsFor("socialMediaLinks")).toHaveLength(1));
+    await vi.waitFor(() => expect(component.isLoading()).toBe(false));
+    await renderRows([
+      makeLink({ id: "c", status: "HIDDEN" }),
+      makeLink({ id: "d", status: "HIDDEN" }),
+    ]);
+
+    await component.unhideLink(makeLink({ id: "c", status: "HIDDEN" }));
+    expect(component.links().map((l) => l.id)).toEqual(["d"]);
   });
 
   it("keeps the list untouched and toasts when the hide mutation fails", async () => {
@@ -970,7 +1631,7 @@ describe("SocialMediaLinksComponent", () => {
     // "handled" flag and hiding is a FEED decision. Auto-completing on Hide would
     // retire a row from the queue because an admin removed it from the feed.
     expect(completeCalls()).toHaveLength(0);
-    expect(operationSequence()).toEqual(["UpdateSocialMediaLink", "ConsoleSocialMediaLinks"]);
+    expect(operationSequence()).toEqual(["UpdateSocialMediaLink"]);
   });
 
   it("unhideLink sends status LIVE without retiring the row", async () => {
@@ -1003,9 +1664,11 @@ describe("SocialMediaLinksComponent", () => {
       input: { status: "LIVE" },
     });
     // 🔴 Unhiding is a FEED decision, not a "handled it" gesture: unlike Approve it
-    // must never retire the row from the queue.
+    // must never retire the row from the queue. The row is patched, not reloaded.
+    await vi.waitFor(() => expect(component.links().map((l) => l.status)).toEqual(["LIVE"]));
+    expect(operationSequence()).toEqual(["UpdateSocialMediaLink"]);
     expect(completeCalls()).toHaveLength(0);
-    expect(operationSequence()).toEqual(["UpdateSocialMediaLink", "ConsoleSocialMediaLinks"]);
+    expect(component.links()[0].completed).toBe(false);
   });
 
   it("toasts when the unhide mutation fails and leaves the list alone", async () => {
@@ -1074,29 +1737,53 @@ describe("SocialMediaLinksComponent", () => {
     expect(rows[1].querySelector('[data-testid="link-hidden"]')).not.toBeNull();
   });
 
-  it("markCompleted calls the mutation and reloads the list", async () => {
+  it("markCompleted calls the mutation and takes the row out of the Pending queue", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();
     requestMock.mockImplementation((query: string) => {
       if (query.includes("markSocialMediaLinkCompleted")) {
         return Promise.resolve({ markSocialMediaLinkCompleted: { ok: true } });
       }
-      if (query.includes("socialMediaLinks")) {
-        return Promise.resolve({
-          socialMediaLinks: [makeLink({ id: "link-2", completed: true })],
-        });
-      }
-      return Promise.resolve({ calendarIncidentCategories: [] });
+      return Promise.resolve({ socialMediaLinks: [] });
     });
 
     const component = asTestable(fixture);
-    await component.markCompleted(makeLink());
+    component.links.set([makeLink({ id: "link-1" }), makeLink({ id: "link-2" })]);
+    await component.markCompleted(makeLink({ id: "link-1" }));
 
     const mutationCalls = callsFor("markSocialMediaLinkCompleted");
     expect(mutationCalls).toHaveLength(1);
     const [, vars] = mutationCalls[0];
     expect(vars).toEqual({ linkId: "link-1" });
     expect(component.links().map((l) => l.id)).toEqual(["link-2"]);
+    expect(callsFor("socialMediaLinks")).toHaveLength(0);
+  });
+
+  it("markCompleted judges the row on the loaded copy, not on an older copy the caller holds", async () => {
+    await initialLoadsSettled(asTestable(fixture));
+    const component = asTestable(fixture);
+    await switchToAllView();
+    requestMock.mockClear();
+    answerWrites();
+    const done = makeLink({
+      id: "done",
+      completed: true,
+      completedAt: "2026-08-02T12:00:00",
+      completedBy: "Zul",
+    });
+    await renderRows([done]);
+
+    // The detail sheet's copy is as old as the moment it opened, so it can still read pending.
+    await component.markCompleted({
+      ...done,
+      completed: false,
+      completedAt: null,
+      completedBy: null,
+    });
+
+    // The server kept the first completion (the mutation is a no-op on a done row); so does the patch.
+    expect(component.links()).toEqual([done]);
+    expect(completeCalls()).toHaveLength(1);
   });
 
   it("keeps the list untouched when the mutation fails", async () => {
@@ -1173,12 +1860,8 @@ describe("SocialMediaLinksComponent", () => {
     byTestId("panel-approve")?.click();
     await vi.waitFor(() => expect(component.selectedLink()).toBeNull());
 
-    // One sequence, not a second implementation: publish, complete, one reload.
-    expect(operationSequence()).toEqual([
-      "UpdateSocialMediaLink",
-      "MarkLinkCompleted",
-      "ConsoleSocialMediaLinks",
-    ]);
+    // One sequence, not a second implementation: publish, then complete.
+    expect(operationSequence()).toEqual(["UpdateSocialMediaLink", "MarkLinkCompleted"]);
     expect(completeCalls()[0][1]).toEqual({ linkId: "pending-1" });
   });
 
@@ -1235,7 +1918,7 @@ describe("SocialMediaLinksComponent", () => {
     });
     // Same single-write shape as the row's Unhide — no MarkLinkCompleted step.
     expect(completeCalls()).toHaveLength(0);
-    expect(operationSequence()).toEqual(["UpdateSocialMediaLink", "ConsoleSocialMediaLinks"]);
+    expect(operationSequence()).toEqual(["UpdateSocialMediaLink"]);
   });
 
   it("openLinkDetail prefills the edit form from the selected row", () => {
@@ -2730,6 +3413,22 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.nestBlockedReason(rows[2])).toContain("cycle");
     expect(nestButtons()[2].disabled).toBe(true);
     expect(nestButtons()[2].getAttribute("title")).toContain("cycle");
+
+    // The row checkboxes and the nest answers read the same ticks (one Set), both ways.
+    const checkboxes = (): boolean[] =>
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>(
+          'tbody [data-testid="link-select"]',
+        ),
+      ).map((box) => box.checked);
+    expect(checkboxes()).toEqual([false, true, true]);
+    component.toggleRowSelection("a");
+    component.toggleRowSelection("b");
+    fixture.detectChanges();
+    expect(checkboxes()).toEqual([false, false, false]);
+    expect(component.canNestUnder(rows[0])).toBe(false);
+    expect(component.nestBlockedReason(rows[2])).toContain("Tick a link");
+    expect(nestButtons()).toHaveLength(0);
   });
 
   /* ---- Icon-only row verbs ---------------------------------------------- */
@@ -3050,6 +3749,46 @@ describe("SocialMediaLinksComponent", () => {
     expect(component.editOccurredAt()).toBe("2026-07-28T21:15");
   });
 
+  it("the edit panel's controls feed their handlers through the template", async () => {
+    const component = asTestable(fixture);
+    component.openLinkDetail(makeLink());
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const type = (selector: string, value: string): void => {
+      const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+        selector,
+      );
+      if (!input) throw new Error(`${selector} not rendered`);
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    type('input[type="url"][placeholder^="https://x.com"]', "https://x.com/prasarana/status/9");
+    type('input[placeholder="What is this about?"]', "Retitled");
+    type('[data-testid="edit-occurred-at"]', "2026-07-28T21:15");
+
+    expect(component.editUrl()).toBe("https://x.com/prasarana/status/9");
+    expect(component.editTitle()).toBe("Retitled");
+    expect(component.editOccurredAt()).toBe("2026-07-28T21:15");
+  });
+
+  it("says under the event-time control that it is Malaysia time, as the public form does", async () => {
+    const component = asTestable(fixture);
+    component.openLinkDetail(makeLink());
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const hint = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="kl-time-hint"]',
+    );
+    expect(hint?.textContent?.trim()).toBe("Malaysia time (UTC+8)");
+    expect(hint?.previousElementSibling).toBe(
+      (fixture.nativeElement as HTMLElement).querySelector('[data-testid="edit-occurred-at"]'),
+    );
+  });
+
   it("saveLinkEdit sends the control's value as occurredAt", async () => {
     await initialLoadsSettled(asTestable(fixture));
     requestMock.mockClear();
@@ -3178,7 +3917,6 @@ describe("'Show all links' clicked while the first load is still in flight", () 
         provideRouter([]),
         provideHttpClientTesting(),
         { provide: GraphQLClient, useValue: { request: requestMock } },
-        { provide: AuthService, useValue: { idToken: async () => "token" } },
         { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
       ],
     }).compileComponents();
@@ -3264,9 +4002,10 @@ describe("'Show all links' clicked while the first load is still in flight", () 
    * 🔴 THE WINDOW THE FIRST TEST CANNOT REACH, and the reason `isLoading` has a
    * single owner.
    *
-   * Every load-bearing verb except `load()` sets `isLoading` itself and runs
-   * `fetchLinks()` directly, so none of them passes through `load()`'s `finally`.
-   * An admin who clicks "Show all links" during one of THEIR post-write refetches
+   * The structural verbs (group, nest, ungroup, reorder) set `isLoading` themselves
+   * and run `fetchLinks()` directly, so none of them passes through `load()`'s
+   * `finally`. An admin who clicks "Show all links" during one of THEIR post-write
+   * refetches
    * therefore parks a reload somewhere that would never be drained: the dials read
    * "All" over the PENDING rows the refetch returned, the hint stays on screen, and
    * the click appears to do nothing until it is pressed a second time — the exact
@@ -3287,10 +4026,11 @@ describe("'Show all links' clicked while the first load is still in flight", () 
     expect(component.queueIsComplete()).toBe(false);
     fixture.detectChanges();
 
-    // Start a mutation WITHOUT awaiting: its mutation request resolves at once
+    // Start a structural write WITHOUT awaiting: its mutation request resolves at once
     // (the harness defers only `socialMediaLinks`), so the very next thing it does
-    // is park a PENDING refetch — the in-flight request the admin clicks into.
-    const completion = component.markCompleted(makeLink({ id: "a" }));
+    // is park a PENDING refetch — the in-flight request the admin clicks into. (Mark
+    // completed no longer refetches, so it cannot stand in for it.)
+    const completion = component.ungroupLink(makeLink({ id: "a", parentId: "root" }));
     await vi.waitFor(() => expect(pending).toHaveLength(2));
     expect(component.isLoading()).toBe(true);
 

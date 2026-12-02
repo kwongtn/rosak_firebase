@@ -50,6 +50,7 @@
                 }
               ],
               "outputHashing": "all",
+              "serviceWorker": "ngsw-config.json",
               "sourceMap": {
                 "scripts": true,
                 "hidden": true
@@ -98,7 +99,8 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "setupFiles": ["src/test-setup.ts"]
+            "setupFiles": ["src/test-setup.ts"],
+            "isolate": false
           }
         }
       }

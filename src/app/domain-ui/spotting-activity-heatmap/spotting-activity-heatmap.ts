@@ -11,6 +11,7 @@ import {
   inject,
 } from "@angular/core";
 import { SpottingType } from "../../core/graphql/types";
+import { klDateKey } from "../../core/time/kl-date";
 import { SpottingCountTooltipComponent } from "./spotting-count-tooltip.component";
 
 export interface SpottingActivityPoint {
@@ -37,7 +38,8 @@ interface WeekColumn {
 
 /** Pure Y-M-D calendar key, built entirely off UTC getters/setters so day-boundary arithmetic
  * never drifts with the viewer's local timezone — `dateKey` from the backend is a calendar date,
- * not an instant, so this treats `Date` purely as a calendar-math tool, never as a real moment. */
+ * not an instant, so this treats `Date` purely as a calendar-math tool, never as a real moment.
+ * Today's date is therefore `klDateKey()`, never this applied to `new Date()`. */
 export function dateKeyOf(date: Date): string {
   const y = date.getUTCFullYear();
   const m = String(date.getUTCMonth() + 1).padStart(2, "0");
@@ -172,7 +174,7 @@ const YEARS_COLUMN_ESTIMATE_PX = 90;
       >
         <div
           tabindex="0"
-          class="aspect-square rounded-sm outline-none"
+          class="aspect-square rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           [class]="day.inYear ? cellClass(day.count) : 'bg-transparent'"
           (focus)="onHoverStart(day, $event)"
           (blur)="hoveredDate.set(null)"
@@ -211,7 +213,11 @@ export class SpottingActivityHeatmap {
    * whatever range `data()` happens to carry. */
   readonly totalAllTime = input.required<number>();
 
-  protected readonly selectedYear = signal(new Date().getFullYear());
+  /** Computed once (not a signal/computed): "today", the Kuala Lumpur day like the API's day keys,
+   * doesn't need to react to anything for the lifetime of one rendered page — the extreme edge of
+   * the page staying open across a real midnight rollover isn't worth a ticking timer for. */
+  protected readonly todayKey = klDateKey();
+  protected readonly selectedYear = signal(Number(this.todayKey.slice(0, 4)));
   /** Which day's breakdown popup is showing, if any. Deliberately JS-driven rather than a pure
    * CSS `group-hover`: that kept every hovered-able tooltip element permanently in the DOM
    * (just visually hidden via `invisible`), and an absolutely-positioned descendant still counts
@@ -223,10 +229,6 @@ export class SpottingActivityHeatmap {
    * actual measured space (see `onHoverStart`) rather than a fixed row-index rule, since which
    * side has more room depends on which layout is active and where the cell actually lands. */
   protected readonly tooltipAbove = signal(true);
-  /** Computed once (not a signal/computed): "today" doesn't need to react to anything for the
-   * lifetime of one rendered page — the extreme edge of the page staying open across a real
-   * midnight rollover isn't worth a ticking timer for. */
-  protected readonly todayKey = dateKeyOf(new Date());
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly container = viewChild.required<ElementRef<HTMLElement>>("container");
@@ -264,7 +266,7 @@ export class SpottingActivityHeatmap {
 
   protected readonly years = computed(() => {
     const yearsSet = new Set(this.data().map((p) => Number(p.dateKey.slice(0, 4))));
-    yearsSet.add(new Date().getFullYear());
+    yearsSet.add(Number(this.todayKey.slice(0, 4)));
     return [...yearsSet].sort((a, b) => b - a);
   });
 
@@ -357,7 +359,7 @@ export class SpottingActivityHeatmap {
       ro.observe(el);
       this.destroyRef.onDestroy(() => ro.disconnect());
 
-      // Same "measure, then verify shortly after" idiom app-nav's own _brandFits uses:
+      // "Measure, then verify shortly after":
       // inside a CDK overlay (the vehicle-list hover preview's popover), this component can
       // mount before the overlay's own positioning pass has given it its final size — the
       // ResizeObserver's first callback then reports a too-small width, this falls back to

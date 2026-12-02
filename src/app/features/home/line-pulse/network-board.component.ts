@@ -1,4 +1,5 @@
-import { Component, computed, effect, inject, input } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
+import { Component, Directive, computed, effect, inject, input } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 
@@ -34,6 +35,21 @@ const SKELETON_ROWS = 3;
  *  of them any more — it belongs to {@link HomeViewModeService}, which the whole page (not just this
  *  board) has to be able to ask. */
 const SORT_PARAM = "sort";
+
+/**
+ * Types the `#boardRow` template's context. A bare `<ng-template let-line>` makes `line` implicitly
+ * `any`, which would stop `[line]="line"` and `line.id` being checked; the guard keeps them typed as
+ * the `@for` loops they replaced did. Type-only: it renders nothing.
+ */
+@Directive({ selector: "ng-template[boardRow]" })
+class BoardRowTemplate {
+  static ngTemplateContextGuard(
+    _dir: BoardRowTemplate,
+    _ctx: unknown,
+  ): _ctx is { $implicit: LinePulse; card?: boolean } {
+    return true;
+  }
+}
 
 /**
  * The network board: the front page's line panel, grouped the way a reader actually reads it.
@@ -81,6 +97,14 @@ const SORT_PARAM = "sort";
  * ring VISIBLE with no transition under `prefers-reduced-motion`, which is what a reader who asked
  * for less motion still needs — the information, not the flourish.
  *
+ * **Incident chips.** Every row and card can carry a Notice chip (`app-line-notices`), so the board
+ * opts the store's ongoing-incidents read in as it mounts — the Pro widget asks for the same
+ * resource, and two askers still send one request. The Planned works read is for the PINNED lines
+ * only, wherever they are drawn (a row in My lines, or a card in Needs attention: attention wins over
+ * a pin), so the board opts it in once a pinned line is on screen (pins are client state: the server
+ * render never has one, and never sends that read). Both are the store's isolated reads: neither
+ * can raise the page's error banner, and the board draws no placeholder while they load.
+ *
  * **Focus visibility on the controls row.** The four segmented buttons (sort / view) are plain
  * `<button>`s rather than `hlmBtn`, because a segmented group needs a shared track and the button
  * primitive's own border and padding are the wrong shape for it. That means the primitive's
@@ -90,12 +114,14 @@ const SORT_PARAM = "sort";
 @Component({
   selector: "app-network-board",
   imports: [
+    BoardRowTemplate,
     HlmButton,
     HlmSkeleton,
     InfoPopover,
     LinePulseCardComponent,
     LinePulseRowComponent,
     NetworkHeatStripComponent,
+    NgTemplateOutlet,
   ],
   template: `
     <div class="flex flex-col gap-4" data-testid="network-board">
@@ -207,7 +233,13 @@ const SORT_PARAM = "sort";
              switched does not pay for it. It hides itself on a failed read (see
              NetworkHeatStripComponent) rather than tripping the page's retry banner. -->
         @if (_view() === "pro" && embedHeatStrip()) {
-          <app-network-heat-strip />
+          <!-- Deferred so the grid's code ships with the Pro chunk, not with every Rider board. -->
+          @defer (on immediate) {
+            <!-- @if (true): created and bound in the block's own refresh (NG0950 trap). -->
+            @if (true) {
+              <app-network-heat-strip />
+            }
+          }
         }
 
         <!-- The attention group renders only when it has lines, and is the FIRST section under the
@@ -237,18 +269,9 @@ const SORT_PARAM = "sort";
             </h2>
             <div class="flex flex-col gap-3">
               @for (line of _attention(); track line.id) {
-                <div
-                  class="scroll-mt-24 rounded-xl transition-shadow duration-1000 motion-reduce:transition-none"
-                  [class.ring-2]="_isHighlighted(line.id)"
-                  [class.ring-brand]="_isHighlighted(line.id)"
-                  [class.ring-offset-2]="_isHighlighted(line.id)"
-                  [class.ring-offset-background]="_isHighlighted(line.id)"
-                  [attr.data-highlighted]="_isHighlighted(line.id) ? '' : null"
-                  [attr.id]="'line-' + line.id"
-                  data-testid="line-board-row"
-                >
-                  <app-line-pulse-card [line]="line" [refreshTick]="_refreshTick()" />
-                </div>
+                <ng-container
+                  *ngTemplateOutlet="boardRow; context: { $implicit: line, card: true }"
+                />
               }
             </div>
           </section>
@@ -273,22 +296,7 @@ const SORT_PARAM = "sort";
             </h2>
             <div class="flex flex-col gap-2">
               @for (line of _mine(); track line.id) {
-                <div
-                  class="scroll-mt-24 rounded-xl transition-shadow duration-1000 motion-reduce:transition-none"
-                  [class.ring-2]="_isHighlighted(line.id)"
-                  [class.ring-brand]="_isHighlighted(line.id)"
-                  [class.ring-offset-2]="_isHighlighted(line.id)"
-                  [class.ring-offset-background]="_isHighlighted(line.id)"
-                  [attr.data-highlighted]="_isHighlighted(line.id) ? '' : null"
-                  [attr.id]="'line-' + line.id"
-                  data-testid="line-board-row"
-                >
-                  <app-line-pulse-row
-                    [line]="line"
-                    [refreshTick]="_refreshTick()"
-                    [viewMode]="_view()"
-                  />
-                </div>
+                <ng-container *ngTemplateOutlet="boardRow; context: { $implicit: line }" />
               }
             </div>
           </section>
@@ -310,22 +318,7 @@ const SORT_PARAM = "sort";
             @if (_allLoud().length > 0) {
               <div class="flex flex-col gap-2">
                 @for (line of _allLoud(); track line.id) {
-                  <div
-                    class="scroll-mt-24 rounded-xl transition-shadow duration-1000 motion-reduce:transition-none"
-                    [class.ring-2]="_isHighlighted(line.id)"
-                    [class.ring-brand]="_isHighlighted(line.id)"
-                    [class.ring-offset-2]="_isHighlighted(line.id)"
-                    [class.ring-offset-background]="_isHighlighted(line.id)"
-                    [attr.data-highlighted]="_isHighlighted(line.id) ? '' : null"
-                    [attr.id]="'line-' + line.id"
-                    data-testid="line-board-row"
-                  >
-                    <app-line-pulse-row
-                      [line]="line"
-                      [refreshTick]="_refreshTick()"
-                      [viewMode]="_view()"
-                    />
-                  </div>
+                  <ng-container *ngTemplateOutlet="boardRow; context: { $implicit: line }" />
                 }
               </div>
             }
@@ -399,22 +392,7 @@ const SORT_PARAM = "sort";
                 >
                   @if (_quietExpanded()) {
                     @for (line of _quiet(); track line.id) {
-                      <div
-                        class="scroll-mt-24 rounded-xl transition-shadow duration-1000 motion-reduce:transition-none"
-                        [class.ring-2]="_isHighlighted(line.id)"
-                        [class.ring-brand]="_isHighlighted(line.id)"
-                        [class.ring-offset-2]="_isHighlighted(line.id)"
-                        [class.ring-offset-background]="_isHighlighted(line.id)"
-                        [attr.data-highlighted]="_isHighlighted(line.id) ? '' : null"
-                        [attr.id]="'line-' + line.id"
-                        data-testid="line-board-row"
-                      >
-                        <app-line-pulse-row
-                          [line]="line"
-                          [refreshTick]="_refreshTick()"
-                          [viewMode]="_view()"
-                        />
-                      </div>
+                      <ng-container *ngTemplateOutlet="boardRow; context: { $implicit: line }" />
                     }
                   }
                 </div>
@@ -444,28 +422,38 @@ const SORT_PARAM = "sort";
             </h2>
             <div class="flex flex-col gap-2">
               @for (line of _others(); track line.id) {
-                <div
-                  class="scroll-mt-24 rounded-xl transition-shadow duration-1000 motion-reduce:transition-none"
-                  [class.ring-2]="_isHighlighted(line.id)"
-                  [class.ring-brand]="_isHighlighted(line.id)"
-                  [class.ring-offset-2]="_isHighlighted(line.id)"
-                  [class.ring-offset-background]="_isHighlighted(line.id)"
-                  [attr.data-highlighted]="_isHighlighted(line.id) ? '' : null"
-                  [attr.id]="'line-' + line.id"
-                  data-testid="line-board-row"
-                >
-                  <app-line-pulse-row
-                    [line]="line"
-                    [refreshTick]="_refreshTick()"
-                    [viewMode]="_view()"
-                  />
-                </div>
+                <ng-container *ngTemplateOutlet="boardRow; context: { $implicit: line }" />
               }
             </div>
           </section>
         }
       }
     </div>
+
+    <!-- ONE wrapper for every line on the board, in all five places a line can render (the attention
+         cards and the four row groups). It is the anchor the post-submit scroll finds (the
+         line-<id> element id) and the thing the store's highlight rings, so the five copies have to
+         agree exactly: a ring that lands on the card in one group and the row in another would
+         report the same event two different ways. data-highlighted is on the same element as the
+         ring classes so a spec can assert the highlight through the DOM as well as the signal. -->
+    <ng-template boardRow #boardRow let-line let-card="card">
+      <div
+        class="scroll-mt-24 rounded-xl transition-shadow duration-1000 motion-reduce:transition-none"
+        [class.ring-2]="_isHighlighted(line.id)"
+        [class.ring-brand]="_isHighlighted(line.id)"
+        [class.ring-offset-2]="_isHighlighted(line.id)"
+        [class.ring-offset-background]="_isHighlighted(line.id)"
+        [attr.data-highlighted]="_isHighlighted(line.id) ? '' : null"
+        [attr.id]="'line-' + line.id"
+        data-testid="line-board-row"
+      >
+        @if (card) {
+          <app-line-pulse-card [line]="line" [refreshTick]="_refreshTick()" />
+        } @else {
+          <app-line-pulse-row [line]="line" [refreshTick]="_refreshTick()" [viewMode]="_view()" />
+        }
+      </div>
+    </ng-template>
   `,
 })
 export class NetworkBoardComponent {
@@ -548,10 +536,12 @@ export class NetworkBoardComponent {
    * "All lines" split into the rows that say something and the quiet ones folded into the summary.
    * The split is over the store's already-partitioned `allLines`, so a quiet line is never also in
    * another group. `_quietExpanded` is store-owned: the choice survives a re-mount within the page.
+   * A line with a Notice says something, so it stays out of the fold (see `isQuietLine`).
    */
   private readonly _allSplit = computed(() =>
     this.foldQuiet()
-      ? splitQuietLines(this._all())
+      ? // A line with a Notice is not quiet: the fold would hide the very chip that says why.
+        splitQuietLines(this._all(), (lineId) => this.store.noticesFor(lineId).length > 0)
       : { loud: [...this._all()], quiet: [] as LinePulse[] },
   );
   protected readonly _allLoud = computed(() => this._allSplit().loud);
@@ -628,11 +618,9 @@ export class NetworkBoardComponent {
   /**
    * The line the store is currently ringing, and the one predicate every row wrapper asks.
    *
-   * A METHOD rather than an inline `_highlightedLineId() === line.id` in three templates, because
-   * these three wrappers have to agree exactly — a ring that lands on the card in one group and the
-   * row in another would report the same event two different ways. `data-highlighted` is on the same
-   * element as the ring classes so a spec can assert the highlight through the DOM as well as
-   * through the signal.
+   * A METHOD rather than an inline `_highlightedLineId() === line.id` in the template, so the one
+   * `boardRow` wrapper asks a single question. data-highlighted is on the same element as the ring
+   * classes so a spec can assert the highlight through the DOM as well as through the signal.
    */
   protected readonly _highlightedLineId = this.store.highlightedLineId;
 
@@ -641,6 +629,21 @@ export class NetworkBoardComponent {
   }
 
   constructor() {
+    // Notice chips. Opt in here, not in the rows: sixteen rows would call it sixteen times, and a
+    // request that only some surface may start is the store's own rule for its isolated reads. The
+    // call is idempotent, so the Pro dashboard (board + incidents widget) still sends one request.
+    this.store.requestIncidentsRead();
+    // Planned works draw on pinned lines only, so the second read waits until one is on screen: a row
+    // in My lines, or a card in Needs attention (a pinned line that needs attention stays a card).
+    effect(() => {
+      if (
+        this._mine().length > 0 ||
+        this._attention().some((line) => this.preferences.isPinned(line.id))
+      ) {
+        this.store.requestPlannedWorksRead();
+      }
+    });
+
     // Write half: mirror the effective SORT into the URL. `writeQueryParams` is browser-gated (a
     // reactive navigate() during SSR hangs the render), and the equality guard below stops the
     // redundant navigation a back/forward would otherwise trigger by re-navigating onto the exact

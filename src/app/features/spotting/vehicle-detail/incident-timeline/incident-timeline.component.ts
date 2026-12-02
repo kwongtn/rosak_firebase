@@ -3,7 +3,7 @@ import { DatePipe } from "@angular/common";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { IncidentSeverity } from "../../../../core/graphql/types";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
-import { isSpottingVehicleRoute } from "../../data/spotting-route-patterns";
+import { vehicleRouteOf } from "../../data/spotting-route-patterns";
 import {
   VEHICLE_INCIDENTS_QUERY,
   VehicleIncidentsQueryData,
@@ -36,7 +36,9 @@ const DOT_CLASS_BY_SEVERITY: Record<IncidentSeverity, string> = {
                 <span class="text-sm font-medium">{{ incident.title }}</span>
                 <span class="text-muted-foreground text-xs">{{ incident.date | date }}</span>
               </div>
-              <p class="text-muted-foreground text-sm">{{ incident.brief }}</p>
+              @if (incident.brief) {
+                <p class="text-muted-foreground text-sm">{{ incident.brief }}</p>
+              }
             </div>
           </li>
         }
@@ -63,7 +65,7 @@ export class IncidentTimelineComponent {
 
   constructor() {
     // Refresh retained incident data after returning from outside the vehicle route.
-    revalidateOnReturn(isSpottingVehicleRoute, () => this.resource.reload());
+    revalidateOnReturn(vehicleRouteOf({ vehicleId: this.vehicleId }), () => this.resource.reload());
   }
 
   protected _dotClass(severity: IncidentSeverity): string {

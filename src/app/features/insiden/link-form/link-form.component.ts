@@ -1,27 +1,35 @@
-import { Component, computed, effect, inject, input, signal, untracked } from "@angular/core";
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  signal,
+  untracked,
+} from "@angular/core";
 import { form as createForm, FormField, required, schema, submit } from "@angular/forms/signals";
 import { AuthService } from "../../../core/auth/auth.service";
-import {
-  graphqlResource,
-  GraphQLClient,
-  GraphQLRequestError,
-} from "../../../core/graphql/graphql-client";
+import { GraphQLClient, GraphQLRequestError } from "../../../core/graphql/graphql-client";
+import { toastSubmitFailure } from "../../../core/graphql/submit-failure";
 import { HlmButton } from "../../../ui/button/button";
 import { ErrorBoxComponent } from "../../../ui/error-box/error-box";
 import { HlmInput } from "../../../ui/input/input";
 import { HlmNativeSelect } from "../../../ui/select/native-select";
 import { ToastService } from "../../../ui/toast/toast.service";
+import { AssetMultiSelectComponent } from "../asset-multi-select/asset-multi-select.component";
 import {
-  AssetMultiSelectComponent,
-  AssetMultiSelectOption,
-} from "../asset-multi-select/asset-multi-select.component";
-import {
-  INSIDEN_REFERENCE_QUERY,
-  InsidenReferenceQueryData,
   SUBMIT_SOCIAL_MEDIA_LINK_MUTATION,
   SubmitSocialMediaLinkData,
   SubmitSocialMediaLinkVars,
 } from "../data/insiden.queries";
+import {
+  defaultCategoryId,
+  injectDefaultCategory,
+  injectInsidenReferenceOptions,
+} from "../data/insiden-reference-options";
+import { InsidenReferenceStore } from "../data/insiden-reference.store";
 import { isoToOccurredAtInput, occurredAtInputToIso } from "../data/link-occurred-at.util";
 import { LinkSheetService } from "../data/link-sheet.service";
 import {
@@ -140,6 +148,9 @@ const linkFormSchema = schema<LinkFormModel>((f) => {
             <span class="text-muted-foreground text-xs whitespace-nowrap">(optional)</span>
           </span>
           <input hlmInput type="datetime-local" [formField]="linkForm.occurredAt" />
+          <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+            Malaysia time (UTC+8)
+          </p>
           <p class="text-muted-foreground text-xs">
             Leave blank to use the report time. You can correct this later.
           </p>
@@ -232,13 +243,6 @@ export class LinkFormComponent {
   protected readonly selectedLineIds = signal<string[]>([]);
   protected readonly selectedVehicleIds = signal<string[]>([]);
   protected readonly selectedStationIds = signal<string[]>([]);
-  /** Category is a single mandatory dropdown value (default "Just Reporting"); the mutation
-   * contract still takes an array, derived in `selectedCategoryIds`. */
-  protected readonly selectedCategoryId = signal<string | null>(null);
-  protected readonly selectedCategoryIds = computed<string[]>(() => {
-    const id = this.selectedCategoryId();
-    return id ? [id] : [];
-  });
 
   readonly isSubmitting = signal(false);
 
@@ -246,79 +250,32 @@ export class LinkFormComponent {
    * Public so the host page can re-label its sheet header/submit button. */
   readonly isEditing = computed(() => this.sheet.editTarget() !== null);
 
-  protected readonly referenceResource = graphqlResource<InsidenReferenceQueryData>(() => ({
-    query: INSIDEN_REFERENCE_QUERY,
-  }));
-
-  protected readonly lineOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.referenceResource.data()?.lines ?? []).map((line) => ({
-      id: line.id,
-      label: `${line.code} — ${line.displayName}`,
-    })),
+  private readonly reference = injectInsidenReferenceOptions(
+    this.selectedLineIds,
+    this.selectedVehicleIds,
   );
+  protected readonly referenceResource = this.reference.resource;
+  protected readonly lineOptions = this.reference.lineOptions;
+  protected readonly vehicleOptions = this.reference.vehicleOptions;
+  protected readonly stationOptions = this.reference.stationOptions;
+  protected readonly categoryOptions = this.reference.categoryOptions;
 
-  private readonly _linesById = computed(() => {
-    const lines = this.referenceResource.data()?.lines ?? [];
-    return new Map(lines.map((line) => [line.id, line]));
-  });
-
-  /** vehicle id -> deduped parent line codes, computed over ALL lines (not the selected-filtered view). */
-  private readonly _vehicleParentCodes = computed(() => {
-    const lines = [...this._linesById().values()];
-    const map = new Map<string, string[]>();
-    for (const line of lines) {
-      for (const vehicleType of line.vehicleTypes) {
-        for (const vehicle of vehicleType.vehicles) {
-          const codes = map.get(vehicle.id);
-          if (codes) {
-            if (!codes.includes(line.code)) codes.push(line.code);
-          } else {
-            map.set(vehicle.id, [line.code]);
-          }
-        }
-      }
-    }
-    return map;
-  });
-
-  protected readonly vehicleOptions = computed<AssetMultiSelectOption[]>(() => {
-    const selected = this.selectedLineIds();
-    const lines =
-      selected.length > 0
-        ? selected.map((id) => this._linesById().get(id))
-        : [...this._linesById().values()];
-    const seen = new Set<string>();
-    const options: AssetMultiSelectOption[] = [];
-    for (const line of lines) {
-      if (!line) continue;
-      for (const vehicleType of line.vehicleTypes) {
-        for (const vehicle of vehicleType.vehicles) {
-          if (seen.has(vehicle.id)) continue;
-          seen.add(vehicle.id);
-          options.push({
-            id: vehicle.id,
-            label: vehicle.identificationNo,
-            parentCodes: this._vehicleParentCodes().get(vehicle.id),
-          });
-        }
-      }
-    }
-    return options;
-  });
-
-  protected readonly stationOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.referenceResource.data()?.stations ?? []).map((station) => ({
-      id: station.id,
-      label: station.displayName,
-      parentCodes: (station.lines ?? []).map((l) => l.code),
-    })),
+  /** Category is a single mandatory dropdown value (default "Just Reporting"); the mutation
+   * contract still takes an array, derived in `selectedCategoryIds`. */
+  protected readonly selectedCategoryId = injectDefaultCategory(
+    this.categoryOptions,
+    this.isEditing,
   );
+  protected readonly selectedCategoryIds = computed<string[]>(() => {
+    const id = this.selectedCategoryId();
+    return id ? [id] : [];
+  });
 
-  protected readonly categoryOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.referenceResource.data()?.calendarIncidentCategories ?? []).map((category) => ({
-      id: category.id,
-      label: category.name,
-    })),
+  /** True while the first reference read is in flight (a create-mode submit now would drop the
+   * default line and category, which only land with it). Edit mode hydrates from the edit target and
+   * never needs the read, so it is not held back. Public so the sheet's Submit can wait on it. */
+  readonly isReferenceLoading = computed(
+    () => !this.isEditing() && this.referenceResource.isLoading(),
   );
 
   protected _onCategoryChange(event: Event): void {
@@ -344,6 +301,20 @@ export class LinkFormComponent {
   private _prefillApplied = false;
 
   constructor() {
+    // The form is created on the first open, so this is where the app-lifetime reference read
+    // starts; a form (or console page) opened later finds it answered.
+    inject(InsidenReferenceStore).start();
+
+    // The form is created lazily, so on a cold first open the sheet's focus trap has already
+    // captured focus (onto the footer's "Clear form") before this exists: move it in once rendered.
+    // On a warm open this re-focuses the control the trap chose, so it is harmless.
+    const host = inject<ElementRef<HTMLElement>>(ElementRef);
+    afterNextRender(() => {
+      if (this.sheet.isOpen()) {
+        host.nativeElement.querySelector<HTMLElement>("input,select,textarea,button")?.focus();
+      }
+    });
+
     effect(() => {
       const isOpen = this.sheet.isOpen();
       if (!isOpen && this._wasSheetOpen) {
@@ -385,21 +356,6 @@ export class LinkFormComponent {
       this.linkForm().reset();
     });
 
-    // Categories is a mandatory single-select — pre-fill "Just Reporting" whenever the sheet
-    // opens for a new submission (no edit target) once the reference data has loaded. Edit
-    // hydration and explicit user choices win; this only fills the empty slot.
-    effect(() => {
-      if (!this.sheet.isOpen() || this.sheet.editTarget() || this.selectedCategoryId()) {
-        return;
-      }
-      const justReporting = (this.referenceResource.data()?.calendarIncidentCategories ?? []).find(
-        (category) => category.name === "Just Reporting",
-      );
-      if (justReporting) {
-        this.selectedCategoryId.set(justReporting.id);
-      }
-    });
-
     // Pre-select defaultLineIds once per open, but only once the reference data is actually
     // present — the ids must exist in the Lines options to be selectable at all.
     effect(() => {
@@ -438,6 +394,10 @@ export class LinkFormComponent {
   }
 
   async submit(): Promise<void> {
+    // Enter in a field (or the keyboard's Go key) reaches here past the disabled Submit button.
+    if (this.isSubmitting()) {
+      return;
+    }
     if (!this.auth.isLoggedIn()) {
       this.toast.error("Please log in", "You need an account to submit a link.");
       return;
@@ -447,7 +407,6 @@ export class LinkFormComponent {
     try {
       const ok = await submit(this.linkForm, async () => {
         const m = this.model();
-        const idToken = await this.auth.idToken();
         if (target) {
           const vars: UpdateSocialMediaLinkVars = {
             socialMediaLinkId: target.id,
@@ -475,7 +434,6 @@ export class LinkFormComponent {
           await this.graphql.request<UpdateSocialMediaLinkData, UpdateSocialMediaLinkVars>(
             UPDATE_SOCIAL_MEDIA_LINK_MUTATION,
             vars,
-            idToken ? { "firebase-auth-key": idToken } : {},
           );
         } else {
           const context = this.sheet.context();
@@ -501,7 +459,6 @@ export class LinkFormComponent {
           await this.graphql.request<SubmitSocialMediaLinkData, SubmitSocialMediaLinkVars>(
             SUBMIT_SOCIAL_MEDIA_LINK_MUTATION,
             vars,
-            idToken ? { "firebase-auth-key": idToken } : {},
           );
         }
         return [];
@@ -522,6 +479,7 @@ export class LinkFormComponent {
       if (err instanceof GraphQLRequestError) {
         return;
       }
+      toastSubmitFailure(this.toast);
       throw err;
     } finally {
       this.isSubmitting.set(false);
@@ -537,7 +495,7 @@ export class LinkFormComponent {
     this.selectedLineIds.set([]);
     this.selectedVehicleIds.set([]);
     this.selectedStationIds.set([]);
-    this.selectedCategoryId.set(null);
+    this.selectedCategoryId.set(defaultCategoryId(this.categoryOptions()));
     // No stale incident targeting or edit target survives into the next open/submission.
     this.sheet.context.set(null);
     this.sheet.editTarget.set(null);

@@ -1,10 +1,12 @@
-import { httpResource } from "@angular/common/http";
+import { HttpContext, httpResource } from "@angular/common/http";
 import { DecimalPipe } from "@angular/common";
 import { Component, computed, signal, input } from "@angular/core";
 import { environment } from "../../../../../environments/environment";
+import { ANONYMOUS } from "../../../../core/http/auth.interceptor";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
+import { klDateKey } from "../../../../core/time/kl-date";
 import { deepEqual } from "../../../../core/util/deep-equal.util";
-import { isSpottingDetailsRoute } from "../../data/spotting-route-patterns";
+import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { HlmButton } from "../../../../ui/button/button";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { VehicleStatus } from "../../../../core/graphql/types";
@@ -131,7 +133,7 @@ const TOOLTIP_DATE_LABEL = new Intl.DateTimeFormat("en-US", {
   selector: "app-vehicle-status-trend",
   imports: [HlmSkeleton, HlmButton, DecimalPipe],
   template: `
-    <details class="rounded-lg border">
+    <details #panel class="rounded-lg border" (toggle)="opened.set(opened() || panel.open)">
       <summary
         class="text-muted-foreground hover:text-foreground cursor-pointer px-3 py-2 text-sm font-medium select-none"
       >
@@ -160,7 +162,7 @@ const TOOLTIP_DATE_LABEL = new Intl.DateTimeFormat("en-US", {
           <p class="text-muted-foreground mb-3 text-xs italic">{{ activeDisclaimer() }}</p>
         }
 
-        @if (resource.isLoading() && !resource.hasValue()) {
+        @if (!opened() || (resource.isLoading() && !resource.hasValue())) {
           <div hlmSkeleton class="h-24 w-full"></div>
         } @else if (resource.error() && !resource.hasValue()) {
           <p class="text-muted-foreground text-sm">
@@ -283,18 +285,30 @@ export class VehicleStatusTrendComponent {
 
   protected readonly hoveredCol = signal<DayColumn | null>(null);
 
+  /** Whether the `<details>` has ever been opened. It is closed by default and most visitors never
+   * open it, so the history is read only from the first open: no request and no TransferState entry
+   * otherwise (the server never opens it). Never reset, so a reopen keeps the loaded chart. */
+  protected readonly opened = signal(false);
+
   private readonly _range = computed(() => {
-    const end = new Date();
-    const start = new Date(end.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
-    return { start: isoDate(start), end: isoDate(end) };
+    // Kuala Lumpur dates, the frame the backend dates its snapshots in; with no DST a day is 24 h.
+    const now = Date.now();
+    return { start: klDateKey(now - WINDOW_DAYS * 24 * 60 * 60 * 1000), end: klDateKey(now) };
   });
 
   /** `equal` keeps the previous rows when a revalidation returns the same history, so the strip
    * below keeps its bars (and hover/legend state) instead of rebuilding on every reload. */
   protected readonly resource = httpResource<StatusTrendRow[]>(
     () => {
+      if (!this.opened()) {
+        return undefined;
+      }
       const { start, end } = this._range();
-      return `${environment.backendUrl}operation/line_vehicles_status_trend_count/${this.lineId()}/${this.selectedSource()}/${start}/${end}/`;
+      return {
+        url: `${environment.backendUrl}operation/line_vehicles_status_trend_count/${this.lineId()}/${this.selectedSource()}/${start}/${end}/`,
+        // Public counts: no token, so the SSR transfer cache keeps answering it.
+        context: new HttpContext().set(ANONYMOUS, true),
+      };
     },
     {
       equal: (a, b) => deepEqual(a, b),
@@ -358,7 +372,7 @@ export class VehicleStatusTrendComponent {
 
   constructor() {
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
       this.resource.reload();
     });
   }
@@ -374,8 +388,4 @@ export class VehicleStatusTrendComponent {
   protected tooltipDateLabel(dateKey: string): string {
     return TOOLTIP_DATE_LABEL.format(new Date(`${dateKey}T00:00:00Z`));
   }
-}
-
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }

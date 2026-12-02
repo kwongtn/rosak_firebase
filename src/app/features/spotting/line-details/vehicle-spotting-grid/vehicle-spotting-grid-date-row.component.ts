@@ -1,39 +1,23 @@
-import { Component, input, output } from "@angular/core";
+import { Component, input } from "@angular/core";
 import { spottingIntensityClass } from "../../../../domain-ui/spotting-activity-heatmap/spotting-activity-heatmap";
 import { GridColumn, spottingCountFor } from "./vehicle-spotting-grid.data.util";
 import { dayCellClass as buildDayCellClass } from "./vehicle-spotting-grid.layout.util";
-
-/** Emitted on cell hover so the parent can anchor and orient the shared tooltip. */
-export interface GridCellHover {
-  vehicleId: string;
-  label: string;
-  dateKey: string;
-  event: Event;
-}
 
 /**
  * One vehicle's row of date cells — the horizontally-scrolling body row shared by the desktop
  * and mobile layouts (the mobile layout stacks a full-width name row directly above this same
  * date row). Host is the `<tr>` itself (`tr[app-vsg-date-row]`) so the table markup stays valid;
- * the parent applies the row height and the per-cell hover wiring lives here because the cells are
- * rendered inside this component.
+ * the parent applies the row height. The cells carry no listeners of their own: the parent's one
+ * delegated `mouseover` on the body `<tbody>` reads the vehicle and label from this row's
+ * `data-vehicle-id` / `data-label` and the date from the cell's index in the row (one cell per
+ * column, in `columns()` order).
  */
 @Component({
   selector: "tr[app-vsg-date-row]",
+  host: { "[attr.data-vehicle-id]": "vehicleId()", "[attr.data-label]": "label()" },
   template: `
     @for (col of columns(); track col.dateKey) {
-      <td
-        [class]="dayCellClass(col)"
-        (mouseenter)="
-          cellHoverStart.emit({
-            vehicleId: vehicleId(),
-            label: label(),
-            dateKey: col.dateKey,
-            event: $event,
-          })
-        "
-        (mouseleave)="cellHoverEnd.emit()"
-      >
+      <td [class]="dayCellClass(col)">
         @if (col.isToday) {
           <!-- The breathing wash, separated from the pill below rather
                                                    than an animate-pulse class on the <td> itself — the <td>
@@ -60,9 +44,6 @@ export class VehicleSpottingGridDateRowComponent {
   readonly label = input.required<string>();
   readonly countsByKey = input.required<ReadonlyMap<string, number>>();
   readonly maxCount = input.required<number>();
-
-  readonly cellHoverStart = output<GridCellHover>();
-  readonly cellHoverEnd = output<void>();
 
   protected readonly dayCellClass = buildDayCellClass;
 

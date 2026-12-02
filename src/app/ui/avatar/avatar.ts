@@ -33,6 +33,7 @@ export function initialsOf(name: string | null | undefined): string {
         [style.height.px]="size()"
         loading="lazy"
         decoding="async"
+        referrerpolicy="no-referrer"
         class="rounded-full object-cover"
         (error)="failedSrc.set(src())"
       />

@@ -1,14 +1,14 @@
 import { HttpClient } from "@angular/common/http";
 
 import { Injectable, InjectionToken, inject, signal } from "@angular/core";
-import { PromisePool } from "@supercharge/promise-pool";
 import { firstValueFrom } from "rxjs";
 
 import { injectIsBrowser } from "../composables/is-browser";
+import { runWithConcurrency } from "../util/concurrency.util";
 import { environment } from "../../../environments/environment";
-import { AuthService } from "../auth/auth.service";
 import { ImageFile } from "./image-file";
 import { deletePendingUpload, loadAllPendingUploads, savePendingUpload } from "./upload-queue-db";
+import { stripGps } from "./strip-gps.util";
 import * as Sentry from "@sentry/angular";
 
 export type PendingUploadType = "SPOTTING_EVENT" | "INCIDENT_CALENDAR_INCIDENT";
@@ -33,15 +33,19 @@ interface PendingUpload {
   type: PendingUploadType;
   relatedId: number | string;
   file: ImageFile;
+  /** Set once the bytes have been checked for GPS (and cleaned if needed), so a retry does not
+   * read the whole file again. */
+  gpsChecked?: boolean;
 }
 
 /**
  * App-wide photo upload queue, ported from src/app/services/image-upload.service.ts.
  * Same REST contract (`POST {backendUrl}upload/`, multipart `related_id`/`upload_type`/
- * `image`, `Firebase-Auth-Key` header), same unbounded-retry-on-error behavior, same
- * PromisePool-bounded concurrency. Rewritten on signals instead of RxJS BehaviorSubjects;
- * exposes counts only — callers (e.g. the spotting shell) decide how to surface progress/
- * completion in the UI, keeping this core service UI-library-agnostic.
+ * `image`, `Firebase-Auth-Key` header from the auth interceptor), same unbounded-retry-on-error behavior, same
+ * bounded concurrency (`runWithConcurrency`, which replaced `@supercharge/promise-pool` and keeps
+ * its rule: a failing photo never stops the others). Rewritten on signals instead of RxJS
+ * BehaviorSubjects; exposes counts only — callers (e.g. the spotting shell) decide how to surface
+ * progress/completion in the UI, keeping this core service UI-library-agnostic.
  *
  * Improved over both the old app and this file's own first pass: every queued item is also
  * persisted to IndexedDB (see upload-queue-db.ts) and reloaded on the next app start, so an
@@ -65,7 +69,6 @@ interface PendingUpload {
 @Injectable({ providedIn: "root" })
 export class ImageUploadService {
   private readonly http = inject(HttpClient);
-  private readonly auth = inject(AuthService);
   private readonly reportError = inject(UPLOAD_ERROR_REPORTER);
   private readonly isBrowser = injectIsBrowser();
 
@@ -111,7 +114,8 @@ export class ImageUploadService {
     this.totalCount.update((n) => n + 1);
     this.refreshCounts();
 
-    if (this.isBrowser) {
+    // Only a photo that is ready is saved: a resumed record is sent as it is, never compressed.
+    if (this.isBrowser && (!file.toCompress || file.isCompressed)) {
       savePendingUpload({ relatedId, type, file: file.file })
         .then((dbId) => (entry.dbId = dbId))
         .catch((err) => {
@@ -138,40 +142,34 @@ export class ImageUploadService {
     this.pendingUploads = [];
     this.isUploading = true;
 
-    await PromisePool.withConcurrency(environment.upload.concurrency)
-      .for(batch)
-      .process(async (item) => {
-        const { type, relatedId, file, dbId } = item;
-        if (file.toCompress && !file.isCompressed) {
-          this.pendingUploads.push(item);
-          return;
-        }
+    await runWithConcurrency(batch, environment.upload.concurrency, async (item) => {
+      const { type, relatedId, file, dbId } = item;
+      if (file.toCompress && !file.isCompressed) {
+        this.pendingUploads.push(item);
+        return;
+      }
 
-        const body = new FormData();
-        body.append("related_id", relatedId.toString());
-        body.append("upload_type", type);
-        body.append("image", file.file);
+      const body = new FormData();
+      body.append("related_id", relatedId.toString());
+      body.append("upload_type", type);
 
-        const idToken = await this.auth.idToken();
-        try {
-          await firstValueFrom(
-            this.http.post(`${environment.backendUrl}upload/`, body, {
-              headers: idToken ? { "Firebase-Auth-Key": idToken } : {},
-            }),
-          );
-          this.pendingCount.update((n) => n - 1);
-          this.recomputePercent();
-          if (dbId !== undefined) {
-            // Awaited (not floating): callers awaiting triggerUpload() observe
-            // the cleanup outcome, so delete-failure reporting is deterministic.
-            await deletePendingUpload(dbId).catch((err) => this.reportError(err));
-          }
-        } catch (err) {
-          // No retry limit/backoff — matches current production behavior.
-          this.pendingUploads.push(item);
-          throw err;
+      try {
+        body.append("image", await this.withoutGps(item));
+        // The auth interceptor adds the viewer's token; a failed refresh lands in the catch below.
+        await firstValueFrom(this.http.post(`${environment.backendUrl}upload/`, body));
+        this.pendingCount.update((n) => n - 1);
+        this.recomputePercent();
+        if (dbId !== undefined) {
+          // Awaited (not floating): callers awaiting triggerUpload() observe
+          // the cleanup outcome, so delete-failure reporting is deterministic.
+          await deletePendingUpload(dbId).catch((err) => this.reportError(err));
         }
-      });
+      } catch (err) {
+        // No retry limit/backoff — matches current production behavior.
+        this.pendingUploads.push(item);
+        throw err;
+      }
+    });
 
     this.isUploading = false;
     this.refreshCounts();
@@ -180,6 +178,34 @@ export class ImageUploadService {
       clearInterval(this.uploadInterval);
       this.uploadInterval = undefined;
     }
+  }
+
+  /**
+   * The one place every photo passes before it leaves the device, whoever queued it and whether it
+   * was compressed, untouched or resumed from IndexedDB. stripGps removes the Exif GPS from a JPEG,
+   * TIFF or PNG; XMP GPS in a TIFF or PNG and PNG "Raw profile type exif" chunks are not cleaned.
+   * Other formats (HEIC, WebP, AVIF, ...) are sent as they are, GPS included, by the owner's choice;
+   * the server does not strip them either (it handles JPEG only). GIF has no Exif.
+   * The cleaned copy replaces the queued file, so a retry can never fall back to the original, and
+   * `gpsChecked` makes sure only the first attempt reads the bytes.
+   */
+  private async withoutGps(item: PendingUpload): Promise<File> {
+    if (item.gpsChecked) {
+      return item.file.file;
+    }
+    const original = item.file.file;
+    const bytes = new Uint8Array(await original.arrayBuffer());
+    const stripped = stripGps(bytes);
+    item.gpsChecked = true;
+    if (stripped === bytes) {
+      return original;
+    }
+    const clean = new File([stripped], original.name, {
+      type: original.type,
+      lastModified: original.lastModified,
+    });
+    item.file = { ...item.file, file: clean };
+    return clean;
   }
 
   private refreshCounts(): void {

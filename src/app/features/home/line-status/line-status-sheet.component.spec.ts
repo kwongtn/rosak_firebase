@@ -1,12 +1,19 @@
 import { WritableSignal, provideZonelessChangeDetection, signal } from "@angular/core";
+import { HttpErrorResponse } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
+import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient, GraphQLRequestError } from "../../../core/graphql/graphql-client";
+import {
+  ReportOutboxService,
+  parseReportOutbox,
+} from "../../../core/offline/report-outbox.service";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
+import { claimSessionDrafts } from "../../../core/util/web-storage.util";
 import { HlmSheet, HlmSheetBody } from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { AssetMultiSelectComponent } from "../../insiden/asset-multi-select/asset-multi-select.component";
@@ -15,6 +22,7 @@ import { SUBMIT_LINE_STATUS_REPORT_MUTATION } from "../data/home-history.queries
 import { LineStatusSheetService } from "../data/line-status-sheet.service";
 import { passengerMetric } from "../data/line-status-metrics.util";
 import { LineStatusSheetComponent } from "./line-status-sheet.component";
+import { lineStatusDraftKey, serializeLineStatusDraft } from "./line-status-draft.util";
 
 function stubMatchMedia(matches: boolean): void {
   vi.stubGlobal(
@@ -104,9 +112,16 @@ describe("LineStatusSheetComponent", () => {
       providers: [
         provideZonelessChangeDetection(),
         provideHttpClientTesting(),
+        // The outbox line's info popover links to /methodology.
+        provideRouter([]),
         {
           provide: AuthService,
-          useValue: { isLoggedIn, login, idToken: async () => "token" },
+          useValue: {
+            isLoggedIn,
+            login,
+            user: signal({ uid: "u1" }),
+            whenReady: Promise.resolve(),
+          },
         },
         { provide: GraphQLClient, useValue: { request: requestMock } },
         { provide: ToastService, useValue: toastMocks },
@@ -123,6 +138,34 @@ describe("LineStatusSheetComponent", () => {
   afterEach(() => {
     httpMock.verify();
     vi.unstubAllGlobals();
+    // The sheet saves its draft to sessionStorage and queues to localStorage, both of which outlive
+    // a test inside this file.
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+
+  /* ---- built on first open, not with the page ------------------------------------------- */
+
+  it("builds the form on the first open rather than with the page, and keeps it after a close", async () => {
+    // Projected content is created with its declaring view even while `hlm-sheet` renders no panel,
+    // so the DOM cannot tell "not built" from "built but detached". The status group's view query
+    // can: it resolves as soon as the node exists, attached or not.
+    const statusGroup = (): unknown =>
+      (fixture.componentInstance as unknown as { _statusGroup(): unknown })._statusGroup();
+    fixture.componentRef.setInput("line", makeLine());
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(statusGroup()).toBeUndefined();
+
+    await openSheetLoggedOut();
+    expect(statusGroup()).toBeDefined();
+
+    // Closing slides the panel out but keeps what was built, as HlmSheet keeps its own panel.
+    sheetMock.isOpen.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(statusGroup()).toBeDefined();
+    expect((fixture.nativeElement as HTMLElement).querySelector("form")).not.toBeNull();
   });
 
   /* ---- draft-first: the form is NOT behind a login wall ---------------------------------- */
@@ -244,7 +287,8 @@ describe("LineStatusSheetComponent", () => {
     expect(vars.input.lineId).toBe("line-1");
     expect(vars.input.status).toBe("CROWDED");
     expect(vars.input.stationIds).toEqual(["s1"]);
-    expect(headers).toEqual({ "firebase-auth-key": "token" });
+    // No headers: the auth interceptor signs it (core/http/auth.interceptor.spec.ts).
+    expect(headers).toBeUndefined();
   });
 
   it("closes the sheet and emits submitted on success", async () => {
@@ -358,18 +402,168 @@ describe("LineStatusSheetComponent", () => {
     expect(sheetMock.setOpen).not.toHaveBeenCalled();
   });
 
-  it("shows an inline transport error and still rethrows it", async () => {
-    requestMock.mockRejectedValue(new Error("Network down"));
+  it("sends once when Submit is pressed again while the first is still sending", async () => {
+    let answer!: (value: unknown) => void;
+    requestMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await prepareSubmit();
 
-    await expect(asTestable(fixture).submit()).rejects.toThrow("Network down");
+    const first = asTestable(fixture).submit();
+    await asTestable(fixture).submit();
+    answer({ submitLineStatusReport: { ok: true, id: 1 } });
+    await first;
+
+    expect(requestMock).toHaveBeenCalledTimes(1);
+    expect(toastMocks.success).toHaveBeenCalledTimes(1);
+  });
+
+  /* ---- the outbox: a report the server cannot take is queued, not lost ------------------ */
+
+  function queuedReports() {
+    return parseReportOutbox(localStorage.getItem("rosak:report-outbox:v1"));
+  }
+
+  it("queues the report when the server cannot be reached, says so, and still rethrows", async () => {
+    const failure = new HttpErrorResponse({ status: 0, statusText: "Unknown Error" });
+    requestMock.mockRejectedValue(failure);
+    await prepareSubmit();
+    asTestable(fixture).notes.set("Doors stuck open");
+    asTestable(fixture).delayMinutes.set("7");
+    asTestable(fixture).selectedStationIds.set(["s2"]);
+    fixture.detectChanges();
+    const emitted = vi.fn();
+    fixture.componentInstance.submitted.subscribe(emitted);
+
+    await expect(asTestable(fixture).submit()).rejects.toBe(failure);
+    fixture.detectChanges();
+
+    expect(queuedReports()).toEqual([
+      expect.objectContaining({
+        lineId: "line-1",
+        status: "NORMAL",
+        stationIds: ["s2"],
+        delayMinutes: 7,
+        notes: "Doors stuck open",
+        // The line's own window from the board, so the report expires when that window would.
+        statusWindowMinutes: 30,
+        uid: "u1",
+      }),
+    ]);
+    expect(toastMocks.info).toHaveBeenCalledExactlyOnceWith(
+      "Saved",
+      "It will send when you're back online.",
+    );
+    expect(toastMocks.success).not.toHaveBeenCalled();
+    expect(submitErrorElement()).toBeNull();
+    expect(sheetMock.setOpen).toHaveBeenCalledWith(false);
+    // Nothing reached the board yet, so the host has nothing to reload or ring.
+    expect(emitted).not.toHaveBeenCalled();
+    expect(preferences.pushRecentLine).toHaveBeenCalledWith("line-1");
+    // The outbox holds the report now; the saved draft is gone with it.
+    expect(sessionStorage.getItem(lineStatusDraftKey("line-1"))).toBeNull();
+  });
+
+  it("queues the report when the request times out on a link that still looks online", async () => {
+    const timeout = new HttpErrorResponse({
+      error: new DOMException("signal timed out", "TimeoutError"),
+    });
+    requestMock.mockRejectedValue(timeout);
+    await prepareSubmit();
+
+    await expect(asTestable(fixture).submit()).rejects.toBe(timeout);
+
+    expect(queuedReports()).toEqual([expect.objectContaining({ lineId: "line-1" })]);
+    expect(toastMocks.info).toHaveBeenCalledExactlyOnceWith(
+      "Saved",
+      "It will send when you're back online.",
+    );
+    expect(sheetMock.setOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps the sheet and the draft for an HTTP error that sending again will not fix", async () => {
+    const refusal = new HttpErrorResponse({ status: 400, statusText: "Bad Request" });
+    requestMock.mockRejectedValue(refusal);
+    await prepareSubmit();
+    asTestable(fixture).notes.set("Doors stuck open");
+    fixture.detectChanges();
+
+    await expect(asTestable(fixture).submit()).rejects.toBe(refusal);
     fixture.detectChanges();
 
     expect(submitErrorElement()?.textContent?.trim()).toBe(
-      "Couldn't reach the server. Check your connection and try again.",
+      "Couldn't submit your report. Please try again.",
     );
-    expect(toastMocks.success).not.toHaveBeenCalled();
+    expect(queuedReports()).toEqual([]);
+    expect(toastMocks.info).not.toHaveBeenCalled();
     expect(sheetMock.setOpen).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(lineStatusDraftKey("line-1"))).toContain("Doors stuck open");
+  });
+
+  it("queues without a request when the browser is offline at submit", async () => {
+    await prepareSubmit();
+    window.dispatchEvent(new Event("offline"));
+    fixture.detectChanges();
+
+    await asTestable(fixture).submit();
+
+    expect(requestMock).not.toHaveBeenCalled();
+    expect(queuedReports()).toEqual([expect.objectContaining({ lineId: "line-1" })]);
+    expect(toastMocks.info).toHaveBeenCalledExactlyOnceWith(
+      "Saved",
+      "It will send when you're back online.",
+    );
+    expect(sheetMock.setOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("does nothing when Submit is pressed again after an offline submit closed the sheet", async () => {
+    sheetMock.setOpen.mockImplementation((open: boolean) => sheetMock.isOpen.set(open));
+    await prepareSubmit();
+    window.dispatchEvent(new Event("offline"));
+    fixture.detectChanges();
+
+    await asTestable(fixture).submit();
+    await asTestable(fixture).submit();
+
+    expect(queuedReports()).toHaveLength(1);
+    expect(toastMocks.info).toHaveBeenCalledTimes(1);
+    expect(toastMocks.error).not.toHaveBeenCalled();
+  });
+
+  it("says, while offline, that Submit will save the report, and explains the expiry", async () => {
+    await openSheetWithStations();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-testid="line-status-outbox-note"]')).toBeNull();
+
+    window.dispatchEvent(new Event("offline"));
+    fixture.detectChanges();
+
+    const note = root.querySelector<HTMLElement>('[data-testid="line-status-outbox-note"]');
+    expect(note?.textContent).toContain(
+      "You're offline. Submit saves your report, and it will send when you're back online.",
+    );
+    note?.querySelector<HTMLButtonElement>("app-info-popover button")?.click();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="line-status-outbox-popover"]')?.textContent).toContain(
+      "A saved report is sent only while it is younger than its line's reporting window",
+    );
+
+    window.dispatchEvent(new Event("online"));
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="line-status-outbox-note"]')).toBeNull();
+  });
+
+  it("says when this line already has a report waiting to send", async () => {
+    TestBed.inject(ReportOutboxService).enqueue(
+      { lineId: "line-1", status: "DELAYED", stationIds: [], delayMinutes: null, notes: null },
+      30,
+    );
+
+    await openSheetWithStations();
+
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="line-status-outbox-note"]',
+      )?.textContent,
+    ).toContain("Your saved report for this line will send when you're back online.");
   });
 
   it("closes the sheet from Cancel without submitting", async () => {
@@ -447,6 +641,196 @@ describe("LineStatusSheetComponent", () => {
     expect(list?.classList.contains("max-h-44")).toBe(false);
   });
 
+  /* ---- the saved draft (sessionStorage, per line) --------------------------------------- */
+
+  describe("draft persistence", () => {
+    const KEY = lineStatusDraftKey("line-1");
+
+    function savedDraft(): Record<string, unknown> | null {
+      const raw = sessionStorage.getItem(KEY);
+      return raw === null ? null : (JSON.parse(raw) as Record<string, unknown>);
+    }
+
+    function restoredLine(): HTMLElement | null {
+      return (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        '[data-testid="line-status-draft-restored"]',
+      );
+    }
+
+    /** Lets the persist effect run after a signal write. */
+    function flushEffects(): void {
+      fixture.detectChanges();
+      TestBed.tick();
+      fixture.detectChanges();
+    }
+
+    function closeSheet(): void {
+      sheetMock.isOpen.set(false);
+      flushEffects();
+    }
+
+    /** Reopens on the same line; the station read is already cached, so nothing new goes out. */
+    async function reopenSheet(): Promise<void> {
+      sheetMock.isOpen.set(true);
+      flushEffects();
+      httpMock
+        .match((r) => r.method === "POST" && r.body.query.includes("StationLinesByLine"))
+        .forEach((request) => request.flush({ data: { stationLines: [] } }));
+      await fixture.whenStable();
+      flushEffects();
+    }
+
+    it("saves the draft while open, keeps it through a close, and restores it on the next open", async () => {
+      await openSheetWithStations();
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>('[data-testid="status-option-DELAYED"]')
+        ?.click();
+      asTestable(fixture).notes.set("Two trains stuck at Angkasapuri");
+      asTestable(fixture).delayMinutes.set("12");
+      asTestable(fixture).selectedStationIds.set(["s1"]);
+      flushEffects();
+      expect(savedDraft()).toEqual({
+        status: "DELAYED",
+        delayMinutes: "12",
+        notes: "Two trains stuck at Angkasapuri",
+        stationIds: ["s1"],
+      });
+      expect(restoredLine()).toBeNull();
+
+      // An accidental close resets the sheet but keeps the saved copy.
+      closeSheet();
+      expect(asTestable(fixture).notes()).toBe("");
+      expect(savedDraft()).not.toBeNull();
+
+      await reopenSheet();
+      expect(asTestable(fixture).status()).toBe("DELAYED");
+      expect(asTestable(fixture).notes()).toBe("Two trains stuck at Angkasapuri");
+      expect(asTestable(fixture).delayMinutes()).toBe("12");
+      expect(asTestable(fixture).selectedStationIds()).toEqual(["s1"]);
+      expect(restoredLine()?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+        "Draft restored. Discard",
+      );
+    });
+
+    it("does not give a draft back once the account that saved it has signed out", async () => {
+      // AuthService hands the tab's drafts to whoever is signed in, on every auth state change.
+      claimSessionDrafts("u1");
+      await openSheetWithStations();
+      asTestable(fixture).notes.set("Notes typed by the first account");
+      flushEffects();
+      closeSheet();
+      expect(savedDraft()).not.toBeNull();
+
+      claimSessionDrafts(null);
+      await reopenSheet();
+
+      expect(asTestable(fixture).notes()).toBe("");
+      expect(restoredLine()).toBeNull();
+      expect(savedDraft()).toBeNull();
+    });
+
+    it("keeps another account's draft hidden, and saved, until this page knows who is signed in", async () => {
+      // The draft's owner signed out in another tab while this one was unloaded.
+      sessionStorage.setItem("rosak:draft-owner", "someone-else");
+      sessionStorage.setItem(
+        KEY,
+        serializeLineStatusDraft({
+          status: "DELAYED",
+          delayMinutes: "",
+          notes: "Someone else's notes",
+          stationIds: [],
+        }),
+      );
+
+      await openSheetWithStations();
+
+      expect(asTestable(fixture).notes()).toBe("");
+      expect(restoredLine()).toBeNull();
+      // Not this open's to remove: the owner may still be the one about to be signed back in.
+      expect(savedDraft()).toMatchObject({ notes: "Someone else's notes" });
+    });
+
+    it("restores only this line's draft", async () => {
+      sessionStorage.setItem(
+        lineStatusDraftKey("line-2"),
+        serializeLineStatusDraft({
+          status: "DISRUPTED",
+          delayMinutes: "",
+          notes: "Another line",
+          stationIds: [],
+        }),
+      );
+
+      await openSheetWithStations();
+
+      expect(asTestable(fixture).status()).toBeNull();
+      expect(asTestable(fixture).notes()).toBe("");
+      expect(restoredLine()).toBeNull();
+    });
+
+    it("forgets the saved draft on Discard and hands focus to the first status chip", async () => {
+      sessionStorage.setItem(
+        KEY,
+        serializeLineStatusDraft({
+          status: "CROWDED",
+          delayMinutes: "",
+          notes: "Saved earlier",
+          stationIds: [],
+        }),
+      );
+      await openSheetWithStations();
+      expect(asTestable(fixture).notes()).toBe("Saved earlier");
+
+      const root = fixture.nativeElement as HTMLElement;
+      root.querySelector<HTMLButtonElement>('[data-testid="line-status-draft-discard"]')?.click();
+      flushEffects();
+
+      expect(savedDraft()).toBeNull();
+      expect(asTestable(fixture).status()).toBeNull();
+      expect(asTestable(fixture).notes()).toBe("");
+      expect(restoredLine()).toBeNull();
+      expect(document.activeElement).toBe(
+        root.querySelector('[data-testid="status-option-NORMAL"]'),
+      );
+    });
+
+    it("forgets the saved draft after a successful submit", async () => {
+      await prepareSubmit();
+      asTestable(fixture).notes.set("All good now");
+      flushEffects();
+      expect(savedDraft()).not.toBeNull();
+
+      await asTestable(fixture).submit();
+
+      expect(requestMock).toHaveBeenCalledTimes(1);
+      expect(savedDraft()).toBeNull();
+    });
+
+    it("keeps the saved draft when the server rejects the report", async () => {
+      requestMock.mockRejectedValue(new GraphQLRequestError([{ message: "Line closed" }]));
+      await prepareSubmit();
+      flushEffects();
+
+      await asTestable(fixture).submit();
+
+      expect(savedDraft()).toMatchObject({ status: "NORMAL" });
+    });
+
+    it("does not save a chooser preset on its own, but saves it once the reader types", async () => {
+      await openSheetWithPreset("DISRUPTED");
+      flushEffects();
+      expect(savedDraft()).toBeNull();
+
+      asTestable(fixture).notes.set("Stuck between stations");
+      flushEffects();
+
+      expect(savedDraft()).toMatchObject({
+        status: "DISRUPTED",
+        notes: "Stuck between stations",
+      });
+    });
+  });
+
   function createWithViewport(matches: boolean): void {
     stubMatchMedia(matches);
     fixture = TestBed.createComponent(LineStatusSheetComponent);
@@ -486,8 +870,8 @@ describe("LineStatusSheetComponent", () => {
     stationsRequest.flush({
       data: {
         stationLines: [
-          { id: "s1", displayName: "KL Sentral", internalRepresentation: "KLS" },
-          { id: "s2", displayName: "Subang Jaya", internalRepresentation: "SBJ" },
+          { id: "s1", displayName: "KL Sentral" },
+          { id: "s2", displayName: "Subang Jaya" },
         ],
       },
     });

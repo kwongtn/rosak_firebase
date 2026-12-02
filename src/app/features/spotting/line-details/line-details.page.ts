@@ -12,9 +12,10 @@ import {
 
 import { Router, RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { klDateKey } from "../../../core/time/kl-date";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../core/routing/revalidate-on-return";
-import { isSpottingDetailsRoute } from "../data/spotting-route-patterns";
+import { detailsRouteOf } from "../data/spotting-route-patterns";
 import { observeHeight } from "../../../core/dom/observe-height";
 import { HlmBadge } from "../../../ui/badge/badge";
 import { HlmButton } from "../../../ui/button/button";
@@ -22,14 +23,12 @@ import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { LineStatusBadge } from "../../../domain-ui/line-status-badge/line-status-badge";
 import { VehicleStatus } from "../../../core/graphql/types";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import {
   LINE_SPOTTING_BOUNDS_QUERY,
   LineSpottingBoundsQueryData,
   LineSpottingBoundsQueryVars,
-  VEHICLE_TYPES_QUERY,
-  VehicleTypesQueryData,
-  VehicleTypesQueryVars,
 } from "../data/spotting.queries";
 import { FleetSummaryComponent } from "../line-overview/fleet-summary/fleet-summary.component";
 import { VehicleSpottingGridComponent } from "./vehicle-spotting-grid/vehicle-spotting-grid.component";
@@ -155,7 +154,7 @@ const WINDOW_SIZE = 3;
                              Data chips (below) have scrolled up behind this bar on md+, a compact copy
                              joins the title instead of losing the summary entirely — on mobile this bar
                              slides away instead and the activity bar's chip carries the summary. -->
-            @if (_scrolled() && !vehicleTypesResource.isLoading()) {
+            @if (_scrolled() && !vehicleTypesResource().isLoading()) {
               <app-fleet-summary
                 class="max-md:hidden"
                 [vehicleTypes]="_vehicleTypes()"
@@ -185,11 +184,11 @@ const WINDOW_SIZE = 3;
       </nav>
 
       @if (activeTab() === "spotting") {
-        @if (vehicleTypesResource.isLoading()) {
+        @if (vehicleTypesResource().isLoading()) {
           <div hlmSkeleton class="h-24 w-full"></div>
-        } @else if (vehicleTypesResource.hasError()) {
+        } @else if (vehicleTypesResource().hasError()) {
           <app-retry-banner
-            [resource]="vehicleTypesResource"
+            [resource]="vehicleTypesResource()"
             message="Couldn't load this line's fleet."
           />
         } @else {
@@ -263,25 +262,26 @@ const WINDOW_SIZE = 3;
                           label="In Service"
                           [content]="inServiceDoc()"
                           [link]="inServiceLink()"
+                          [extraTpl]="inServiceBreakdown"
                           triggerClasses="rounded-full border px-2 py-0.5 text-xs bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
                         >
                           {{ chip.count }}/{{ _totalCount() }} In Service
-                          <div popoverExtra>
-                            <ul
-                              class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5"
-                              data-testid="details-in-service-breakdown"
-                            >
-                              @for (bc of fleetChips(); track bc.key) {
-                                <li class="flex items-center justify-between gap-3">
-                                  <span>{{ bc.label }}</span>
-                                  <span class="text-muted-foreground tabular-nums">{{
-                                    bc.count
-                                  }}</span>
-                                </li>
-                              }
-                            </ul>
-                          </div>
                         </app-info-popover>
+                        <ng-template #inServiceBreakdown>
+                          <ul
+                            class="border-border mt-2.5 flex flex-col gap-1 border-t pt-2.5"
+                            data-testid="details-in-service-breakdown"
+                          >
+                            @for (bc of fleetChips(); track bc.key) {
+                              <li class="flex items-center justify-between gap-3">
+                                <span>{{ bc.label }}</span>
+                                <span class="text-muted-foreground tabular-nums">{{
+                                  bc.count
+                                }}</span>
+                              </li>
+                            }
+                          </ul>
+                        </ng-template>
                       }
                     }
                   </div>
@@ -376,15 +376,12 @@ export class LineDetailsPage {
 
   private readonly router = inject(Router);
 
-  protected readonly vehicleTypesResource = graphqlResource<
-    VehicleTypesQueryData,
-    VehicleTypesQueryVars
-  >(() => ({
-    query: VEHICLE_TYPES_QUERY,
-    variables: { lineId: this.lineId() },
-  }));
+  private readonly fleetStore = inject(SpottingFleetStore);
+
+  /** This line's fleet read, shared with the overview and vehicle pages (see `SpottingFleetStore`). */
+  protected readonly vehicleTypesResource = computed(() => this.fleetStore.forLine(this.lineId()));
   protected readonly _vehicleTypes = computed(
-    () => this.vehicleTypesResource.data()?.vehicleTypes ?? [],
+    () => this.vehicleTypesResource().data()?.vehicleTypes ?? [],
   );
 
   /** The title bar's own real height (not including NAV_HEIGHT) — the activity controls bar
@@ -458,7 +455,8 @@ export class LineDetailsPage {
   protected readonly _scrolled = signal(false);
   private summaryObserver: IntersectionObserver | undefined;
 
-  private readonly _today = firstOfMonth(new Date());
+  // UTC midnight of the Kuala Lumpur day, which is what firstOfMonth's UTC getters read.
+  private readonly _today = firstOfMonth(new Date(klDateKey()));
   /** The most recent month in the visible window — the other WINDOW_SIZE-1 months are derived
    * from this one, so shifting the window is just moving this single value. Defaults to the
    * current month, giving a 3-month window ending "now" (the requested default) rather than
@@ -478,14 +476,16 @@ export class LineDetailsPage {
     variables: { lineId: this.lineId(), start: BOUNDS_FLOOR, end: dateOf(this._today) },
   }));
 
-  /** The earliest month with any real data — `null` while that's still loading/unknown, in
-   * which case the "back" buttons stay enabled rather than guessing wrong in either direction. */
+  /** January of the earliest year with any real data (the bounds query is yearly) — `null` while
+   * that's still loading/unknown, in which case the "back" buttons stay enabled rather than
+   * guessing wrong in either direction. */
   private readonly _earliestMonthKey = computed<string | null>(() => {
     const rows = this.boundsResource.data()?.lines[0]?.vehicleSpottingTrends ?? [];
     if (rows.length === 0) {
       return null;
     }
-    return rows.map((r) => r.dateKey.slice(0, 7)).sort()[0];
+    const earliest = rows.reduce((min, r) => (r.dateKey < min ? r.dateKey : min), rows[0].dateKey);
+    return `${earliest.slice(0, 4)}-01`;
   });
 
   /** e.g. "Jun – Aug 2026" when the window sits in one year, "Nov 2025 – Jan 2026" when it
@@ -505,10 +505,13 @@ export class LineDetailsPage {
     const destroyRef = inject(DestroyRef);
 
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
-    revalidateOnReturn(isSpottingDetailsRoute, () => {
-      this.vehicleTypesResource.reload();
+    revalidateOnReturn(detailsRouteOf(this.lineId), () => {
+      this.fleetStore.refreshIfStale(this.lineId());
       this.boundsResource.reload();
     });
+    // The fleet read of a line this page starts to show (its first, or another one) may already be
+    // in the store and old: show it at once and ask again behind it.
+    effect(() => this.fleetStore.refreshIfStale(this.lineId()));
 
     observeHeight(this.titleBar, (h) => this.titleBarHeight.set(h));
     observeHeight(this.activityControls, (h) => this.activityControlsHeight.set(h));

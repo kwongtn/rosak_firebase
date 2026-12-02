@@ -1,7 +1,10 @@
+import { gql } from "../../../core/graphql/gql";
 import {
+  AssetStatus,
   IncidentSeverity,
   LineStatus,
   SpottingType,
+  SpottingVehicleStatus,
   VehicleStatus,
   WheelStatus,
 } from "../../../core/graphql/types";
@@ -11,7 +14,7 @@ import {
  * See archive/frontend-map/spotting.md § Data & API Contracts, "lines (query)".
  * ---------------------------------------------------------------------- */
 
-export const LINES_QUERY = /* GraphQL */ `
+export const LINES_QUERY = gql`
   query Lines {
     lines {
       id
@@ -42,7 +45,7 @@ export interface Line {
  * bearing.
  * ---------------------------------------------------------------------- */
 
-export const VEHICLE_TYPES_QUERY = /* GraphQL */ `
+export const VEHICLE_TYPES_QUERY = gql`
   query VehicleTypesByLine($lineId: ID!) {
     vehicleTypes(filters: { lineId: $lineId, DISTINCT: true }) {
       id
@@ -112,11 +115,45 @@ export interface VehicleRow {
 }
 
 /* ---------------------------------------------------------------------- *
+ * vehicle — one vehicle's header + status-board fields, for /spotting/:lineId/vehicle/:vehicleId.
+ * The page used to download the whole line roster (VEHICLE_TYPES_QUERY, ~37 KB for line 4) and
+ * `.find()` one row; this asks for just that vehicle (~1 KB). `lastSpottedAt` is left out because
+ * only the roster's sort order reads it.
+ * ---------------------------------------------------------------------- */
+
+export const VEHICLE_HEADER_QUERY = gql`
+  query VehicleHeader($vehicleId: ID!) {
+    vehicles(filters: { id: $vehicleId }) {
+      id
+      identificationNo
+      status
+      nickname
+      lastSpottingDate
+      inServiceSince
+      spottingCount
+      notes
+      incidentCount
+      wheelStatus
+    }
+  }
+`;
+
+export interface VehicleHeaderQueryVars {
+  vehicleId: string;
+}
+
+export type VehicleHeader = Omit<VehicleRow, "lastSpottedAt">;
+
+export interface VehicleHeaderQueryData {
+  vehicles: VehicleHeader[];
+}
+
+/* ---------------------------------------------------------------------- *
  * GetLinesAndVehicles — lightweight, unfiltered lines+vehicles for the
  * report-form's line/vehicle dropdowns (no status counts, no history).
  * ---------------------------------------------------------------------- */
 
-export const LINES_AND_VEHICLES_QUERY = /* GraphQL */ `
+export const LINES_AND_VEHICLES_QUERY = gql`
   query LinesAndVehicles {
     lines {
       id
@@ -154,12 +191,11 @@ export interface LinesAndVehiclesQueryData {
  * stationLines — per-line station dropdowns for BETWEEN_STATIONS/AT_STATION.
  * ---------------------------------------------------------------------- */
 
-export const STATION_LINES_QUERY = /* GraphQL */ `
+export const STATION_LINES_QUERY = gql`
   query StationLinesByLine($lineId: ID!) {
     stationLines(filters: { line: { id: $lineId } }) {
       id
       displayName
-      internalRepresentation
     }
   }
 `;
@@ -175,14 +211,15 @@ export interface StationLinesQueryData {
 interface StationLine {
   id: string;
   displayName: string;
-  internalRepresentation: string;
 }
 
 /* ---------------------------------------------------------------------- *
  * events — paginated per-vehicle spotting history.
+ * No `location { ... }` selection on purpose: no template renders it, and the backend only shows an
+ * anonymous report's position to its reporter and admins, so this list never needs to ask for it.
  * ---------------------------------------------------------------------- */
 
-export const VEHICLE_EVENTS_QUERY = /* GraphQL */ `
+export const VEHICLE_EVENTS_QUERY = gql`
   query VehicleEvents($vehicleId: ID!, $limit: Int!, $offset: Int!) {
     events(
       filters: { vehicle: { id: $vehicleId } }
@@ -198,14 +235,6 @@ export const VEHICLE_EVENTS_QUERY = /* GraphQL */ `
       mediaCount
       isMine
       wheelStatus
-      location {
-        accuracy
-        altitudeAccuracy
-        heading
-        speed
-        location
-        altitude
-      }
       originStation {
         id
         displayName
@@ -231,21 +260,13 @@ export interface VehicleEventsQueryData {
 export interface SpottingEvent {
   id: string;
   spottingDate: string;
-  status: VehicleStatus;
+  status: SpottingVehicleStatus;
   type: SpottingType;
   notes: string | null;
   runNumber: string | null;
   mediaCount: number;
   isMine: boolean;
   wheelStatus: WheelStatus | null;
-  location: {
-    accuracy: number | null;
-    altitudeAccuracy: number | null;
-    heading: number | null;
-    speed: number | null;
-    location: [number, number] | null;
-    altitude: number | null;
-  } | null;
   originStation: { id: string; displayName: string } | null;
   destinationStation: { id: string; displayName: string } | null;
 }
@@ -263,7 +284,7 @@ export interface SpottingEvent {
  * computed here instead of asked of the backend.
  * ---------------------------------------------------------------------- */
 
-export const VEHICLE_SPOTTING_HISTORY_QUERY = /* GraphQL */ `
+export const VEHICLE_SPOTTING_HISTORY_QUERY = gql`
   query VehicleSpottingHistory($vehicleId: ID!) {
     vehicles(filters: { id: $vehicleId }) {
       spottings {
@@ -286,7 +307,7 @@ export interface VehicleSpottingHistoryQueryData {
  * vehicleIncidents — per-vehicle incident timeline.
  * ---------------------------------------------------------------------- */
 
-export const VEHICLE_INCIDENTS_QUERY = /* GraphQL */ `
+export const VEHICLE_INCIDENTS_QUERY = gql`
   query VehicleIncidentsByVehicle($vehicleId: ID!) {
     vehicleIncidents(filters: { vehicle: { id: $vehicleId } }) {
       order
@@ -312,7 +333,7 @@ export interface VehicleIncident {
   date: string;
   severity: IncidentSeverity;
   title: string;
-  brief: string;
+  brief: string | null;
   isLast: boolean;
 }
 
@@ -324,11 +345,12 @@ export interface VehicleIncident {
  * the live backend that a *bounded* range resolves quickly (well under a second), unlike the
  * `freeRange: true`/no-date-bound shape flagged elsewhere in this file, which computes a
  * zero-filled cross-product of every day since the line's first-ever event and genuinely hangs.
- * `addZero: true` fills in the zero-count cells so the grid has no holes for a vehicle that
- * simply wasn't spotted on a given day.
+ * `addZero: false` returns only the (vehicle, day) pairs that actually have spottings: the grid
+ * reads a missing key as 0 (`spottingCountFor`), so zero rows are pure payload — a real line-4
+ * window was ~10.7k rows / ~690 KB zero-filled against ~230 rows / ~15 KB without.
  * ---------------------------------------------------------------------- */
 
-export const LINE_SPOTTING_GRID_QUERY = /* GraphQL */ `
+export const LINE_SPOTTING_GRID_QUERY = gql`
   query LineSpottingGrid($lineId: ID!, $start: Date!, $end: Date!) {
     lines(filters: { id: $lineId }) {
       id
@@ -338,7 +360,7 @@ export const LINE_SPOTTING_GRID_QUERY = /* GraphQL */ `
         dateGroup: DAY
         typeGroup: false
         freeRange: false
-        addZero: true
+        addZero: false
       ) {
         dateKey
         count
@@ -363,19 +385,19 @@ export interface LineSpottingGridQueryData {
   }>;
 }
 
-/** Same field, monthly-bucketed and *not* zero-filled, over a wide (multi-year) span — cheap
- * (confirmed ~180 rows / well under a second for a real line's full history) and gives the
- * earliest/latest month that actually has data, which is what the grid's month-navigation
- * buttons use to grey themselves out rather than letting the grid page endlessly into empty
- * months in either direction. */
-export const LINE_SPOTTING_BOUNDS_QUERY = /* GraphQL */ `
+/** Same field, yearly-bucketed and *not* zero-filled, over a wide (multi-year) span, for the
+ * earliest year that has data: the grid's month navigation stops its back buttons at January of
+ * that year rather than paging endlessly into empty months. YEAR is the coarsest grouping, and the
+ * field always groups by vehicle too, so it is one row per vehicle per year: 477 rows / 10.8 KB
+ * for line 4's full history, against 3,512 rows / 85 KB monthly. */
+export const LINE_SPOTTING_BOUNDS_QUERY = gql`
   query LineSpottingBounds($lineId: ID!, $start: Date!, $end: Date!) {
     lines(filters: { id: $lineId }) {
       id
       vehicleSpottingTrends(
         start: $start
         end: $end
-        dateGroup: MONTH
+        dateGroup: YEAR
         typeGroup: false
         freeRange: false
         addZero: false
@@ -398,12 +420,13 @@ export interface LineSpottingBoundsQueryData {
 
 /* ---------------------------------------------------------------------- *
  * Line.stations[].assets — station-level infrastructure (lifts, escalators…), for the
- * /spotting/:lineId/details "Station Assets" section. Read-only today: the backend model has a
- * `status` field (under/in maintenance) but doesn't expose it over GraphQL yet, and there's no
- * mutation for volunteers to report/update it — this only lists what assets exist per station.
+ * /spotting/:lineId/details "Station Assets" section. Read-only: `status` (IN_OPERATION /
+ * UNDER_MAINTENANCE) is entered in the backend, and there is no mutation for volunteers to report
+ * or change it. Never select `Asset.stations` here: it fails at runtime (the model's FK is
+ * singular, the schema field is a list).
  * ---------------------------------------------------------------------- */
 
-export const LINE_STATION_ASSETS_QUERY = /* GraphQL */ `
+export const LINE_STATION_ASSETS_QUERY = gql`
   query LineStationAssets($lineId: ID!) {
     lines(filters: { id: $lineId }) {
       id
@@ -413,6 +436,7 @@ export const LINE_STATION_ASSETS_QUERY = /* GraphQL */ `
         assets {
           id
           assetType
+          status
           officialid
           shortDescription
         }
@@ -427,9 +451,17 @@ export interface LineStationAssetsQueryVars {
 
 export type AssetType = "ESCALATOR" | "LIFT";
 
+/** A station asset's kind in plain words; shared by the line page's assets section and the station
+ * page. */
+export const ASSET_TYPE_LABEL: Record<AssetType, string> = {
+  LIFT: "Lift",
+  ESCALATOR: "Escalator",
+};
+
 interface StationAsset {
   id: string;
   assetType: AssetType;
+  status: AssetStatus;
   officialid: string | null;
   shortDescription: string | null;
 }
@@ -449,7 +481,7 @@ export interface LineStationAssetsQueryData {
  * fix from the frontend.
  * ---------------------------------------------------------------------- */
 
-export const ADD_SPOTTING_EVENT_MUTATION = /* GraphQL */ `
+export const ADD_SPOTTING_EVENT_MUTATION = gql`
   mutation AddSpottingEntry($data: EventInput!) {
     addEvent(input: $data) {
       id
@@ -457,14 +489,12 @@ export const ADD_SPOTTING_EVENT_MUTATION = /* GraphQL */ `
   }
 `;
 
+/** Only what a LOCATION report needs. The backend also accepts altitude, altitudeAccuracy, speed and
+ * heading (all optional); they stay unset because nothing reads them. */
 interface WebLocationInput {
   accuracy?: number;
-  altitudeAccuracy?: number | null;
-  heading?: number | null;
-  speed?: number | null;
   latitude?: number;
   longitude?: number;
-  altitude?: number | null;
 }
 
 interface AddSpottingEventInput {

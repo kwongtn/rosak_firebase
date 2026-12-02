@@ -395,9 +395,8 @@ export class LinkCardComponent {
    * this repo — the compiler will not tell a host that it forgot the field, and the backend column
    * is NOT NULL, so "absent" can only ever mean "this host didn't ask for it". Every surface
    * (home feed, /insiden, situasi, incident card) then shows the submission time instead of
-   * nothing. Both strings are naive local wall time (backend `USE_TZ = False`,
-   * `TIME_ZONE = Asia/Kuala_Lumpur`), so no offset juggling is needed — `DatePipe` and
-   * `humanizeSince` both read them as local, which is what the writer meant.
+   * nothing. Both strings are naive Kuala Lumpur wall time (backend `USE_TZ = False`,
+   * `TIME_ZONE = Asia/Kuala_Lumpur`).
    */
   protected readonly occurredAt = computed(() => this.link().occurredAt ?? this.link().created);
 

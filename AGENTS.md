@@ -18,13 +18,20 @@ npm run serve:ssr:web           # run the built SSR server from dist/
 npm test -- --no-watch          # Vitest single run (= npm run test:ci). REQUIRED in automation:
                                 # watch defaults to true in a TTY and hangs
 npm test -- --no-watch --filter "^App"   # single suite by name regex
-npx prettier --check .          # the only lint gate (CI + pre-commit); --write . autofixes
-npm run verify                  # full gate: prettier + unit tests + prod build (prefer this)
+npm run test:scripts            # node:test specs for scripts/*.mjs (quoted glob: `node --test scripts/` fails on Node 24)
+npm run test:coverage           # unit tests + v8 coverage summary and lcov (report only, no threshold)
+npx prettier --check .          # CI lint gate (CI and pre-commit also run eslint); --write . autofixes
+npm run verify                  # full gate: prettier + script tests + unit tests + prod build (prefer this)
 npm run e2e                     # Playwright: dev build + mock GraphQL server (see e2e/);
                                 # run `npx playwright install chromium` once first
 ```
 
-There is **no ESLint and no `lint` script**. Type checking happens only via `npm run build`.
+`npm run lint` runs ESLint on `src/**` only (`eslint.config.mjs`: template accessibility rules,
+`no-explicit-any`, `no-floating-promises`; `e2e/` and `functions/` have no tsconfig for typed
+linting). Every rule is `warn` except those at zero findings, so only an error fails the CI `lint`
+job (`npm run lint --if-present`) or a pre-commit on staged `ts`/`html`. Type checking happens only
+via `npm run build`.
+`npm run schema:refresh` rewrites `src/app/core/graphql/schema.graphql` from the Docker backend.
 
 Backend (`../rosak_backend`, Django 5.2 + Strawberry GraphQL + Celery): commands live in
 `../AGENTS.md` and `../rosak_backend/AGENTS.md`.
@@ -40,7 +47,7 @@ third-party GTFS-realtime feeds for the tracker.
 **Do not guess component interfaces, dependencies, or extension points — look them up:**
 
 - **[`docs/COMPONENTS.md`](docs/COMPONENTS.md) is canonical** — system topology, the catalog of all
-  11 features, and where the seams are.
+  12 features, and where the seams are.
 - **[`docs/components/`](docs/components/)`<feature>.md`** — per-feature interfaces, internal state,
   named extension points. Read the relevant one before touching a feature.
 - **[`archive/frontend-map/`](archive/frontend-map/) is LEGACY** — the pre-rewrite Angular 18 app
@@ -62,7 +69,14 @@ third-party GTFS-realtime feeds for the tracker.
 - **Data access**: reads go through `graphqlResource()` (SSR TransferState + backoff retry for
   free); mutations call `inject(GraphQLClient).request(query, variables, headers)` from an event
   handler — never `httpResource`, whose re-fetch-on-signal-change lifecycle is wrong for one-shot
-  writes.
+  writes. Write every document literal with the `gql` tag (`core/graphql/gql.ts`): it strips the
+  `#` comments and the indentation once at module load, so a request posts the document and not
+  its rationale. `core/graphql/documents.spec.ts` fails for a document written without it.
+- **Auth header**: `core/http/auth.interceptor.ts` signs every backend request (`backendUrl` /
+  `backendGraphqlUrl`) with a signed-in viewer's `firebase-auth-key`. Never attach it by hand.
+  `graphqlResource()` reads are anonymous unless `{ authenticated: true }`; an imperative public read
+  that continues one passes `{ anonymous: true }` to `GraphQLClient.request`; a public cacheable
+  `HttpClient`/`httpResource` read sets `context: new HttpContext().set(ANONYMOUS, true)`.
 - **`inject()`, not constructor parameters.**
 - **Built-in control flow** `@if`/`@for`/`@switch`; never import `CommonModule`, `NgIf`, or `NgFor`.
 - **UI layer**: compose from `src/app/ui/*` (HlmBadge, HlmButton, HlmSkeleton…) and Spartan Brain
@@ -72,17 +86,37 @@ third-party GTFS-realtime feeds for the tracker.
   `src/app/core/composables/is-browser.ts`; tear down Firestore `onSnapshot` subscriptions in
   `ngOnDestroy`.
 - **Lazy-load** new features via `loadChildren`/`loadComponent` in `src/app/app.routes.ts`. Error
-  budgets: 1 MB initial bundle, 8 kB per component stylesheet.
+  budgets: 1 MB initial bundle, 8 kB per component stylesheet. Angular 22.2 counts eager shared
+  chunks as initial. The initial total is 679.82 kB in the `ng build` table at `9157b82e`, the end
+  of the performance pass (2026-11-14; 681.67 kB after F555 moved the Firebase Analytics SDK out of
+  `main`, 729.08 kB just before that, and 729.10 kB
+  right after F120 moved markdown and reCAPTCHA out of `main` on 2026-11-13; before that 828.55 kB,
+  once the tracker package had moved the map stylesheet out of `styles`, 96.98 kB to 82.08 kB, and
+  842.92 kB before that; 842.69 kB after the F520 dependency bumps on 2026-10-23, 840.33 kB at
+  `a1134965` just before them, 843.67 kB at `28bc9b2`, the final gate of the feature pass), after
+  the front page moved into its lazy route (`14e4f5c`).
+  Before that move it was 997.74 kB in the same table at `f162b7e`, close to the error budget.
+  `docs/COMPONENTS.md` -> Initial bundle lists what is still eager and the next candidates.
+  The 500 kB warning always fires, so keep new eager imports out of `main`.
+- **Sentry Replay and the feedback widget are lazy chunks** (`core/sentry/`). Name
+  `Sentry.replayIntegration`, `feedbackIntegration`, `getReplay` or `getFeedback` only in
+  `core/sentry/{replay,feedback}-integration.ts`; `scripts/check-sentry-lazy.mjs` runs at the end of
+  `npm run generate` (so on start, build, test and e2e, and in CI) and fails otherwise.
 - **Never hand-edit** `src/build-info.ts`, `src/environments/*.generated.ts`,
-  `public/favicon.{svg,ico}` — `scripts/*.mjs` regenerate them on every `prestart`/`prebuild`.
-  Config changes belong in `apphosting.yaml` / `apphosting.staging.yaml`.
+  `public/favicon.{svg,ico}` and `public/firebase-messaging-sw.js`: `scripts/*.mjs` regenerate
+  them on every `prestart`/`prebuild`. Config changes belong in `apphosting.yaml` /
+  `apphosting.staging.yaml`.
 
 **Typing & error handling**
 
-- **`strict`, `strictNullChecks`, and `strictTemplates` are all OFF** in `tsconfig.json`: the
-  compiler will not catch null/undefined — guard explicitly with `?.` / `??` / early returns.
-  Enforced: `noImplicitOverride`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature`,
-  `noFallthroughCasesInSwitch`.
+- **`strict` and `strictTemplates` are ON.** `tsconfig.json` sets `"strict": true` explicitly (TypeScript
+  6 would default it to true anyway), so `strictNullChecks`, `noImplicitAny` and the rest of the
+  family are enforced (checked: `const a: string = null` fails `tsc`). Also enforced:
+  `noImplicitOverride`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature`,
+  `noFallthroughCasesInSwitch`. `angularCompilerOptions.strictTemplates` is true, so template
+  bindings are type-checked against the component class; fix the type or narrow in the template
+  rather than adding `$any()`. GraphQL response types are hand-written mirrors of untyped query
+  strings, so still guard server data explicitly with `?.` / `??` / early returns.
 - **`any` is banned.** Use `unknown` plus narrowing, or a real type.
 - **Never swallow errors.** No empty `catch`, no catch-and-`console.log`. The global `ErrorHandler`
   is Sentry-backed — let unexpected errors reach it. Throw typed errors (e.g.
@@ -116,10 +150,13 @@ third-party GTFS-realtime feeds for the tracker.
    follow the existing TestBed patterns rather than treating component tests as out of scope.
 4. **Context hygiene**: `/clear` between unrelated features. Feature areas are deeply documented but
    largely independent — stale context from another feature causes wrong assumptions.
-5. **Git**: commit at logical checkpoints — one concern per commit — so history reads
-   chronologically and the working tree is never left full of uncommitted changes; push only when
-   asked. Pre-commit runs `lint-staged` → Prettier. Any AI-assisted commit must append a
-   `Co-authored-by:` trailer naming the agent **and** the model, e.g.
+5. **Git**: commit as you go. When a logical unit is done and verified (its spec added and passing,
+   Prettier clean), commit it straight away without waiting to be asked — one concern per commit, so
+   history reads chronologically and no finished work is left uncommitted at the end of a turn.
+   Stage only your own files by path (never `git add -A`; the tree may hold the user's or another
+   agent's changes). Regenerated `graphify-out/` goes in its own `chore(graphify): ...` commit.
+   Push only when asked. Pre-commit runs `lint-staged` → Prettier, then ESLint. Any AI-assisted commit must append
+   a `Co-authored-by:` trailer naming the agent **and** the model, e.g.
    `Co-authored-by: opencode (opencode-go/deepseek-v4-flash) <noreply@opencode.ai>` or
    `Co-authored-by: Claude Code (claude-sonnet-4-5) <noreply@anthropic.com>`. Never attribute AI
    work to a human co-author.

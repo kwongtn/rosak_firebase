@@ -4,7 +4,10 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
 import { AuthService } from "../../../core/auth/auth.service";
+import { ANONYMOUS } from "../../../core/http/auth.interceptor";
+import { klDateKey } from "../../../core/time/kl-date";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { LinkCardComponent } from "../link-card/link-card.component";
 import {
@@ -13,41 +16,13 @@ import {
 } from "../data/social-links.queries";
 import { LinksSectionComponent } from "./links-section.component";
 
-/** The field names selected on the `node { … }` block of a links document, read straight out of the
- *  document the host SENT rather than hand-copied or imported.
- *
- *  Why parse instead of `expect(query).not.toContain("sublinks")`: the document's `#` comment block
- *  explains the flat decision IN PROSE, so the word "sublinks" appears in it several times and a
- *  substring assertion could not tell a comment from a selection. Brace-matching the node block and
- *  keeping only bare identifiers drops the comments and the sibling `cursor`/`pageInfo` selections
- *  in one pass. Taking the document as an argument (rather than importing the constant) is what
- *  ties the assertion to the request on the wire.
- *
- *  Duplicated per spec file rather than shared: each flat host pins the same shared document from
- *  its own suite, and a shared test helper would be one more module to chase to find out what a
- *  spec is really asserting. */
+/** The field names selected on the `node { … }` block of a links document, parsed out of the
+ *  document the host SENT rather than hand-copied or imported. Parsing keeps a field named in the
+ *  document's own comments or arguments from passing for a selection, and taking the document as an
+ *  argument (rather than importing the constant) is what ties the assertion to the request on the
+ *  wire. */
 function nodeSelectionOf(doc: string): string[] {
-  const nodeOpen = doc.indexOf("node {");
-  if (nodeOpen < 0) {
-    throw new Error("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(doc, "publicSocialMediaLinks", "edges", "node");
 }
 
 interface TestableLinksSection {
@@ -170,6 +145,8 @@ describe("LinksSectionComponent pagination", () => {
     const loadMore = asTestable(fixture).loadMore();
     const next = httpMock.expectOne((r) => r.method === "POST");
     expect(next.request.body.variables).toEqual({ first: 20, after: "cursor-a" });
+    // Anonymous like page one, or a signed-in viewer's own votes show on page two only.
+    expect(next.request.context.get(ANONYMOUS)).toBe(true);
     next.flush({
       data: connectionOf([makeLink("b", "LIVE")], false, "cursor-b"),
     });
@@ -266,9 +243,9 @@ describe("LinksSectionComponent pagination", () => {
   });
 
   it("heads the day group with the event time, not the submission time", async () => {
-    // Today (UTC) as the event instant against a 2020 submission: grouping on `created` would
-    // render a 2020 header instead of "Today".
-    const todayUtc = new Date().toISOString().slice(0, 10);
+    // Today (Kuala Lumpur, the frame of the backend's naive wall times) as the event instant
+    // against a 2020 submission: grouping on `created` would render a 2020 header instead of "Today".
+    const todayMyt = klDateKey();
     httpMock
       .expectOne((r) => r.method === "POST")
       .flush({
@@ -276,7 +253,7 @@ describe("LinksSectionComponent pagination", () => {
           [
             makeLink("a", "LIVE", {
               created: "2020-01-01T00:00:00Z",
-              occurredAt: `${todayUtc}T08:00:00Z`,
+              occurredAt: `${todayMyt}T08:00:00`,
             }),
           ],
           false,
@@ -348,18 +325,17 @@ describe("LinksSectionComponent pagination", () => {
     expect(root.querySelector('[aria-label*="thread"]')).toBeNull();
   });
 
-  it("does not select sublinks: a flat, complete list must not offer an expansion", async () => {
+  it("does not select sublinks or ask for the tree: a flat, complete list must not offer an expansion", async () => {
     // Read off the document this tab actually SENDS, so adding the nested selection to the shared
-    // query turns this red before a chip could ever render. The three SCALAR tree fields stay
-    // selected on purpose (a row may report "part of a 3-link report" as a plain fact); it is the
-    // LIST, and with it every expansion affordance, that must not follow.
+    // query turns this red before a chip could ever render. The scalar tree fields are named in
+    // that document behind `$withTree`, which only My Links passes: this tab leaves the variable
+    // out (so the server render and the hydration still send identical variables), its rows arrive
+    // without them, and the LIST, and with it every expansion affordance, must not follow.
     const req = httpMock.expectOne((r) => r.method === "POST");
     const selected = nodeSelectionOf(req.request.body.query);
 
     expect(selected).not.toContain("sublinks");
-    expect(selected).toContain("parentId");
-    expect(selected).toContain("isThreadRoot");
-    expect(selected).toContain("sublinkCount");
+    expect(req.request.body.variables.withTree).toBeUndefined();
 
     req.flush({ data: connectionOf([], false, null) });
     await fixture.whenStable();

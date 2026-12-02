@@ -1,10 +1,20 @@
 import { DatePipe } from "@angular/common";
-import { Component, computed, inject, signal } from "@angular/core";
+import {
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  linkedSignal,
+  resource,
+  signal,
+} from "@angular/core";
 import { form as createForm, FormField, submit } from "@angular/forms/signals";
 import { AuthService } from "../../../../core/auth/auth.service";
-import { graphqlResource, GraphQLClient } from "../../../../core/graphql/graphql-client";
+import { GraphQLClient } from "../../../../core/graphql/graphql-client";
+import { eventValue } from "../../../../core/util/dom-event.util";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import { HlmButton } from "../../../../ui/button/button";
+import { HlmIconButton } from "../../../../ui/icon-button/icon-button";
 import { HlmCardImports } from "../../../../ui/card/card";
 import { HlmCheckbox } from "../../../../ui/checkbox/checkbox";
 import { ErrorBoxComponent } from "../../../../ui/error-box/error-box";
@@ -16,31 +26,28 @@ import { HlmTableImports } from "../../../../ui/table/table";
 import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../../shell/app-footer/app-footer.component";
 import { ConsoleNavComponent } from "../../console-nav.component";
-import {
-  AssetMultiSelectComponent,
-  type AssetMultiSelectOption,
-} from "../../../insiden/asset-multi-select/asset-multi-select.component";
-import {
-  CalendarIncidentSeverity,
-  INSIDEN_REFERENCE_QUERY,
-  InsidenReferenceQueryData,
-} from "../../../insiden/data/insiden.queries";
+import { AssetMultiSelectComponent } from "../../../insiden/asset-multi-select/asset-multi-select.component";
+import { CalendarIncidentSeverity } from "../../../insiden/data/insiden.queries";
+import { injectInsidenReferenceOptions } from "../../../insiden/data/insiden-reference-options";
+import { InsidenReferenceStore } from "../../../insiden/data/insiden-reference.store";
 import {
   type ExtractedIncidentData,
   IncidentAiService,
 } from "../../../insiden/data/incident-ai.service";
 import { IncidentCardComponent } from "../../../insiden/incident-card/incident-card.component";
 import {
+  chronologyErrors,
+  chronologyInputs,
   emptyChronology,
   moveChronology,
   removeChronology,
   toggleCollapsed,
+  updateChronology,
   type ChronologyDraft,
 } from "../../../insiden/incident-form/chronology-list.util";
-import {
-  applyExtractionToChronology,
-  isoToDateTimeLocal,
-} from "../../../insiden/incident-form/extract-data.util";
+import { applyExtractionToChronology } from "../../../insiden/incident-form/extract-data.util";
+import { occurredAtInputToIso } from "../../../insiden/data/link-occurred-at.util";
+import { incidentToForm } from "../../../insiden/incident-form/incident-to-form.util";
 import {
   emptyIncidentFormModel,
   incidentFormSchema,
@@ -72,7 +79,10 @@ import {
 import { isPendingIncidentStatus } from "../../../insiden/data/incident-status.util";
 import { isChronologyPendingDeletion } from "../../../insiden/data/chronology-status.util";
 import { PendingRowComponent } from "./pending-row.component";
-import { PendingChronologyEditorComponent } from "./pending-chronology-editor.component";
+import {
+  PendingChronologyEditorComponent,
+  type ChronologyPatch,
+} from "./pending-chronology-editor.component";
 import { PendingDeletionRequestsComponent } from "./pending-deletion-requests.component";
 import {
   asCalendarIncident,
@@ -116,6 +126,7 @@ const EXTRACT_TIMEOUT_MS = 15_000;
     ErrorBoxComponent,
     FormField,
     HlmButton,
+    HlmIconButton,
     HlmCheckbox,
     HlmInput,
     HlmNativeSelect,
@@ -141,8 +152,40 @@ export class PendingIncidentsComponent {
   private readonly ai = inject(IncidentAiService);
   private readonly searchDebouncer = createTrailingDebounce(SEARCH_DEBOUNCE_MS);
 
-  protected readonly rows = signal<PendingIncident[]>([]);
-  protected readonly isLoading = signal(false);
+  /** The search the queue was last asked for; the debounce writes it. */
+  private readonly appliedSearch = signal<string | undefined>(undefined);
+
+  /** The queue read, keyed on the applied search. A search applied while an earlier read is in
+   *  flight supersedes it, and the late answer of the superseded read is discarded. */
+  private readonly queue = resource({
+    params: () => ({ search: this.appliedSearch() }),
+    loader: async ({ params, abortSignal }) => {
+      try {
+        const data = await this.graphql.request<
+          PendingIncidentsQueryData,
+          PendingIncidentsQueryVars
+        >(PENDING_INCIDENTS_QUERY, params);
+        return data.pendingCalendarIncidents;
+      } catch (err) {
+        // A read superseded by a newer search is discarded, so its failure is not the admin's.
+        if (!abortSignal.aborted) {
+          this.toast.error(
+            "Couldn't load the approval queue",
+            err instanceof Error ? err.message : "Unknown error",
+          );
+        }
+        throw err;
+      }
+    },
+  });
+
+  /** The queue's rows. Writable, because approve, reject and save patch them locally; a read in
+   *  flight or a failed read keeps the rows already on screen. */
+  protected readonly rows = linkedSignal<PendingIncident[] | undefined, PendingIncident[]>({
+    source: () => (this.queue.hasValue() ? this.queue.value() : undefined),
+    computation: (rows, previous) => rows ?? previous?.value ?? [],
+  });
+  protected readonly isLoading = this.queue.isLoading;
 
   protected readonly skeletonRows = [0, 1, 2, 3, 4];
   protected readonly searchTerm = signal("");
@@ -198,132 +241,50 @@ export class PendingIncidentsComponent {
   protected readonly selectedStationIds = signal<string[]>([]);
   protected readonly selectedCategoryIds = signal<string[]>([]);
 
-  protected readonly referenceResource = graphqlResource<InsidenReferenceQueryData>(() => ({
-    query: INSIDEN_REFERENCE_QUERY,
-  }));
+  /** The shared reference read (`InsidenReferenceStore`): it starts when the first row is opened
+   *  (`openDetail`), not at page load, and a later page or form finds it answered. */
+  private readonly referenceStore = inject(InsidenReferenceStore);
 
-  protected readonly lineOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.referenceResource.data()?.lines ?? []).map((line) => ({
-      id: line.id,
-      label: `${line.code} — ${line.displayName}`,
-    })),
+  /** The option lists the public forms use (`injectInsidenReferenceOptions`), so a vehicle tagged
+   *  without its line stays listed here too. */
+  private readonly reference = injectInsidenReferenceOptions(
+    this.selectedLineIds,
+    this.selectedVehicleIds,
   );
-
-  private readonly _linesById = computed(() => {
-    const lines = this.referenceResource.data()?.lines ?? [];
-    return new Map(lines.map((line) => [line.id, line]));
-  });
-
-  /** A vehicle's true line memberships, built over ALL lines (not just the
-   * selected-filtered view vehicleOptions() uses) — a vehicle's parent codes
-   * shouldn't disappear just because its line got unchecked. */
-  private readonly _vehicleParentCodes = computed(() => {
-    const lines = this.referenceResource.data()?.lines ?? [];
-    const map = new Map<string, string[]>();
-    for (const line of lines) {
-      for (const vehicleType of line.vehicleTypes) {
-        for (const vehicle of vehicleType.vehicles) {
-          const codes = map.get(vehicle.id);
-          if (codes) {
-            if (!codes.includes(line.code)) {
-              codes.push(line.code);
-            }
-          } else {
-            map.set(vehicle.id, [line.code]);
-          }
-        }
-      }
-    }
-    return map;
-  });
-
-  private readonly _vehiclesById = computed(() => {
-    const map = new Map<string, { id: string; identificationNo: string }>();
-    for (const line of this.referenceResource.data()?.lines ?? []) {
-      for (const vehicleType of line.vehicleTypes) {
-        for (const vehicle of vehicleType.vehicles) {
-          map.set(vehicle.id, { id: vehicle.id, identificationNo: vehicle.identificationNo });
-        }
-      }
-    }
-    return map;
-  });
-
-  protected readonly vehicleOptions = computed<AssetMultiSelectOption[]>(() => {
-    const selected = this.selectedLineIds();
-    const lines =
-      selected.length > 0
-        ? selected.map((id) => this._linesById().get(id))
-        : [...this._linesById().values()];
-    const seen = new Set<string>();
-    const options: AssetMultiSelectOption[] = [];
-    for (const line of lines) {
-      if (!line) continue;
-      for (const vehicleType of line.vehicleTypes) {
-        for (const vehicle of vehicleType.vehicles) {
-          if (seen.has(vehicle.id)) continue;
-          seen.add(vehicle.id);
-          options.push({
-            id: vehicle.id,
-            label: vehicle.identificationNo,
-            parentCodes: this._vehicleParentCodes().get(vehicle.id),
-          });
-        }
-      }
-    }
-    return options;
-  });
-
-  private readonly _stationsById = computed(
-    () => new Map((this.referenceResource.data()?.stations ?? []).map((s) => [s.id, s])),
-  );
-
-  protected readonly stationOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.referenceResource.data()?.stations ?? []).map((station) => ({
-      id: station.id,
-      label: station.displayName,
-      parentCodes: (station.lines ?? []).map((l) => l.code),
-    })),
-  );
-
-  private readonly _categoriesById = computed(
-    () =>
-      new Map(
-        (this.referenceResource.data()?.calendarIncidentCategories ?? []).map((c) => [c.id, c]),
-      ),
-  );
-
-  protected readonly categoryOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.referenceResource.data()?.calendarIncidentCategories ?? []).map((category) => ({
-      id: category.id,
-      label: category.name,
-    })),
-  );
+  protected readonly referenceResource = this.reference.resource;
+  protected readonly lineOptions = this.reference.lineOptions;
+  protected readonly vehicleOptions = this.reference.vehicleOptions;
+  protected readonly stationOptions = this.reference.stationOptions;
+  protected readonly categoryOptions = this.reference.categoryOptions;
 
   /** Mirrors incident-form.schema's required(title/brief/startDatetime/severity)
    *  plus the end>=start tree check — Save is disabled while the form is invalid. */
   protected readonly canSave = computed(() => isIncidentFormSaveable(this.model()));
 
   protected readonly extractStates = signal(new Map<number, ChronologyExtractState>());
+  /** The 15s caps of extractions still running; closing the panel or leaving the page clears them,
+   *  so a cap cannot toast or write state for a panel that is gone. */
+  private readonly extractTimers = new Set<ReturnType<typeof setTimeout>>();
   protected readonly isSummarizing = signal(false);
 
-  private appliedSearch: string | undefined;
-
-  constructor() {
-    this.load();
-  }
-
-  protected eventValue(event: Event): string {
-    return (event.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
-  }
+  protected readonly eventValue = eventValue;
 
   protected readonly severityLabel = severityLabelText;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.clearExtractTimers());
+  }
 
   protected onSearchInput(value: string): void {
     this.searchTerm.set(value);
     this.searchDebouncer.push(() => {
-      this.appliedSearch = searchTermOrUndefined(this.searchTerm());
-      this.load();
+      const search = searchTermOrUndefined(this.searchTerm());
+      // The same term leaves the params unchanged, so only a reload retries a failed read.
+      if (search === this.appliedSearch() && this.queue.status() === "error") {
+        this.queue.reload();
+      } else {
+        this.appliedSearch.set(search);
+      }
     });
   }
 
@@ -365,46 +326,29 @@ export class PendingIncidentsComponent {
     }
   }
 
-  /** Opens the detail panel with the full edit form pre-filled from the row —
-   *  flat scalars through `model`, datetimes converted to datetime-local
-   *  values (`isoToDateTimeLocal`), chronologies rebuilt as local drafts with
-   *  fresh keys, and the affected-asset ids seeded into the multi-selects. */
+  /** Opens the detail panel with the full edit form pre-filled from the row through
+   *  `incidentToForm`, the public form's own mapping: datetimes as datetime-local values,
+   *  chronologies sorted by `order` as local drafts with fresh keys, and the affected-asset ids
+   *  seeded into the multi-selects. */
   protected openDetail(row: PendingIncident): void {
+    this.referenceStore.start();
+    const mapped = incidentToForm(row, this.nextKey);
+    this.nextKey += mapped.chronologies.length;
     this.selectedRow.set(row);
-    this.model.set({
-      title: row.title,
-      brief: row.brief,
-      details: row.details,
-      startDatetime: isoToDateTimeLocal(row.startDatetime),
-      endDatetime: isoToDateTimeLocal(row.endDatetime),
-      severity: row.severity,
-      longTerm: row.longTerm,
-      inaccurate: row.inaccurate,
-    });
+    this.model.set(mapped.model);
     this.incidentForm().reset();
     this.editImpactFactor.set(row.impactFactor);
-    this.chronologies.set(
-      row.chronologies
-        .slice()
-        .sort((a, b) => a.order - b.order)
-        .map((chronology) => ({
-          key: this.nextKey++,
-          indicator: chronology.indicator,
-          datetime: isoToDateTimeLocal(chronology.datetime),
-          sourceUrl: chronology.sourceUrl ?? "",
-          content: chronology.content ?? "",
-          collapsed: false,
-        })),
-    );
+    this.chronologies.set(mapped.chronologies);
     this.extractStates.set(new Map());
     this.isSummarizing.set(false);
-    this.selectedLineIds.set(row.lines.map((line) => line.id));
-    this.selectedVehicleIds.set(row.vehicles.map((vehicle) => vehicle.id));
-    this.selectedStationIds.set(row.stations.map((station) => station.id));
-    this.selectedCategoryIds.set(row.categories.map((category) => category.id));
+    this.selectedLineIds.set(mapped.selectedLineIds);
+    this.selectedVehicleIds.set(mapped.selectedVehicleIds);
+    this.selectedStationIds.set(mapped.selectedStationIds);
+    this.selectedCategoryIds.set(mapped.selectedCategoryIds);
   }
 
   protected closePanel(): void {
+    this.clearExtractTimers();
     this.selectedRow.set(null);
     this.model.set(emptyIncidentFormModel());
     this.incidentForm().reset();
@@ -490,11 +434,9 @@ export class PendingIncidentsComponent {
     this.isMutating.set(true);
     this.deletingChronologyId.set(variables.chronologyId);
     try {
-      const idToken = await this.auth.idToken();
       await this.graphql.request<ChronologyDeletionDecisionData, ChronologyDeletionDecisionVars>(
         mutation,
         variables,
-        idToken ? { "firebase-auth-key": idToken } : {},
       );
       const selectedId = this.selectedRow()?.id ?? null;
       this.selectedRow.update((row) => (row ? patchRow(row) : row));
@@ -576,6 +518,7 @@ export class PendingIncidentsComponent {
       });
       this.toast.error("Data extraction failed", "Please fill in manually.");
     }, EXTRACT_TIMEOUT_MS);
+    this.extractTimers.add(timer);
 
     try {
       const result = await this.ai.extract(url, requestId);
@@ -592,6 +535,14 @@ export class PendingIncidentsComponent {
         });
         return;
       }
+      // Answered inside the cap (data or null): release the row. Only the timeout, late-result and
+      // catch paths cleared `extracting` before, so a normal extraction left the whole row locked.
+      this.setExtractState(key, {
+        extracting: false,
+        lateResult: null,
+        preReplaceSnapshot: null,
+        replaced: false,
+      });
       if (result) {
         this.applyExtraction(key, result.data);
       }
@@ -605,7 +556,14 @@ export class PendingIncidentsComponent {
           replaced: false,
         });
       }
+    } finally {
+      this.extractTimers.delete(timer);
     }
+  }
+
+  private clearExtractTimers(): void {
+    this.extractTimers.forEach((timer) => clearTimeout(timer));
+    this.extractTimers.clear();
   }
 
   /** Applies a late extraction result, snapshotting the entry first so Undo can
@@ -670,6 +628,12 @@ export class PendingIncidentsComponent {
     this.chronologies.update((list) => moveChronology(list, index, index + offset));
   }
 
+  /** A field edit from the chronology editor — a new draft object in a new list, never an
+   * in-place write, so the signal notifies (`updateChronology`, shared with the public form). */
+  protected patchChronology({ key, field, value }: ChronologyPatch): void {
+    this.chronologies.update((list) => updateChronology(list, key, { [field]: value }));
+  }
+
   /** "Summarize Incident" — asks the Gemini-backed summarizeIncident callable to condense
    * the drafted chronology entries into the title/brief/details fields. */
   protected async summarize(): Promise<void> {
@@ -713,19 +677,26 @@ export class PendingIncidentsComponent {
   /** Full edit — same field set as "Report an Incident". The backend replaces
    *  lines/vehicles/stations/categories and chronologies from the input
    *  verbatim, so the payload carries the complete form state (not just the
-   *  edited scalars). Validation runs through `submit(...)` — an invalid form
-   *  is rejected before the mutation fires and the inline errors appear.
+   *  edited scalars). A chronology row with no description is refused first, as
+   *  on the public form (`chronologyErrors`). Validation runs through `submit(...)` —
+   *  an invalid form is rejected before the mutation fires and the inline errors appear.
    *  On success the queue row and the detail card are patched locally. */
   protected async savePanelEdit(): Promise<void> {
     const row = this.selectedRow();
     if (!row) {
       return;
     }
+    // The public form's rule: a row with anything in it needs a description.
+    const [firstRowError] = chronologyErrors(this.chronologies()).values();
+    if (firstRowError) {
+      this.incidentForm().markAsTouched();
+      this.toast.error("Check the chronology", firstRowError);
+      return;
+    }
     this.isMutating.set(true);
     try {
       const ok = await submit(this.incidentForm, async () => {
         const m = this.model();
-        const idToken = await this.auth.idToken();
         await this.graphql.request<UpdateCalendarIncidentData, UpdateCalendarIncidentVars>(
           UPDATE_CALENDAR_INCIDENT_MUTATION,
           {
@@ -733,9 +704,12 @@ export class PendingIncidentsComponent {
             input: {
               title: m.title,
               brief: m.brief,
-              startDatetime: new Date(m.startDatetime).toISOString(),
+              // The fields hold Kuala Lumpur wall time and the backend reads a naive string as that,
+              // so it goes as typed. `new Date(...).toISOString()` would re-read it in the admin's
+              // own zone. Start is required, so `?? m.startDatetime` never runs; it only types it.
+              startDatetime: occurredAtInputToIso(m.startDatetime) ?? m.startDatetime,
               severity: m.severity as CalendarIncidentSeverity,
-              endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
+              endDatetime: occurredAtInputToIso(m.endDatetime),
               longTerm: m.longTerm,
               inaccurate: m.inaccurate,
               impactFactor: this.editImpactFactor(),
@@ -744,15 +718,9 @@ export class PendingIncidentsComponent {
               vehicleIds: this.selectedVehicleIds(),
               stationIds: this.selectedStationIds(),
               categoryIds: this.selectedCategoryIds(),
-              chronologies: this.chronologies().map((chronology) => ({
-                indicator: chronology.indicator,
-                datetime: chronology.datetime ? new Date(chronology.datetime).toISOString() : null,
-                sourceUrl: chronology.sourceUrl || null,
-                content: chronology.content || null,
-              })),
+              chronologies: chronologyInputs(this.chronologies()),
             },
           },
-          idToken ? { "firebase-auth-key": idToken } : {},
         );
         return [];
       });
@@ -770,10 +738,10 @@ export class PendingIncidentsComponent {
         selectedVehicleIds: this.selectedVehicleIds(),
         selectedStationIds: this.selectedStationIds(),
         selectedCategoryIds: this.selectedCategoryIds(),
-        linesById: this._linesById(),
-        vehiclesById: this._vehiclesById(),
-        stationsById: this._stationsById(),
-        categoriesById: this._categoriesById(),
+        linesById: this.referenceStore.linesById(),
+        vehiclesById: this.referenceStore.vehiclesById(),
+        stationsById: this.referenceStore.stationsById(),
+        categoriesById: this.referenceStore.categoriesById(),
       });
       this.rows.update((rows) => rows.map((r) => (r.id === row.id ? updated : r)));
       this.selectedRow.set(updated);
@@ -797,41 +765,13 @@ export class PendingIncidentsComponent {
   ): Promise<boolean> {
     this.isMutating.set(true);
     try {
-      const idToken = await this.auth.idToken();
-      await this.graphql.request<IncidentMutationData, typeof variables>(
-        mutation,
-        variables,
-        idToken ? { "firebase-auth-key": idToken } : {},
-      );
+      await this.graphql.request<IncidentMutationData, typeof variables>(mutation, variables);
       return true;
     } catch (err) {
       this.toast.error("Action failed", err instanceof Error ? err.message : "Unknown error");
       return false;
     } finally {
       this.isMutating.set(false);
-    }
-  }
-
-  private async load(): Promise<void> {
-    if (this.isLoading()) {
-      return;
-    }
-    this.isLoading.set(true);
-    try {
-      const idToken = await this.auth.idToken();
-      const data = await this.graphql.request<PendingIncidentsQueryData, PendingIncidentsQueryVars>(
-        PENDING_INCIDENTS_QUERY,
-        { search: this.appliedSearch },
-        idToken ? { "firebase-auth-key": idToken } : {},
-      );
-      this.rows.set(data.pendingCalendarIncidents);
-    } catch (err) {
-      this.toast.error(
-        "Couldn't load the approval queue",
-        err instanceof Error ? err.message : "Unknown error",
-      );
-    } finally {
-      this.isLoading.set(false);
     }
   }
 

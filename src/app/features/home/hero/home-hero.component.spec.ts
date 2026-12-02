@@ -267,8 +267,9 @@ describe("HomeHeroComponent", () => {
     const root = render(networkLines());
 
     // The hero must not carry its own copy of the rule: the popover's panel text comes from the
-    // registry, so /methodology and this tile cannot drift.
-    (root.querySelector('[data-testid="hero-headline"]')?.closest("button") as HTMLElement).click();
+    // registry, so /methodology and this tile cannot drift. The trigger is the "i" beside the h1.
+    const headline = root.querySelector('[data-testid="hero-headline"]') as HTMLElement;
+    (headline.parentElement?.querySelector("app-info-popover button") as HTMLElement).click();
     fixture.detectChanges();
 
     const panel = root.querySelector('[data-testid="hero-headline-popover"]');
@@ -401,6 +402,19 @@ describe("HomeHeroComponent", () => {
     expect(root.querySelector("h1")?.getAttribute("data-testid")).toBe("hero-headline");
   });
 
+  it("keeps the h1 out of the popover: a sibling of an icon-only trigger, not its content", () => {
+    const root = render(networkLines());
+    const h1 = root.querySelector("h1") as HTMLElement;
+
+    // Inside the trigger the heading was invalid button content, named by the button's aria-label
+    // instead of its own text, and rebuilt with the popover on hydration (F096).
+    expect(h1.closest("button")).toBeNull();
+    expect(h1.closest("app-info-popover")).toBeNull();
+    const trigger = h1.parentElement?.querySelector("app-info-popover button") as HTMLElement;
+    expect(trigger.getAttribute("aria-label")).toBe("What is Lines running normally?");
+    expect(trigger.textContent?.trim()).toBe("i");
+  });
+
   it("announces the headline politely and as a whole sentence, and never the countdown", () => {
     const root = render(networkLines());
 
@@ -459,9 +473,9 @@ describe("HomeHeroComponent", () => {
     // the IN-SERVICE ones, so the degraded and critical fixtures below have to be operational
     // statuses; a TESTING/DEFUNCT line would no longer move either surface.
     for (const [lines, fill, text] of [
-      [linesWith(16, 0), "bg-green-500", "text-green-600"],
+      [linesWith(16, 0), "bg-success", "text-success"],
       [networkLines(), "bg-orange-500", "text-orange-600"],
-      [linesWith(16, 9), "bg-red-500", "text-red-600"],
+      [linesWith(16, 9), "bg-destructive", "text-destructive"],
       [[], "bg-muted-foreground/40", "text-foreground"],
     ] as const satisfies [LinePulse[], string, string][]) {
       expect(classes("hero-status-line", lines), fill).toContain(fill);
@@ -535,20 +549,20 @@ describe("HomeHeroComponent", () => {
       render(linesWith(16, 0));
       fixture.detectChanges();
       expect(fill().className).toContain("motion-safe:animate-icon-glow");
-      expect(fill().className).toContain("text-green-500");
+      expect(fill().className).toContain("text-success");
 
       // The glow ENDS (the class alone never would — the animation is infinite), and the tone class
       // stays exactly where it was.
       vi.advanceTimersByTime(5000);
       fixture.detectChanges();
       expect(fill().className).not.toContain("motion-safe:animate-icon-glow");
-      expect(fill().className).toContain("bg-green-500");
+      expect(fill().className).toContain("bg-success");
 
       // …and it re-arms on the NEXT change, so a line going down is as visible as the first read.
       render(linesWith(16, 9));
       fixture.detectChanges();
       expect(fill().className).toContain("motion-safe:animate-icon-glow");
-      expect(fill().className).toContain("text-red-500");
+      expect(fill().className).toContain("text-destructive");
     } finally {
       vi.useRealTimers();
     }
@@ -601,8 +615,8 @@ describe("HomeHeroComponent", () => {
       makeLine({ id: "closed", code: "SKY", status: "DEFUNCT" }),
     ]);
     expect(textOf(root, "hero-headline")).toBe("All 14 lines running normally");
-    expect(classes(root, "hero-status-line")).toContain("bg-green-500");
-    expect(classes(root, "hero-headline")).toContain("text-green-600");
+    expect(classes(root, "hero-status-line")).toContain("bg-success");
+    expect(classes(root, "hero-headline")).toContain("text-success");
     // Nothing renders BELOW the sentence for an out-of-service line: the tile stays at zero and no
     // callout names SAL or SKY.
     expect(tile(root, "hero-stat-needs-attention")).toEqual(["0", "Needs attention"]);

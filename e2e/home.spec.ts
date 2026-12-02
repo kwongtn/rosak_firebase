@@ -1,19 +1,20 @@
-import { expect, test } from "@playwright/test";
-
 import { loginAs } from "./helpers/auth";
+import { expectNoNewAxeViolations } from "./helpers/axe";
 import {
   configureMock,
+  expect,
+  graphqlError,
   recordedCalls,
-  resetMock,
   routeGraphQLToMock,
+  test,
 } from "./helpers/mock-graphql";
 
 /**
  * Regression coverage for the community front page (the `""` route): the feed and its
  * submit box, the per-line pulse list, and the line-status sheet. Responses come from
  * the mock GraphQL server — `routeGraphQLToMock` bridges the build's dev-backend URL to
- * it (see e2e/helpers/mock-graphql.ts). Authenticated tests use the AuthService E2E
- * override (helpers/auth.ts), never a real Firebase session.
+ * it (see e2e/helpers/mock-graphql.ts). Authenticated tests call `loginAs` (helpers/auth.ts),
+ * which seeds a persisted Firebase session so the real token path runs.
  *
  * Round 3 moved a lot of copy behind hover/tap popovers (the feed's exact timestamp and
  * submitter, the line card's consolidated message) and behind the line card's expand
@@ -71,7 +72,6 @@ function feedNode(overrides: Record<string, unknown> = {}): Record<string, unkno
   return {
     id: "42",
     url: "https://www.facebook.com/mlptf/posts/123",
-    normalizedUrl: "https://facebook.com/mlptf/posts/123",
     title: "Kelana Jaya Line disruption thread",
     created: new Date().toISOString(),
     status: "LIVE",
@@ -144,6 +144,50 @@ const HISTORY_BUCKETS = [
   },
 ];
 
+/**
+ * The typical week the backend sends for KJL: all 168 slots, Monday first and the service day's
+ * hours from 03. One Thursday-afternoon slot clears the 3-report minimum and a thin Thursday-morning
+ * one does not; every other slot is empty.
+ */
+function weekProfileSlots(): Array<Record<string, unknown>> {
+  const filled: Record<string, Record<string, unknown>> = {
+    "3:15": {
+      count: 9,
+      dominantStatus: "CROWDED",
+      statusCounts: [
+        { status: "NORMAL", count: 1 },
+        { status: "CROWDED", count: 6 },
+        { status: "DELAYED", count: 2 },
+      ],
+    },
+    "3:8": { count: 2, dominantStatus: "BUSY", statusCounts: [{ status: "BUSY", count: 2 }] },
+  };
+  const slots: Array<Record<string, unknown>> = [];
+  for (let weekday = 0; weekday < 7; weekday++) {
+    for (let index = 0; index < 24; index++) {
+      const hour = (3 + index) % 24;
+      slots.push({
+        weekday,
+        hour,
+        count: 0,
+        dominantStatus: null,
+        statusCounts: [],
+        ...filled[`${weekday}:${hour}`],
+      });
+    }
+  }
+  return slots;
+}
+
+/** The same week with every slot under the 3-report minimum: reports exist, none is enough. */
+function sparseWeekProfileSlots(): Array<Record<string, unknown>> {
+  return weekProfileSlots().map((slot) =>
+    Number(slot["count"]) >= 3
+      ? { ...slot, count: 2, statusCounts: [{ status: "CROWDED", count: 2 }] }
+      : slot,
+  );
+}
+
 /** One page of KJL community reports: the first carries a delay, a station and notes, the
  * second only a badge. Both are created at `created` so the row's right-aligned relative time
  * (and the exact timestamp on its `title`) is deterministic. */
@@ -181,15 +225,27 @@ function reportsPage(created: string): Record<string, unknown> {
   };
 }
 
+/** Reads the page makes in the background (history charts, incident notices, the sheet's stations):
+ * empty unless a test stubs them itself, so the mock never answers them with a missing-stub error. */
+const BACKGROUND_READS = {
+  HomeRecentIncidents: { calendarIncidents: [] },
+  NetworkStatusHistory: { networkStatusHistory: [] },
+  LinesStatusHistory: { linesStatusHistory: [] },
+  StationLinesByLine: { stationLines: [] },
+};
+
+const configureHome = (stubs: Record<string, unknown>): Promise<void> =>
+  configureMock({ ...BACKGROUND_READS, ...stubs });
+
 test.beforeEach(async ({ page }) => {
-  await resetMock();
   await routeGraphQLToMock(page);
 });
 
 test.describe("community front page", () => {
-  test("VISITOR: renders the feed and line pulse list read-only", async ({ page }) => {
+  test("VISITOR: renders the feed and line pulse list read-only", async ({ page, isMobile }) => {
+    test.skip(isMobile, "needs hover, which a touch profile lacks");
     const created = new Date().toISOString();
-    await configureMock({
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
       Feed: feedPage(feedNode({ created })),
     });
@@ -315,11 +371,173 @@ test.describe("community front page", () => {
     await expect(page.getByTestId("submit-line-status-report")).toBeVisible();
   });
 
+  test("VISITOR: approved incidents show as Notice chips on the lines they are tagged with", async ({
+    page,
+  }) => {
+    const incident = (id: string, lineId: string, code: string, overrides = {}) => ({
+      id,
+      startDatetime: "2026-10-20T08:30:00",
+      endDatetime: null,
+      severity: "MAJOR",
+      title: `Incident ${id}`,
+      brief: "",
+      lines: [{ id: lineId, code }],
+      ...overrides,
+    });
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
+      Feed: feedPage(),
+      // The mock answers by operation name, so both incident reads get this one list.
+      HomeRecentIncidents: {
+        calendarIncidents: [
+          incident("101", "1", "KJL", { title: "Signal fault at KL Sentral" }),
+          incident("102", "1", "KJL", { severity: "MINOR", startDatetime: "2026-10-19T22:10:00" }),
+          incident("103", "1", "KJL", { severity: "OTHERS" }),
+          incident("104", "2", "MRL", { title: "Train fault" }),
+        ],
+      },
+    });
+
+    await page.goto("/");
+
+    // A Normal line still gets its notice: two chips at most, the rest behind "+N".
+    const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
+    await expect(kjl.getByTestId("line-notice")).toHaveCount(2);
+    // 🔴 Label in name (WCAG 2.5.3): the link is named by the words it shows, severity included, so a
+    // voice-control user can say "click Major". It carries no aria-label override.
+    const first = kjl.getByRole("link", {
+      name: "Notice Major Signal fault at KL Sentral",
+      exact: true,
+    });
+    await expect(first).toHaveCount(1);
+    await expect(first).not.toHaveAttribute("aria-label", /.*/);
+    await expect(first).toHaveAttribute("href", "/insiden/2026-10-20");
+    await expect(first.getByTestId("line-notice-severity")).toHaveText("Major");
+    // The strip is named by its line.
+    await expect(kjl.getByRole("list", { name: "Incidents on Kelana Jaya Line" })).toBeVisible();
+    // The "+N" link's name starts with the "+1" it shows.
+    const more = kjl.getByRole("link", { name: "+1 more on the incident calendar", exact: true });
+    await expect(more).toHaveText("+1");
+    await expect(more).toHaveAttribute("href", "/insiden");
+
+    // A line that needs attention is a card, and the card draws its Notice too.
+    const mrl = page
+      .getByTestId("line-board-attention")
+      .locator("app-line-pulse-card")
+      .filter({ hasText: "Monorail Line" });
+    await expect(mrl.getByTestId("line-notice")).toHaveCount(1);
+    await expect(
+      mrl.getByRole("link", { name: "Notice Major Train fault", exact: true }),
+    ).toHaveCount(1);
+
+    // Every incident read the board has sent carries the literal LIVE + activeNow variables (no clock,
+    // so a server render and a hydrated page send the same object), and none is a planned-works read
+    // (no line is pinned): any other read would fail the comparison. The ongoing read repeats on the
+    // page's 30s beat, so this asserts on each read that went out, not on how many.
+    const incidentCalls = (await recordedCalls()).filter(
+      (call) => call.operationName === "HomeRecentIncidents",
+    );
+    expect(incidentCalls.length).toBeGreaterThan(0);
+    for (const call of incidentCalls) {
+      expect(call.variables).toEqual({
+        filters: { status: "LIVE", activeNow: true },
+        order: { startDatetime: "DESC" },
+      });
+    }
+
+    // Pinning a line puts it in My lines, and only then does the planned-works read go out.
+    await kjl.getByTestId("line-row-pin").click();
+    await expect(page.getByTestId("line-board-mine")).toBeVisible();
+    await expect
+      .poll(async () =>
+        (await recordedCalls())
+          .filter((call) => call.operationName === "HomeRecentIncidents")
+          .map((call) => call.variables),
+      )
+      .toContainEqual({
+        filters: { status: "LIVE", upcomingWithinDays: 7 },
+        order: { startDatetime: "ASC" },
+      });
+  });
+
+  test("VISITOR: a Notice goes away on Refresh once its incident has ended", async ({ page }) => {
+    // The chips ride the page's beat. Without it a tab left open would keep saying an incident is
+    // running after it ended; the countdown button is the manual beat (the timer is 30 seconds).
+    const stubs = (calendarIncidents: unknown[]) => ({
+      FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
+      Feed: feedPage(),
+      HomeRecentIncidents: { calendarIncidents },
+    });
+    const running = {
+      id: "201",
+      startDatetime: "2026-10-20T08:30:00",
+      endDatetime: null,
+      severity: "MINOR",
+      title: "Track inspection",
+      brief: "",
+      lines: [{ id: "1", code: "KJL" }],
+    };
+    await configureHome(stubs([running]));
+
+    await page.goto("/");
+    const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
+    await expect(kjl.getByTestId("line-notice")).toHaveCount(1);
+    const ongoingReads = async () =>
+      (await recordedCalls()).filter(
+        (call) =>
+          call.operationName === "HomeRecentIncidents" &&
+          "activeNow" in (call.variables["filters"] as object),
+      ).length;
+    const readsBefore = await ongoingReads();
+    expect(readsBefore).toBeGreaterThan(0);
+
+    // The incident ends: the next answer no longer lists it.
+    await configureHome(stubs([]));
+    await page.getByTestId("line-refresh-countdown").click();
+
+    await expect(kjl.getByTestId("line-notice")).toHaveCount(0);
+    expect(await ongoingReads()).toBeGreaterThan(readsBefore);
+  });
+
+  test("VISITOR: pinning a line that needs attention keeps it a card and asks for its planned works", async ({
+    page,
+  }) => {
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
+      Feed: feedPage(),
+      HomeRecentIncidents: { calendarIncidents: [] },
+    });
+    const plannedReads = async () =>
+      (await recordedCalls())
+        .filter((call) => call.operationName === "HomeRecentIncidents")
+        .map((call) => call.variables)
+        .filter((variables) => "upcomingWithinDays" in (variables["filters"] as object));
+
+    await page.goto("/");
+    const mrl = page
+      .getByTestId("line-board-attention")
+      .locator("app-line-pulse-card")
+      .filter({ hasText: "Monorail Line" });
+    await expect(mrl).toBeVisible();
+    // Nothing is pinned yet, so only the ongoing read has gone out.
+    expect(await plannedReads()).toEqual([]);
+
+    // Attention wins over a pin: the line stays a card (My lines stays empty), and the card carries
+    // what a pinned row would, so the planned-works read goes out for it.
+    await mrl.getByTestId("line-card-pin").click();
+    await expect(mrl.getByTestId("line-card-pin")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("line-board-mine")).toHaveCount(0);
+    await expect.poll(plannedReads).toContainEqual({
+      filters: { status: "LIVE", upcomingWithinDays: 7 },
+      order: { startDatetime: "ASC" },
+    });
+  });
+
   test("USER: a duplicate submission surfaces the already-submitted indicator", async ({
     page,
   }) => {
     await loginAs(page);
-    await configureMock({
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE] },
       Feed: feedPage(),
       SubmitFeedLink: {
@@ -371,7 +589,7 @@ test.describe("community front page", () => {
 
   test("USER: submits a line status report from a line row's sheet", async ({ page }) => {
     await loginAs(page);
-    await configureMock({
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE] },
       Feed: feedPage(),
       StationLinesByLine: { stationLines: [] },
@@ -403,7 +621,7 @@ test.describe("community front page", () => {
 
   test("USER: upvotes a feed link", async ({ page }) => {
     await loginAs(page);
-    await configureMock({
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE] },
       Feed: feedPage(),
       UpvoteSocialMediaLink: { upvoteSocialMediaLink: { ok: true } },
@@ -434,14 +652,144 @@ test.describe("community front page", () => {
     );
   });
 
-  test("VISITOR: expanding a line row lazily loads the hourly chart and reports", async ({
+  test("VISITOR: the front page has no automatically detectable accessibility violations", async ({
     page,
   }) => {
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
+      Feed: feedPage(),
+    });
+
+    await page.goto("/");
+    await expect(page.locator("app-line-pulse-row").first()).toBeVisible();
+    // Scan the whole page: the feed loads separately from the line board.
+    await expect(page.getByTestId("feed-scroll").locator("app-link-card")).toBeVisible();
+
+    // Known app defects, reported rather than fixed here: the info-popover and refresh buttons
+    // whose visible text is not part of their accessible name, and the nav wordmark outside any
+    // landmark; on a phone also the nav logo link, which has no text once the wordmark is hidden.
+    const onPhone = test.info().project.name === "mobile";
+    await expectNoNewAxeViolations(page, "/", [
+      "label-content-name-mismatch",
+      "region",
+      ...(onPhone ? ["link-name"] : []),
+    ]);
+  });
+
+  test("USER: a rejected upvote rolls the optimistic count back and says so", async ({ page }) => {
+    await loginAs(page);
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE] },
+      Feed: feedPage(),
+      UpvoteSocialMediaLink: graphqlError("Vote rejected"),
+    });
+    // Hold the answer so the optimistic state can be seen before the server's refusal lands.
+    let refuse!: () => void;
+    const held = new Promise<void>((resolve) => (refuse = resolve));
+    await page.route("**/graphql/", async (route) => {
+      if ((route.request().postData() ?? "").includes("UpvoteSocialMediaLink")) {
+        await held;
+      }
+      await route.fallback();
+    });
+
+    await page.goto("/");
+
+    const card = page
+      .getByTestId("feed-scroll")
+      .locator("app-link-card")
+      .filter({ hasText: "Kelana Jaya Line disruption thread" });
+    await expect(card.getByText("+3")).toBeVisible();
+    await card.getByRole("button", { name: "Upvote" }).click();
+    await expect(card.getByText("+4")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Upvote" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    refuse();
+    await expect(page.getByText("Vote not recorded")).toBeVisible();
+    await expect(card.getByText("+3")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Upvote" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("USER: a status report the server refuses stays in the open sheet with its error", async ({
+    page,
+  }) => {
+    await loginAs(page);
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE] },
+      Feed: feedPage(),
+      SubmitLineStatusReport: { submitLineStatusReport: { ok: false, id: null } },
+    });
+
+    await page.goto("/");
+
+    const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
+    await kjl.getByTestId("line-row-report").click();
+    await page.getByTestId("status-option-CROWDED").click();
+    await page.getByTestId("submit-line-status-report").click();
+
+    await expect(page.getByTestId("line-status-submit-error")).toHaveText(
+      "Couldn't submit your report. Please try again.",
+    );
+    await expect(page.getByText("Line status reported")).toHaveCount(0);
+    // Nothing was lost: the sheet is still open on the chosen status.
+    await expect(page.getByTestId("status-option-CROWDED")).toBeVisible();
+    await expect(page.getByTestId("submit-line-status-report")).toBeEnabled();
+  });
+
+  test("USER: a report filed offline is queued, then sent with the token when the network returns", async ({
+    context,
+    page,
+  }) => {
+    const token = await loginAs(page);
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE] },
+      Feed: feedPage(),
+      SubmitLineStatusReport: { submitLineStatusReport: { ok: true, id: 778 } },
+    });
+
+    await page.goto("/");
+
+    const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
+    await kjl.getByTestId("line-row-report").click();
+    await page.getByTestId("status-option-CROWDED").click();
+
+    await context.setOffline(true);
+    await expect(page.getByTestId("line-status-outbox-note")).toBeVisible();
+    await page.getByTestId("submit-line-status-report").click();
+
+    await expect(page.getByText("It will send when you're back online.")).toBeVisible();
+    expect((await recordedCalls()).map((c) => c.operationName)).not.toContain(
+      "SubmitLineStatusReport",
+    );
+
+    await context.setOffline(false);
+    await expect
+      .poll(async () => (await recordedCalls()).map((c) => c.operationName))
+      .toContain("SubmitLineStatusReport");
+    const sent = (await recordedCalls()).find((c) => c.operationName === "SubmitLineStatusReport");
+    expect(sent?.authKey).toBe(token);
+    expect(sent?.variables).toEqual({
+      input: { lineId: "1", status: "CROWDED", stationIds: [], delayMinutes: null, notes: null },
+    });
+  });
+
+  test("VISITOR: expanding a line row lazily loads the hourly chart, the typical week and reports", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "needs hover, which a touch profile lacks");
     const reportsCreated = new Date().toISOString();
-    await configureMock({
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE] },
       Feed: feedPage(),
       LineStatusHistory: { lineStatusHistory: HISTORY_BUCKETS },
+      LineStatusWeekProfile: { lineStatusWeekProfile: weekProfileSlots() },
       LineStatusReports: reportsPage(reportsCreated),
     });
 
@@ -450,7 +798,7 @@ test.describe("community front page", () => {
     const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
     const toggle = kjl.getByTestId("line-row-toggle");
 
-    // Folded, the detail panel is absent and neither lazy read has been issued at all.
+    // Folded, the detail panel is absent and no lazy read has been issued at all.
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(kjl.getByTestId("line-row-expanded")).toHaveCount(0);
     expect((await recordedCalls()).map((call) => call.operationName)).not.toContain(
@@ -458,6 +806,9 @@ test.describe("community front page", () => {
     );
     expect((await recordedCalls()).map((call) => call.operationName)).not.toContain(
       "LineStatusReports",
+    );
+    expect((await recordedCalls()).map((call) => call.operationName)).not.toContain(
+      "LineStatusWeekProfile",
     );
 
     await toggle.click();
@@ -484,6 +835,33 @@ test.describe("community front page", () => {
     await expect(chart.getByTestId("line-status-chart-readout")).toContainText("Crowded 3");
     await page.mouse.move(0, 0);
 
+    // The typical week sits under today's chart: seven weekday rows of 24 hour cells. The slot with
+    // enough reports is coloured and named, the thin one is left muted, and hovering shows its reports.
+    const week = kjl.getByTestId("line-week-profile");
+    await expect(week).toBeVisible();
+    await expect(week.getByTestId("line-week-row")).toHaveCount(7);
+    await expect(week.getByTestId("line-week-cell")).toHaveCount(168);
+    const busyCell = week.locator('[data-weekday="3"] [data-hour="15"]');
+    await expect(busyCell).toHaveAttribute(
+      "aria-label",
+      "Thursday 15:00–16:00 · 9 reports · Normal 1, Crowded 6, Delayed 2",
+    );
+    await expect(busyCell).not.toHaveAttribute("data-muted", "");
+    // An hour after midnight belongs to the weekday before it, and its sentence says "night".
+    await expect(week.locator('[data-weekday="0"] [data-hour="1"]')).toHaveAttribute(
+      "aria-label",
+      "Monday night 01:00–02:00 · Not enough reports (0 of 3)",
+    );
+    await expect(week.locator('[data-weekday="3"] [data-hour="8"]')).toHaveAttribute(
+      "data-muted",
+      "",
+    );
+    await busyCell.hover();
+    await expect(week.getByTestId("line-week-profile-readout")).toContainText(
+      "Thursday 15:00–16:00 · 9 reports",
+    );
+    await page.mouse.move(0, 0);
+
     // The reports list: the stubbed page renders a badge, a delay, the station and notes per
     // row, with the relative time pinned right and the exact timestamp on its `title`.
     const reports = kjl.getByTestId("line-status-reports");
@@ -507,15 +885,22 @@ test.describe("community front page", () => {
     await expect
       .poll(async () => (await recordedCalls()).map((call) => call.operationName))
       .toContain("LineStatusReports");
+    await expect
+      .poll(async () => (await recordedCalls()).map((call) => call.operationName))
+      .toContain("LineStatusWeekProfile");
 
     const historyCall = (await recordedCalls()).find(
       (call) => call.operationName === "LineStatusHistory",
     );
-    expect(historyCall?.variables).toEqual({ lineId: "1", dayStartHour: 3 });
+    expect(historyCall?.variables).toEqual({ lineId: "1" });
     const reportsCall = (await recordedCalls()).find(
       (call) => call.operationName === "LineStatusReports",
     );
     expect(reportsCall?.variables).toEqual({ lineId: "1", first: 10 });
+    const weekCall = (await recordedCalls()).find(
+      (call) => call.operationName === "LineStatusWeekProfile",
+    );
+    expect(weekCall?.variables).toEqual({ lineId: "1", weeks: 6, dayStartHour: 3 });
 
     // Collapsing hides the panel again.
     await toggle.click();
@@ -523,13 +908,180 @@ test.describe("community front page", () => {
     await expect(kjl.getByTestId("line-row-expanded")).toHaveCount(0);
   });
 
-  test("VISITOR: clamps a right-edge popover into the viewport", async ({ page }) => {
+  test("VISITOR: the typical week's cells stay put while its readout changes", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "pins its own viewport");
+    // Narrow on purpose, so a mixed hour's readout wraps onto a second line. Drawn above the table it
+    // pushed the cells down, and a still pointer then sat over the row above: aimed at the top edge of
+    // Thursday 15:00, it read Wednesday.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await configureHome({
+      FrontPageLines: { lines: [KJL_LINE] },
+      Feed: feedPage(),
+      LineStatusHistory: { lineStatusHistory: HISTORY_BUCKETS },
+      LineStatusWeekProfile: { lineStatusWeekProfile: weekProfileSlots() },
+      LineStatusReports: reportsPage(new Date().toISOString()),
+    });
+
+    await page.goto("/");
+    const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
+    await kjl.getByTestId("line-row-toggle").click();
+
+    const week = kjl.getByTestId("line-week-profile");
+    const table = week.getByTestId("line-week-profile-table");
+    const busyCell = week.locator('[data-weekday="3"] [data-hour="15"]');
+    await expect(table).toBeVisible();
+    await busyCell.scrollIntoViewIfNeeded();
+    const tableBefore = await table.boundingBox();
+    const cell = await busyCell.boundingBox();
+    if (!tableBefore || !cell) {
+      throw new Error("the typical week's table has no layout box");
+    }
+
+    await page.mouse.move(cell.x + cell.width / 2, cell.y + 3);
+    const readout = week.getByTestId("line-week-profile-readout");
+    await expect(readout).toContainText("Thursday 15:00–16:00 · 9 reports");
+    // The sentence is longer than one line here, which is what moved the table before.
+    const readoutBox = await readout.boundingBox();
+    expect(readoutBox?.height).toBeGreaterThan(36);
+    expect((await table.boundingBox())?.y).toBe(tableBefore.y);
+
+    // Leaving the table puts the hint back, and the table is still where it was.
+    await page.mouse.move(0, 0);
+    await expect(readout).toContainText("Hover or tap an hour");
+    expect((await table.boundingBox())?.y).toBe(tableBefore.y);
+  });
+
+  // The typical week keeps one height whatever the answer is. A line with no reports (or too
+  // few) gets a one-line sentence, and when only the skeleton held the height that sentence dragged
+  // the reports list up by about 200px under the finger of a rider who had just expanded the row.
+  // The request is held until the skeleton has been measured, so both states are seen in one load.
+  const WEEK_ANSWERS = [
+    {
+      name: "no reports",
+      viewport: { width: 390, height: 844 },
+      slots: [],
+      answer: "line-week-profile-empty",
+      maxGrowth: 0,
+    },
+    {
+      name: "too few reports",
+      viewport: { width: 390, height: 844 },
+      slots: sparseWeekProfileSlots(),
+      answer: "line-week-profile-sparse",
+      maxGrowth: 0,
+    },
+    {
+      name: "a failed read",
+      viewport: { width: 390, height: 844 },
+      slots: null,
+      answer: null,
+      maxGrowth: 0,
+    },
+    // The table is a little taller than the reserve where its legend wraps to three lines (390px), so
+    // there it may grow by a few pixels, but never by the strip.
+    {
+      name: "a full week at 390px",
+      viewport: { width: 390, height: 844 },
+      slots: weekProfileSlots(),
+      answer: "line-week-profile-table",
+      maxGrowth: 16,
+    },
+    {
+      name: "a full week at 1280px",
+      viewport: { width: 1280, height: 900 },
+      slots: weekProfileSlots(),
+      answer: "line-week-profile-table",
+      maxGrowth: 16,
+    },
+  ];
+
+  for (const scenario of WEEK_ANSWERS) {
+    test(`VISITOR: the typical week keeps its place in the panel from loading to ${scenario.name}`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "pins its own viewport");
+      await page.setViewportSize(scenario.viewport);
+      await configureHome({
+        FrontPageLines: { lines: [KJL_LINE] },
+        Feed: feedPage(),
+        LineStatusHistory: { lineStatusHistory: HISTORY_BUCKETS },
+        LineStatusWeekProfile: { lineStatusWeekProfile: scenario.slots ?? [] },
+        LineStatusReports: reportsPage(new Date().toISOString()),
+      });
+
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // Registered after the mock bridge, so it runs first: it holds the week's request, then hands
+      // it on (or answers it with a GraphQL error) once the test lets it go.
+      await page.route("**/graphql/", async (route) => {
+        if (!route.request().postData()?.includes("LineStatusWeekProfile")) {
+          await route.fallback();
+          return;
+        }
+        await released;
+        if (scenario.slots === null) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ errors: [{ message: "boom" }] }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.goto("/");
+      const kjl = page.locator("app-line-pulse-row").filter({ hasText: "Kelana Jaya Line" });
+      await kjl.getByTestId("line-row-toggle").click();
+
+      const week = kjl.getByTestId("line-week-profile");
+      const reports = kjl.getByTestId("line-status-reports");
+      // The chart and the reports list have settled, so only the typical week can move them.
+      await expect(kjl.getByTestId("line-status-bar")).toHaveCount(HISTORY_BUCKETS.length);
+      await expect(reports.getByTestId("line-status-report")).toHaveCount(2);
+      await expect(week.getByTestId("line-week-profile-skeleton")).toBeVisible();
+
+      const loadingWeek = await week.boundingBox();
+      const loadingReports = await reports.boundingBox();
+      if (!loadingWeek || !loadingReports) {
+        throw new Error("the typical week or the reports list has no layout box");
+      }
+
+      release();
+      if (scenario.answer === null) {
+        await expect(week.getByText("Couldn't load this line's typical week.")).toBeVisible();
+      } else {
+        await expect(week.getByTestId(scenario.answer)).toBeVisible();
+      }
+      await expect(week.getByTestId("line-week-profile-skeleton")).toHaveCount(0);
+
+      const answeredWeek = await week.boundingBox();
+      const answeredReports = await reports.boundingBox();
+      if (!answeredWeek || !answeredReports) {
+        throw new Error("the typical week or the reports list has no layout box");
+      }
+      const growth = answeredWeek.height - loadingWeek.height;
+      expect(growth).toBeGreaterThanOrEqual(0);
+      expect(growth).toBeLessThanOrEqual(scenario.maxGrowth);
+      // What a rider feels: the reports list is where it was, give or take the growth above.
+      expect(answeredReports.y - loadingReports.y).toBe(growth);
+    });
+  }
+
+  test("VISITOR: clamps a right-edge popover into the viewport", async ({ page, isMobile }) => {
+    test.skip(isMobile, "pins its own viewport");
     // The clamp only matters on a narrow-enough board: the two-column grid starts at lg (1024), so
     // below it the board is full-width and a row's right-aligned pin sits within 224px (the panel's
     // `min-w-56` floor) of the viewport's right edge. 1000px makes the clamp-relevance predicate
     // below hold for the rightmost trigger; the default 1280px would not.
     await page.setViewportSize({ width: 1000, height: 800 });
-    await configureMock({
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
       Feed: feedPage(),
     });
@@ -579,16 +1131,18 @@ test.describe("community front page", () => {
 
   test("VISITOR: the hero tooltip carries the short summary, not the full definition", async ({
     page,
+    isMobile,
   }) => {
-    await configureMock({
+    test.skip(isMobile, "needs hover, which a touch profile lacks");
+    await configureHome({
       FrontPageLines: { lines: [KJL_LINE, MRL_LINE] },
       Feed: feedPage(),
     });
 
     await page.goto("/");
 
-    // The headline's `app-info-popover`: hover the h1 trigger it wraps and read the panel.
-    await page.getByTestId("hero-headline").hover();
+    // The headline's `app-info-popover`: the h1 is its sibling, so hover the "i" trigger beside it.
+    await page.getByRole("button", { name: "What is Lines running normally?" }).hover();
     const panel = page.getByTestId("hero-headline-popover");
     await expect(panel).toBeVisible();
 

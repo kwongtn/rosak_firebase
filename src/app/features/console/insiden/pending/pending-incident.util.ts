@@ -3,7 +3,11 @@ import type {
   CalendarIncident,
   CalendarIncidentSeverity,
 } from "../../../insiden/data/insiden.queries";
-import type { ChronologyDraft } from "../../../insiden/incident-form/chronology-list.util";
+import {
+  chronologyInputs,
+  type ChronologyDraft,
+} from "../../../insiden/incident-form/chronology-list.util";
+import { occurredAtInputToIso } from "../../../insiden/data/link-occurred-at.util";
 import type { IncidentFormModel } from "../../../insiden/incident-form/incident-form.schema";
 import type { ExtractedIncidentData } from "../../../insiden/data/incident-ai.service";
 import type { PendingIncident } from "../data/insiden-console.queries";
@@ -48,7 +52,6 @@ export function asCalendarIncident(row: PendingIncident): CalendarIncident {
     longTerm: row.longTerm,
     inaccurate: row.inaccurate,
     status: row.status,
-    lastUpdated: row.lastUpdated,
     lines: row.lines,
     vehicles: row.vehicles,
     stations: row.stations,
@@ -114,8 +117,9 @@ export function buildUpdatedIncidentRow(args: {
     brief: m.brief,
     details: m.details,
     hasDetails: m.details.trim().length > 0,
-    startDatetime: new Date(m.startDatetime).toISOString(),
-    endDatetime: m.endDatetime ? new Date(m.endDatetime).toISOString() : null,
+    // The strings the save sent: Kuala Lumpur wall time with no zone, like every backend row.
+    startDatetime: occurredAtInputToIso(m.startDatetime) ?? m.startDatetime,
+    endDatetime: occurredAtInputToIso(m.endDatetime),
     severity: m.severity as CalendarIncidentSeverity,
     longTerm: m.longTerm,
     inaccurate: m.inaccurate,
@@ -130,12 +134,14 @@ export function buildUpdatedIncidentRow(args: {
     categories: resolve(args.selectedCategoryIds, args.row.categories, (id) =>
       args.categoriesById.get(id),
     ),
-    chronologies: args.chronologies.map((chronology, index) => ({
+    // The rows the save sent (`chronologyInputs`: blank rows dropped, text trimmed), so the
+    // local row matches what the backend stored.
+    chronologies: chronologyInputs(args.chronologies).map((chronology, index) => ({
       order: index,
       indicator: chronology.indicator,
-      datetime: chronology.datetime ? new Date(chronology.datetime).toISOString() : "",
-      content: chronology.content || "",
-      sourceUrl: chronology.sourceUrl || null,
+      datetime: chronology.datetime ?? "",
+      content: chronology.content ?? "",
+      sourceUrl: chronology.sourceUrl,
     })),
   };
 }

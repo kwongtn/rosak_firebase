@@ -14,7 +14,6 @@ function makeLink(id: string, overrides: Partial<FeedLink> = {}): FeedLink {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Link ${id}`,
     created: "2026-08-01T08:00:00",
     occurredAt: "2026-08-01T08:00:00",

@@ -5,7 +5,9 @@ import { Router, provideRouter } from "@angular/router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PreferencesService } from "../../../core/preferences/preferences.service";
+import { FCM_VAPID_KEY } from "../../../core/push/push-loader";
 import type { LinePulse } from "../data/home-board.queries";
+import type { HomeIncidentItem } from "../data/home-incidents.queries";
 import { partitionBoardLines } from "../data/board-lines.util";
 import type { BoardSort } from "../data/board-lines.util";
 import { HomeStore } from "../data/home.store";
@@ -141,6 +143,15 @@ function makeBoardStore(
     linesHistoryFor: () => [],
     linesHistoryFailed: signal(false),
     requestHistoryReads: vi.fn(),
+    // The incident chips. The board OPTS THE TWO READS IN (the two spies) and its rows read the two
+    // lookups; both lookups read a signal inside the call, as the store's do, so a spec can let an
+    // answer land after the first paint. `[]` is the store's answer for "not asked / in flight / failed".
+    requestIncidentsRead: vi.fn(),
+    requestPlannedWorksRead: vi.fn(),
+    notices: signal<Record<string, HomeIncidentItem[]>>({}),
+    planned: signal<Record<string, HomeIncidentItem[]>>({}),
+    noticesFor: (lineId: string): HomeIncidentItem[] => store.notices()[lineId] ?? [],
+    plannedWorksFor: (lineId: string): HomeIncidentItem[] => store.planned()[lineId] ?? [],
   };
   apply(null, sort);
   return store;
@@ -196,7 +207,10 @@ describe("NetworkBoardComponent", () => {
       imports: [NetworkBoardComponent],
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([{ path: "", component: BoardHostStub }]),
+        provideRouter([
+          { path: "", component: BoardHostStub },
+          { path: "insiden", children: [{ path: ":date", children: [] }] },
+        ]),
         { provide: HomeStore, useValue: storeMock },
         // The board no longer owns ?view=: `HomeViewModeService` does, and the board reads its
         // `view()` and its toggle calls `setView()`. The REAL service is provided rather than a stub
@@ -206,6 +220,9 @@ describe("NetworkBoardComponent", () => {
         // Both row elements route their report button through the route-scoped status-sheet service,
         // which the page (not the board) provides in the app's route table.
         { provide: LineStatusSheetService, useValue: lineStatusSheet },
+        // A pinned row draws the alert bell. Without a key it loads nothing, even when the developer's
+        // shell exports FCM_VAPID_KEY into the generated environment.
+        { provide: FCM_VAPID_KEY, useValue: "" },
         ...(options.platform ? [{ provide: PLATFORM_ID, useValue: options.platform }] : []),
       ],
     });
@@ -460,6 +477,230 @@ describe("NetworkBoardComponent", () => {
     expect(others?.className.split(/\s+/)).toContain("pt-4");
   });
 
+  /* ---- the incident chips ----------------------------------------------------------- */
+
+  /** One incident row, as the store hands it to a row. */
+  function incident(id: string, overrides: Partial<HomeIncidentItem> = {}): HomeIncidentItem {
+    return {
+      id,
+      startDatetime: "2026-10-22T08:00:00",
+      endDatetime: null,
+      severity: "MINOR",
+      title: `Incident ${id}`,
+      brief: "",
+      lines: [],
+      ...overrides,
+    };
+  }
+
+  /** The chips of one kind inside one group's section. */
+  function chipsIn(
+    root: HTMLElement,
+    group: "attention" | "mine" | "all" | "others",
+    kind: "line-notice" | "line-planned",
+  ): number {
+    return (
+      root
+        .querySelector(`[data-testid="line-board-${group}"]`)
+        ?.querySelectorAll(`[data-testid="${kind}"]`).length ?? 0
+    );
+  }
+
+  it("opts the ongoing-incidents read in as it mounts, and leaves the planned-works read alone", async () => {
+    await board([makeLine("a"), makeLine("b")]);
+
+    // One call from the board itself, not one per row. Nothing is pinned, so nothing draws Planned
+    // works and that second read is never sent.
+    expect(storeMock.requestIncidentsRead).toHaveBeenCalledTimes(1);
+    expect(storeMock.requestPlannedWorksRead).not.toHaveBeenCalled();
+  });
+
+  it("opts the planned-works read in once the My lines group has a row", async () => {
+    await board([makeLine("a"), makeLine("b")], { pinned: ["a"] });
+
+    expect(storeMock.requestPlannedWorksRead).toHaveBeenCalled();
+  });
+
+  it("opts the planned-works read in when a pin appears after the first paint", async () => {
+    // Pins are client state: the server render never has one, and the first client paint is the
+    // server's. The read starts when the group first has a row, not before.
+    await board([makeLine("a")]);
+    expect(storeMock.requestPlannedWorksRead).not.toHaveBeenCalled();
+
+    storeMock.myLines.set([makeLine("a")]);
+    storeMock.allLines.set([]);
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(storeMock.requestPlannedWorksRead).toHaveBeenCalled();
+  });
+
+  it("opts the planned-works read in for a pinned line that is a Needs attention card", async () => {
+    // "Pin says I care; it does not hide a broken line further down": such a line is a card, and the
+    // card draws Planned works, so the second read has something to feed with My lines EMPTY.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinnedLineIds: ["dead"] }));
+    const root = await board([makeLine("dead", { status: "TOTAL_DISRUPTION" }), makeLine("b")], {
+      pinned: ["dead"],
+    });
+
+    expect(codesIn(root, "attention")).toEqual(["DEAD"]);
+    expect(codesIn(root, "mine")).toEqual([]);
+    expect(storeMock.requestPlannedWorksRead).toHaveBeenCalled();
+  });
+
+  it("opts the planned-works read in when a Needs attention card is pinned after the first paint", async () => {
+    await board([makeLine("dead", { status: "TOTAL_DISRUPTION" }), makeLine("b")]);
+    expect(storeMock.requestPlannedWorksRead).not.toHaveBeenCalled();
+
+    preferences.togglePin("dead");
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(storeMock.requestPlannedWorksRead).toHaveBeenCalled();
+  });
+
+  it("does not send the planned-works read for an attention card nobody pinned, or a pin on no line", async () => {
+    // A pin on a line that is not on the board (a retired line, a Pro filter) feeds no chip, so it
+    // starts no read either.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinnedLineIds: ["ghost-line"] }));
+    const root = await board([makeLine("dead", { status: "TOTAL_DISRUPTION" }), makeLine("b")], {
+      pinned: ["ghost-line"],
+    });
+
+    expect(codesIn(root, "attention")).toEqual(["DEAD"]);
+    expect(codesIn(root, "mine")).toEqual([]);
+    expect(storeMock.requestPlannedWorksRead).not.toHaveBeenCalled();
+  });
+
+  it("draws no incident markup at all while the incidents read has no answer", async () => {
+    const root = await board([
+      makeLine("dead", { status: "TOTAL_DISRUPTION" }),
+      makeLine("a"),
+      makeLine("b"),
+    ]);
+
+    // The store answers `[]` for loading: no chip, no strip, no skeleton on a row. The only skeleton
+    // the board owns is the LINES read's, and it is not showing.
+    expect(root.querySelector('[data-testid="line-notices"]')).toBeNull();
+    expect(root.querySelector('[data-testid="line-notice"]')).toBeNull();
+    expect(root.querySelector('[data-testid="line-skeleton"]')).toBeNull();
+    expect(root.querySelectorAll('[data-testid="line-board-row"]')).toHaveLength(3);
+  });
+
+  it("draws a Notice on the line it belongs to, in every group and on an attention card", async () => {
+    const root = await board(
+      [
+        makeLine("dead", { status: "TOTAL_DISRUPTION" }),
+        makeLine("mine"),
+        makeLine("plain"),
+        makeLine("trial", { status: "TESTING" }),
+      ],
+      { pinned: ["mine"] },
+    );
+    storeMock.notices.set({
+      dead: [incident("1", { title: "Signal fault" })],
+      mine: [incident("2")],
+      plain: [incident("3")],
+      trial: [incident("4")],
+    });
+    TestBed.tick();
+    fixture.detectChanges();
+
+    for (const group of ["attention", "mine", "all", "others"] as const) {
+      expect(chipsIn(root, group, "line-notice"), group).toBe(1);
+    }
+    // And on the card it is the card's own line: the chip is inside the row wrapper of its line.
+    const deadRow = root.querySelector('[id="line-dead"]');
+    expect(deadRow?.querySelector('[data-testid="line-notice-title"]')?.textContent?.trim()).toBe(
+      "Signal fault",
+    );
+    expect(deadRow?.querySelector('[data-testid="line-notices"]')?.getAttribute("aria-label")).toBe(
+      "Incidents on Line dead",
+    );
+  });
+
+  it("draws Planned works on pinned lines only: a My lines row, or a Needs attention card", async () => {
+    // A pin does not take a broken line out of Needs attention, so a pinned line that needs attention
+    // is a card; it gets its Planned works like a pinned row does.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinnedLineIds: ["mine", "dead"] }));
+    const root = await board(
+      [
+        makeLine("dead", { status: "TOTAL_DISRUPTION" }),
+        makeLine("worse", { status: "PARTIAL_DISRUPTION" }),
+        makeLine("mine"),
+        makeLine("plain"),
+      ],
+      { pinned: ["mine", "dead"] },
+    );
+    const works = (id: string) => incident(id, { startDatetime: "2026-10-24T22:00:00" });
+    storeMock.planned.set({
+      dead: [works("1")],
+      worse: [works("2")],
+      mine: [works("3")],
+      plain: [works("4")],
+    });
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(preferences.isPinned("mine")).toBe(true);
+    // The same works are on four lines; only the two pinned ones draw them.
+    expect(chipsIn(root, "mine", "line-planned")).toBe(1);
+    expect(chipsIn(root, "attention", "line-planned")).toBe(1);
+    expect(chipsIn(root, "all", "line-planned")).toBe(0);
+    expect(root.querySelector('[id="line-dead"] [data-testid="line-planned"]')).not.toBeNull();
+    expect(root.querySelector('[id="line-worse"] [data-testid="line-planned"]')).toBeNull();
+    expect(root.querySelectorAll('[data-testid="line-planned"]')).toHaveLength(2);
+  });
+
+  it("caps a row at two chips with a +N link, whichever group it is in", async () => {
+    const root = await board([makeLine("plain")]);
+    storeMock.notices.set({
+      plain: [incident("1"), incident("2"), incident("3")],
+    });
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(chipsIn(root, "all", "line-notice")).toBe(2);
+    const more = root.querySelector('[data-testid="line-notices-more"]');
+    expect(more?.textContent?.trim()).toBe("+1");
+    expect(more?.getAttribute("href")).toBe("/insiden");
+  });
+
+  it("adds no element id of its own: a chip is named by its visible words, not by a pointer to one", async () => {
+    // The chips used to point `aria-describedby` at a per-line id. They are named by their content now,
+    // so two groups drawing the same incident for two lines have nothing to collide on.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ pinnedLineIds: ["mine"] }));
+    const root = await board(
+      [
+        makeLine("dead", { status: "TOTAL_DISRUPTION" }),
+        makeLine("mine"),
+        makeLine("plain"),
+        makeLine("trial", { status: "TESTING" }),
+      ],
+      { pinned: ["mine"] },
+    );
+    const shared = incident("shared", {
+      lines: [
+        { id: "dead", code: "DEAD" },
+        { id: "mine", code: "MINE" },
+        { id: "plain", code: "PLAIN" },
+        { id: "trial", code: "TRIAL" },
+      ],
+    });
+    storeMock.notices.set({ dead: [shared], mine: [shared], plain: [shared], trial: [shared] });
+    storeMock.planned.set({ mine: [incident("p")] });
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(root.querySelectorAll('[data-testid="line-notice"]')).toHaveLength(4);
+    const ids = [...root.querySelectorAll("[id]")].map((element) => element.id);
+    expect(ids.filter((id) => id.startsWith("line-notice"))).toEqual([]);
+    expect(root.querySelectorAll('[data-testid="line-notices"] [aria-describedby]')).toHaveLength(
+      0,
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   /* ---- the controls ---------------------------------------------------------------- */
 
   it("marks the active sort with aria-pressed, and toggles it through the store", async () => {
@@ -588,6 +829,8 @@ describe("NetworkBoardComponent", () => {
 
     riderRoot.querySelector<HTMLElement>('[data-testid="board-view-pro"]')?.click();
     fixture.detectChanges();
+    // The grid is a deferred block (its code ships with the Pro chunk): let it load and mount.
+    await fixture.whenStable();
 
     // Pro with no history data: the grid is mounted but draws nothing, because "no data" is its own
     // hidden state rather than an empty grid of quiet lines.
@@ -836,6 +1079,58 @@ describe("NetworkBoardComponent", () => {
     expect(
       root.querySelector(`[id="${panelId}"]`)?.querySelectorAll('[data-testid="line-board-row"]'),
     ).toHaveLength(0);
+  });
+
+  it("takes a Normal line out of the fold when an approved incident is running on it", async () => {
+    // The headline case of the Notice chip: the line READS Normal, so the fold would tuck it away
+    // with its chip. A line with a Notice has something to say.
+    const root = await board([makeLine("a"), makeLine("b"), makeLine("c")], {
+      quietExpanded: false,
+    });
+    expect(codesIn(root, "all")).toEqual([]);
+    expect(quietToggle(root).textContent?.trim()).toBe("3 lines running normally");
+
+    storeMock.notices.set({ b: [incident("1", { title: "Signal fault" })] });
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(codesIn(root, "all")).toEqual(["B"]);
+    expect(quietToggle(root).textContent?.trim()).toBe("2 other lines running normally");
+    expect(
+      root
+        .querySelector('[id="line-b"]')
+        ?.querySelector('[data-testid="line-notice-title"]')
+        ?.textContent?.trim(),
+    ).toBe("Signal fault");
+  });
+
+  it("puts the line back into the fold when its Notice goes away", async () => {
+    const root = await board([makeLine("a"), makeLine("b")], { quietExpanded: false });
+    storeMock.notices.set({ b: [incident("1")] });
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(codesIn(root, "all")).toEqual(["B"]);
+
+    storeMock.notices.set({});
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(codesIn(root, "all")).toEqual([]);
+    expect(quietToggle(root).textContent?.trim()).toBe("2 lines running normally");
+  });
+
+  it("leaves the Pro board alone: with the fold off every line is a row, Notice or not", async () => {
+    const root = await board([makeLine("a"), makeLine("b")], {
+      quietExpanded: false,
+      foldQuiet: false,
+    });
+    storeMock.notices.set({ b: [incident("1")] });
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(root.querySelector('[data-testid="line-board-quiet"]')).toBeNull();
+    expect(codesIn(root, "all")).toEqual(["A", "B"]);
+    expect(root.querySelectorAll('[data-testid="line-notice"]')).toHaveLength(1);
   });
 
   it("renders every quiet row once the summary is expanded, and folds them again on collapse", async () => {

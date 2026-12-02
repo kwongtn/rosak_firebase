@@ -1,47 +1,42 @@
+import { klDateKey, klInstant } from "../../../../core/time/kl-date";
+
 /**
- * Conversion helpers for the console links queue date-range filters.
+ * Day bounds for the console links queue date-range filters.
  *
- * The controls are native `<input type="date">` (value `YYYY-MM-DD`, the same
- * "Occurred between" pattern as the spotting console), but the backend
- * `socialMediaLinks` resolver takes `occurredAfter`/`occurredBefore` as
- * `${DateTime}` — full ISO instants. Parsing the bare date string with an
- * explicit local day-boundary time keeps the user's calendar day meaningful
- * (a link that occurred at 23:00 local still counts as "that day" in the user's
- * timezone); `.toISOString()` then emits that instant unambiguously.
+ * The controls are native `<input type="date">` (value `YYYY-MM-DD`, the same "Occurred between"
+ * pattern as the spotting console). The picked day is a Kuala Lumpur calendar day for every admin,
+ * whatever zone their browser is in. The backend's `socialMediaLinks` resolver takes
+ * `occurredAfter`/`occurredBefore` as `DateTime`, compares them as given
+ * (`get_social_media_links` is a bare `queryset.filter(occurred_at__gte=…)`), and reads a naive
+ * string as Kuala Lumpur wall time (`USE_TZ = False`). So each bound is the naive string of the
+ * day's first or last moment. No `Date` is built and no offset is added, so nothing in the
+ * browser's zone can move the window.
  *
- * ⚠️ `.toISOString()` is safe HERE and unsafe in
- * features/insiden/data/link-occurred-at.util.ts, and the difference is the INPUT, not the
- * function. Here `new Date("<date>T00:00:00")` is an AWARE `Date` the browser has already
- * resolved in the viewer's zone, so `.toISOString()` is the lossless `DateTime` spelling of an
- * instant that exists — there is no local wall-time value being re-expressed, so nothing can be
- * shifted by the 8 hours between Asia/Kuala_Lumpur and UTC. The link form starts from the
- * opposite end: a NAIVE string the backend's `USE_TZ = False` column stores verbatim, where the
- * same call would move the stored value by 8 hours.
- *
- * Note what the server does NOT do: `get_social_media_links` is a bare
- * `queryset.filter(occurred_at__gte=…)` with no conversion of its own, so what leaves this file
- * is exactly what the ORM receives. Do not "fix" the value here to compensate for a conversion
- * nobody performs — convert once, in the browser, where the viewer's zone is known.
+ * `new Date("<day>T00:00:00").toISOString()` would read the day in the browser's zone and send
+ * another window to every admin outside UTC+8 (a UTC browser's "24 October" would start at
+ * 08:00 Kuala Lumpur time and run into the 25th).
  */
-export function dateInputToIsoStart(value: string): string | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) {
-    return undefined;
-  }
-  return date.toISOString();
+
+/**
+ * The picked value when it is a real `YYYY-MM-DD` day, else `undefined`. A real day reads back as
+ * itself; an impossible one (`2026-02-30`), a time or a zone does not.
+ */
+function pickedDay(value: string): string | undefined {
+  const instant = klInstant(value);
+  return !Number.isNaN(instant) && klDateKey(instant) === value ? value : undefined;
 }
 
-/** End of the picked local day (23:59:59.999) so a `to` date is inclusive. */
+/** Start of the picked Kuala Lumpur day (00:00:00), for `occurredAfter`. */
+export function dateInputToIsoStart(value: string): string | undefined {
+  const day = pickedDay(value);
+  return day === undefined ? undefined : `${day}T00:00:00`;
+}
+
+/**
+ * End of the picked Kuala Lumpur day, to the last microsecond the API stores, so a `to` date is
+ * inclusive.
+ */
 export function dateInputToIsoEnd(value: string): string | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const date = new Date(`${value}T23:59:59.999`);
-  if (Number.isNaN(date.getTime())) {
-    return undefined;
-  }
-  return date.toISOString();
+  const day = pickedDay(value);
+  return day === undefined ? undefined : `${day}T23:59:59.999999`;
 }

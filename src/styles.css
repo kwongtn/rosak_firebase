@@ -1,20 +1,10 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
-@import "tailwindcss/utilities.css";
+/* source(): scan only src/. Default detection reads docs, e2e specs and graphify-out, which put junk rules (and a css-syntax-error warning) in this sheet. */
+@import "tailwindcss/utilities.css" source("../src");
 
 @import "@spartan-ng/brain/hlm-tailwind-preset.css";
-
-/* @antv/l7's own base CSS — never wired in anywhere else in this app. Without it, `.l7-marker`
-   never gets its required `position: absolute`, so the `left`/`top` pixel coordinates L7's own
-   JS sets on every marker element on every camera move have no effect at all (a `position:
-   static` element ignores `left`/`top` entirely) — markers just collapse into normal DOM flow
-   inside their container instead of tracking their geo-coordinate, which is what actually caused
-   the "markers offset to the left" bug (every marker piling up near the container's top-left),
-   not the anchor option. Importing this ahead of our own `.l7-popup-*` overrides in this file
-   (later in source order) also fixes those same overrides only partially applying before now. */
-@import "@antv/l7-map/es/map/css/l7.css";
-@import "@antv/l7-component/es/css/index.css";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -50,36 +40,6 @@
     50% {
       opacity: 1;
       transform: scale(1.03);
-    }
-  }
-
-  /* One-shot reveal for app-nav's mobile->desktop widen: plays whenever the inline link row or
-     the collapsed dropdown trigger is (re)inserted by @if/@else, so the swap between them reads
-     as a soft fade/slide instead of an instant DOM replacement. */
-  --animate-nav-reveal: nav-reveal 300ms ease-out;
-
-  @keyframes nav-reveal {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  /* Left-to-right wipe for app-nav's full wordmark — plays on every mount (the @if that renders
-     it removes/recreates the node, so this replays each time desktop width is regained) as a
-     typing-like reveal without animating per-letter markup. */
-  --animate-wordmark-wipe: wordmark-wipe 550ms ease-out;
-
-  @keyframes wordmark-wipe {
-    from {
-      clip-path: inset(0 100% 0 0);
-    }
-    to {
-      clip-path: inset(0 0% 0 0);
     }
   }
 
@@ -150,6 +110,45 @@
       stroke-dashoffset: 0;
     }
   }
+
+  /* The nav avatar's in-icon cues (see app-nav-icon-tray.component.ts), used instead of growing the
+     pill while the pointer is on the icon tray, so the icons never move under the cursor.
+     `avatar-pulse` is finite (3 beats) so it stops by itself; the push pair slides the account photo
+     in over the empty user glyph, which leaves the other way. Global for the same reason as the
+     tokens above (emulated encapsulation renames component-scoped @keyframes). */
+  --animate-avatar-pulse: avatar-pulse 900ms ease-in-out 3;
+  --animate-avatar-push-in: avatar-push-in 300ms ease-out;
+  --animate-avatar-push-out: avatar-push-out 300ms ease-out forwards;
+
+  @keyframes avatar-pulse {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.55;
+      transform: scale(1.3);
+    }
+  }
+
+  @keyframes avatar-push-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes avatar-push-out {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-100%);
+    }
+  }
 }
 
 /* Brand orange. The site's accent hue for the network board's hero ribbon and small highlights —
@@ -162,6 +161,12 @@
 @theme inline {
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
 }
 
 /* Dark mode is toggled by ThemeService adding/removing `.dark` on <html> — not by
@@ -174,61 +179,6 @@
    actually lives if this needs to stay compliant. */
 .grecaptcha-badge {
   visibility: hidden;
-}
-
-/* Overrides @antv/l7's own default popup chrome (see rt-marker-layer.controller.ts /
-   vehicle-popup-content.ts) — its built-in .less styles hardcode a plain white box, a 3px
-   radius and a tiny native-looking close button, which reads as an unstyled foreign widget
-   dropped onto the map rather than part of this app. Only the "top" anchor variant is themed
-   since that's the only one this app ever uses (see the `new Popup({ anchor: "top" })` call).
-   `!important` on every property here is deliberate, not sloppy: L7's own `background: #fff` on
-   this exact compound selector (`.l7-popup .l7-popup-content`) is duplicated across *two* separate
-   stylesheets at runtime — once via this file's own `@import`, once via a second `<style>` tag
-   some other dependency injects on its own (its JS module side-effect-imports the same CSS file
-   independently) — confirmed by walking `document.styleSheets` directly. That second copy lands
-   in a stylesheet appended to `<head>` *after* this one at runtime, so with equal specificity and
-   no `!important`, it silently won regardless of this rule's own position in this file's source
-   — which is exactly what made the popup render a background frozen at white regardless of theme
-   (only ever looking "fine" in light mode, where white already happened to look plausible).
-   `!important` is the one thing that reliably wins that fight without depending on which
-   dependency happens to inject its own copy later, a detail this app has no control over and
-   that could silently shift with an unrelated dependency bump. */
-.l7-popup .l7-popup-content {
-  background: var(--popover) !important;
-  color: var(--popover-foreground) !important;
-  padding: 10px 12px !important;
-  border-radius: calc(var(--radius) - 2px) !important;
-  box-shadow:
-    0 4px 16px -4px rgb(0 0 0 / 25%),
-    0 0 0 1px var(--border) !important;
-}
-.l7-popup-close-button {
-  color: var(--muted-foreground) !important;
-  font-size: 16px !important;
-}
-.l7-popup-anchor-top .l7-popup-tip {
-  border-bottom-color: var(--popover) !important;
-}
-
-/* AntV L7's own vanity logo (`.l7-control-logo`, inside `.l7-control-container`'s bottom-left
-   quadrant) — a raw DOM node the library injects itself (not something Angular templates here),
-   by default parked bottom-left at z-index 999. This is NOT map-tile attribution: Mapbox's own
-   required "© Mapbox © OpenStreetMap" control (`.l7-control-attribution`) is a separate element
-   this rule never touches, so hiding this one carries no tile-license implication.
-   On /tracker's mobile layout, the logo's default corner is the exact one
-   MobileLayerSheetComponent's bottom sheet lives in, and 999 comfortably outranks the sheet's own
-   z-30 — so it sat on top of, and blocked taps on, the sheet's header bar. An earlier revision
-   tried repositioning it to the top-right corner instead (12px, matching the floating nav pill's
-   own top-3/left-3 on the opposite corner) — confirmed still visibly wrong in a real mobile
-   browser even after that (this repo's own headless test setup can't render the underlying WebGL
-   map at all to debug further, and re-deriving the exact interaction across L7's several layers
-   of vendored quadrant/margin CSS wasn't worth it for what's ultimately a AntV-branded watermark,
-   not required attribution). Removing it outright below `sm:` is the reliable fix — nothing to
-   mis-position if it's never rendered. */
-@media (max-width: 639px) {
-  .l7-control-container .l7-control-logo {
-    display: none !important;
-  }
 }
 
 html,
@@ -277,6 +227,17 @@ body {
   --accent: oklch(0.93 0.03 255);
   --accent-foreground: oklch(0.25 0.03 255);
   --destructive: oklch(0.577 0.245 27.325);
+  /* Status colours (Tailwind green/amber/blue, mapped to `bg-success`, `text-warning`, ...). `--X` is
+     the accent: an icon, a dot, a fill or large text on a card (3:1 there, except light `--warning`,
+     a fill/dot colour at 2.1:1). `--X-foreground` is small text on a `bg-X/15` tint, dark enough for
+     AA there. A status colour is chosen here, once, so the same meaning (normal service, pending,
+     info) is the same colour in every component. */
+  --success: oklch(0.627 0.194 149.214); /* green-600 */
+  --success-foreground: oklch(0.448 0.119 151.328); /* green-800 */
+  --warning: oklch(0.769 0.188 70.08); /* amber-500 */
+  --warning-foreground: oklch(0.473 0.137 46.201); /* amber-800 */
+  --info: oklch(0.546 0.245 262.881); /* blue-600 */
+  --info-foreground: oklch(0.424 0.199 265.638); /* blue-800 */
   /* Brand orange (#ee7104) — accent only, never an action control's fill. */
   --brand: #ee7104;
   --brand-foreground: #ffffff;
@@ -311,6 +272,13 @@ body {
   --accent: oklch(0.32 0.045 255);
   --accent-foreground: oklch(0.96 0.01 255);
   --destructive: oklch(0.704 0.191 22.216);
+  /* Lifted for the dark card, like --destructive: the accent is the 400 shade, the tint text the 300. */
+  --success: oklch(0.792 0.209 151.711); /* green-400 */
+  --success-foreground: oklch(0.871 0.15 154.449); /* green-300 */
+  --warning: oklch(0.828 0.189 84.429); /* amber-400 */
+  --warning-foreground: oklch(0.879 0.169 91.605); /* amber-300 */
+  --info: oklch(0.707 0.165 254.624); /* blue-400 */
+  --info-foreground: oklch(0.809 0.105 251.813); /* blue-300 */
   /* Lifted for the dark card: the light-mode orange is too close to the dark background's value
      range to hold a solid fill, while this one still reads as the same hue. */
   --brand: #f79331;

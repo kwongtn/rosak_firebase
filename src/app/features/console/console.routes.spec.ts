@@ -1,14 +1,24 @@
-import { Component } from "@angular/core";
+import { Component, PLATFORM_ID, inject } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
+import { RouterTestingHarness } from "@angular/router/testing";
+import { RECAPTCHA_V3_SITE_KEY, ReCaptchaV3Service } from "ng-recaptcha-2";
 import { describe, expect, it } from "vitest";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { adminOnlyGuard } from "../../core/auth/admin-only.guard";
+import { environment } from "../../../environments/environment";
 import { CONSOLE_ROUTES } from "./console.routes";
 
 @Component({ template: "" })
 class TestOutlet {}
+
+/** Injects what ConsolePage injects from ng-recaptcha-2. */
+@Component({ template: "" })
+class RecaptchaProbe {
+  readonly recaptcha = inject(ReCaptchaV3Service);
+  readonly siteKey = inject(RECAPTCHA_V3_SITE_KEY);
+}
 
 /** Same structure as CONSOLE_ROUTES with every lazy loadComponent swapped for a stub, so the
  * router spec never instantiates the real console pages (GraphQL/ReCaptcha DI). Redirect-only
@@ -77,5 +87,32 @@ describe("CONSOLE_ROUTES", () => {
     const guarded = CONSOLE_ROUTES.filter((route) => !route.redirectTo);
     expect(guarded.length).toBeGreaterThan(0);
     expect(guarded.every((route) => route.canActivate?.includes(adminOnlyGuard))).toBe(true);
+  });
+
+  it("provides the reCAPTCHA v3 services on /console/spotting, the page that injects them", async () => {
+    TestBed.resetTestingModule().configureTestingModule({
+      providers: [
+        // A server platform keeps RecaptchaLoaderService from adding Google's script to the test
+        // DOM, which every later spec file in this worker shares.
+        { provide: PLATFORM_ID, useValue: "server" },
+        provideRouter([
+          {
+            path: "console",
+            children: CONSOLE_ROUTES.map((route) =>
+              route.path === "spotting"
+                ? { ...route, loadComponent: () => Promise.resolve(RecaptchaProbe) }
+                : route,
+            ),
+          },
+        ]),
+        { provide: AuthService, useValue: fakeAuth },
+      ],
+    });
+    const harness = await RouterTestingHarness.create();
+
+    const probe = await harness.navigateByUrl("/console/spotting", RecaptchaProbe);
+
+    expect(probe.recaptcha).toBeInstanceOf(ReCaptchaV3Service);
+    expect(probe.siteKey).toBe(environment.captcha.siteKey);
   });
 });

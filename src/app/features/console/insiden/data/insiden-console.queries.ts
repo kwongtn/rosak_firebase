@@ -6,6 +6,7 @@
  * incident/schema/mutations/interactions.py + incidents.py for the writes.
  * ---------------------------------------------------------------------- */
 
+import { gql } from "../../../../core/graphql/gql";
 import type {
   CalendarChronologyStatus,
   CalendarIncidentMedia,
@@ -24,7 +25,7 @@ export type ChronologyIndicator = "GREEN" | "RED" | "BLUE" | "GRAY";
  *  /insiden source page — and so the panel's update mutation can echo the full incident state
  *  back (the backend `updateCalendarIncident` replaces M2M/chronology rows verbatim, so omitting
  *  any of these strips them). */
-export const PENDING_INCIDENTS_QUERY = /* GraphQL */ `
+export const PENDING_INCIDENTS_QUERY = gql`
   query PendingIncidents($search: String) {
     pendingCalendarIncidents(search: $search) {
       id
@@ -35,7 +36,6 @@ export const PENDING_INCIDENTS_QUERY = /* GraphQL */ `
       startDatetime
       endDatetime
       created
-      lastUpdated
       # Approval lifecycle state (Task 1 scalar backport, same field as the
       # public INSIDEN_INCIDENTS_QUERY): the queue now also carries LIVE
       # incidents with a PENDING_DELETION chronology (spec E1), so the row
@@ -125,7 +125,6 @@ export interface PendingIncident {
   startDatetime: string;
   endDatetime: string | null;
   created: string;
-  lastUpdated: string;
   /** Approval lifecycle (Task 1): "PENDING_APPROVAL" for queue rows awaiting admin approval,
    * "LIVE" for the spec-E1 deletion-review rows (a LIVE incident with a PENDING_DELETION
    * chronology). Optional on older payloads — treat as PENDING_APPROVAL. */
@@ -154,7 +153,7 @@ export interface PendingIncidentsQueryVars {
   search?: string;
 }
 
-export const APPROVE_INCIDENT_MUTATION = /* GraphQL */ `
+export const APPROVE_INCIDENT_MUTATION = gql`
   mutation ApproveIncident($incidentId: ID!) {
     approveCalendarIncident(calendarIncidentId: $incidentId) {
       ok
@@ -166,7 +165,7 @@ export interface ApproveIncidentVars {
   incidentId: string;
 }
 
-export const REJECT_INCIDENT_MUTATION = /* GraphQL */ `
+export const REJECT_INCIDENT_MUTATION = gql`
   mutation RejectIncident($incidentId: ID!, $reason: String!) {
     rejectCalendarIncident(calendarIncidentId: $incidentId, reason: $reason) {
       ok
@@ -234,7 +233,7 @@ export type {
  *  collision can be seen. `ORDER BY position` alone is then non-deterministic, so `id` is
  *  the tie-break. Never treat `position` as a unique key and never sort a run on it alone.
  */
-export const SOCIAL_MEDIA_LINKS_QUERY = /* GraphQL */ `
+export const SOCIAL_MEDIA_LINKS_QUERY = gql`
   query ConsoleSocialMediaLinks(
     $search: String
     $categoryId: ID
@@ -440,7 +439,7 @@ export interface SocialMediaLinksQueryVars {
   occurredBefore?: string;
 }
 
-export const MARK_LINK_COMPLETED_MUTATION = /* GraphQL */ `
+export const MARK_LINK_COMPLETED_MUTATION = gql`
   mutation MarkLinkCompleted($linkId: ID!) {
     markSocialMediaLinkCompleted(socialMediaLinkId: $linkId) {
       ok
@@ -456,7 +455,7 @@ export interface MarkLinkCompletedData {
   markSocialMediaLinkCompleted: { ok: boolean };
 }
 
-export const DELETE_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const DELETE_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation DeleteSocialMediaLink($linkId: ID!) {
     deleteSocialMediaLink(socialMediaLinkId: $linkId) {
       ok
@@ -482,19 +481,6 @@ export type {
   UpdateSocialMediaLinkVars,
 } from "../../../insiden/data/social-links.queries";
 
-export const CONSOLE_CATEGORIES_QUERY = /* GraphQL */ `
-  query ConsoleCategories {
-    calendarIncidentCategories {
-      id
-      name
-    }
-  }
-`;
-
-export interface ConsoleCategoriesQueryData {
-  calendarIncidentCategories: { id: string; name: string }[];
-}
-
 /* ---------------------------------------------------------------------- *
  * Chronology deletion review (Task 6 backend mutations — spec E1). The
  * request flow is LIVE-only: a user (or admin) flags a LIVE chronology via
@@ -503,7 +489,7 @@ export interface ConsoleCategoriesQueryData {
  * it to LIVE). Both mutations are IsAdmin-gated. Single key: chronologyId.
  * ---------------------------------------------------------------------- */
 
-export const APPROVE_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
+export const APPROVE_CHRONOLOGY_DELETION_MUTATION = gql`
   mutation ApproveChronologyDeletion($chronologyId: ID!) {
     approveChronologyDeletion(chronologyId: $chronologyId) {
       ok
@@ -511,7 +497,7 @@ export const APPROVE_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REJECT_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
+export const REJECT_CHRONOLOGY_DELETION_MUTATION = gql`
   mutation RejectChronologyDeletion($chronologyId: ID!) {
     rejectChronologyDeletion(chronologyId: $chronologyId) {
       ok

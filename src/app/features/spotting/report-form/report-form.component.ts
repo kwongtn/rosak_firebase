@@ -1,12 +1,31 @@
-import { Component, computed, effect, inject, output, signal, viewChild } from "@angular/core";
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from "@angular/core";
 import { form as createForm, FormField, submit } from "@angular/forms/signals";
 import {
   graphqlResource,
   GraphQLClient,
   GraphQLRequestError,
 } from "../../../core/graphql/graphql-client";
-import { SpottingType, VehicleStatus, WheelStatus } from "../../../core/graphql/types";
+import { toastSubmitFailure } from "../../../core/graphql/submit-failure";
+import { SpottingType, WheelStatus } from "../../../core/graphql/types";
 import { AuthService } from "../../../core/auth/auth.service";
+import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { klDateKey } from "../../../core/time/kl-date";
+import {
+  readSessionDraft,
+  removeStorageItem,
+  writeStorageItem,
+} from "../../../core/util/web-storage.util";
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
 import { ReportSheetService } from "../data/report-sheet.service";
 import { HlmButton } from "../../../ui/button/button";
@@ -33,11 +52,20 @@ import {
   StationLinesQueryData,
   StationLinesQueryVars,
 } from "../data/spotting.queries";
-import { emptyReportFormModel, reportFormSchema } from "./report-form.schema";
+import {
+  ABNORMAL_VEHICLE_STATUSES,
+  emptyReportFormModel,
+  reportFormSchema,
+  type ReportFormModel,
+} from "./report-form.schema";
+import {
+  parseReportFormDraft,
+  REPORT_FORM_DRAFT_KEY,
+  sameReportFormDraft,
+  serializeReportFormDraft,
+} from "./report-form-draft.util";
 import { PhotoPickerComponent } from "./photo-picker/photo-picker.component";
 import { ImageFile } from "../../../core/upload/image-file";
-
-const ABNORMAL_STATUSES = new Set(["DECOMMISSIONED", "MARRIED", "OUT_OF_SERVICE", "UNKNOWN"]);
 
 /**
  * "Add a Spotting Entry" — a single form (per user feedback, no multi-step wizard), but still
@@ -77,6 +105,8 @@ export class ReportFormComponent {
   private readonly toast = inject(ToastService);
   private readonly uploads = inject(ImageUploadService);
   private readonly reportSheet = inject(ReportSheetService);
+  private readonly isBrowser = injectIsBrowser();
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly photos = signal<ImageFile[]>([]);
   private readonly photoPickerRef = viewChild(PhotoPickerComponent);
@@ -87,7 +117,10 @@ export class ReportFormComponent {
   readonly isPhotosCompressing = computed(() => this.photoPickerRef()?.isCompressing() ?? false);
 
   protected readonly model = signal(emptyReportFormModel());
-  protected readonly reportForm = createForm(this.model, reportFormSchema);
+  protected readonly reportForm = createForm(
+    this.model,
+    reportFormSchema(() => this.selectedVehicleStatusValue() ?? ""),
+  );
 
   private readonly linesAndVehiclesResource = graphqlResource<LinesAndVehiclesQueryData>(() => ({
     query: LINES_AND_VEHICLES_QUERY,
@@ -131,13 +164,13 @@ export class ReportFormComponent {
   });
 
   protected readonly allowRunNumber = computed(() => allowRunNumber(this.model().lineId));
-  protected readonly isAbnormalVehicle = computed(() =>
-    ABNORMAL_STATUSES.has(this.model().selectedVehicleStatus),
+  /** The selected vehicle's current status: its badge, and the schema's sanity-test gate. */
+  protected readonly selectedVehicleStatusValue = computed(
+    () => this._vehiclesForLine().find((v) => v.id === this.model().vehicleId)?.status,
   );
-  protected readonly selectedVehicleStatusValue = computed(() => {
-    const status = this.model().selectedVehicleStatus;
-    return status ? (status as VehicleStatus) : undefined;
-  });
+  protected readonly isAbnormalVehicle = computed(() =>
+    ABNORMAL_VEHICLE_STATUSES.has(this.selectedVehicleStatusValue() ?? ""),
+  );
 
   // Project only the primitives the station query depends on, so the resource re-runs on a
   // line/type change but NOT on every unrelated model write (otherwise each keystroke in Notes
@@ -164,55 +197,158 @@ export class ReportFormComponent {
   /** Public so the sheet shell hosting this form can drive its own Submit/Clear footer buttons. */
   readonly isSubmitting = signal(false);
 
+  /**
+   * True from the open that restored a saved draft until the draft is discarded, cleared, submitted
+   * or the sheet closes. Drives the "Draft restored" line.
+   */
+  protected readonly draftRestored = signal(false);
+  /** Photos the restored draft had. Files are not saved, so the line asks for them again. */
+  protected readonly restoredPhotoCount = signal(0);
+
   private _lastLineId = "";
   private _wasSheetOpen = false;
+  /**
+   * The model as the open edge left it (restored draft and line seed applied); `null` while the
+   * sheet is closed, which is also what keeps the persist effect from writing before the restore.
+   */
+  private _draftBaseline: ReportFormModel | null = null;
+  /** Whether this open wrote the saved draft, so a return to the baseline may remove it again. */
+  private _wroteDraft = false;
 
   constructor() {
-    // Changing the line discards the vehicle selection — same as the old app.
+    // The form is created lazily, so on a cold first open the sheet's focus trap has already
+    // captured focus (onto the footer's "Clear form") before this exists: move it in once rendered.
+    // On a warm open this re-focuses the control the trap chose, so it is harmless.
+    afterNextRender(() => {
+      if (this.reportSheet.isOpen()) {
+        this.host.nativeElement.querySelector<HTMLElement>("input,select,textarea,button")?.focus();
+      }
+    });
+
+    // Changing the line discards the vehicle and station selections, which belong to the old
+    // line: a kept station id would still pass the schema and be sent with the new line's report.
     effect(() => {
       const lineId = this.model().lineId;
       if (lineId !== this._lastLineId) {
         this._lastLineId = lineId;
-        this.model.update((m) => ({ ...m, vehicleId: "", selectedVehicleStatus: "" }));
-      }
-    });
-
-    // Keep selectedVehicleStatus (used only by the sanity-test schema rule) in sync with
-    // whichever vehicle is currently selected.
-    effect(() => {
-      const vehicleId = this.model().vehicleId;
-      const status = this._vehiclesForLine().find((v) => v.id === vehicleId)?.status ?? "";
-      if (status !== this.model().selectedVehicleStatus) {
-        this.model.update((m) => ({ ...m, selectedVehicleStatus: status }));
+        this.model.update((m) => ({
+          ...m,
+          vehicleId: "",
+          atStation: "",
+          originStation: "",
+          destinationStation: "",
+        }));
       }
     });
 
     // Sheet-state edge handling, deliberately one effect (not two) so the seed and the reset
     // can never race against each other or the `_wasSheetOpen` latch: on close, reset the whole
-    // draft including touched state (see clear()) — otherwise a field like line, once touched,
+    // form including touched state (see resetForm()) — otherwise a field like line, once touched,
     // stays filled in and "touched" for the next time the sheet opens, regardless of *how* it
     // closed (Cancel, backdrop click, Escape — anything that isn't the submit-success path,
-    // which already calls clear() itself; calling it again here on that same edge is harmless).
+    // which already calls clear() itself; resetting again here on that same edge is harmless).
     // On open, apply ReportSheetService's one-shot line seed when a trigger supplied one (the
-    // home page's line cards do); without a seed the line and vehicle fields start blank, even
-    // when opened from a vehicle-detail page's own "Add a Spotting Entry" button — the vehicle
-    // you were just looking at isn't necessarily the one you're reporting on.
+    // home page's line cards do); without a seed or a saved draft the line and vehicle fields
+    // start blank, even when opened from a vehicle-detail page's own "Add a Spotting Entry"
+    // button — the vehicle you were just looking at isn't necessarily the one you're reporting on.
+    //
+    // The saved draft (sessionStorage, see report-form-draft.util.ts) is restored on the same open
+    // edge, BEFORE the seed: a closed sheet resets the form in memory but keeps the saved draft, so
+    // an accidental close (backdrop, Escape, a swipe) loses nothing. Only Clear form, Discard and a
+    // successful submit forget it (`clear()`).
+    //
+    // The date is stamped first, before the draft: the form stays mounted between opens, so the
+    // date its last reset stamped is stale once Kuala Lumpur midnight has passed, while a restored
+    // draft keeps its own saved date.
     effect(() => {
       const isSheetOpen = this.reportSheet.isOpen();
       if (isSheetOpen && !this._wasSheetOpen) {
         const seedLineId = this.reportSheet.lineId();
+        this.model.update((m) => ({ ...m, spottingDate: klDateKey() }));
+        untracked(() => this.restoreDraft(seedLineId));
         if (seedLineId) {
           // Consumed here, never retained: a later seedless open() (the /spotting shell's own
           // buttons) must not resurrect a line from an unrelated, already-closed sheet.
           this.reportSheet.lineId.set(null);
           this.model.update((m) => ({ ...m, lineId: seedLineId }));
         }
+        this._draftBaseline = untracked(() => this.model());
+        this._wroteDraft = false;
       }
       if (!isSheetOpen && this._wasSheetOpen) {
-        this.clear();
+        this._draftBaseline = null;
+        this.resetForm();
       }
       this._wasSheetOpen = isSheetOpen;
     });
+
+    // Saves the draft while the sheet is open, behind the browser check. Created after the edge
+    // effect, and gated on `_draftBaseline`, which only the open edge sets: whichever order the two
+    // run in, nothing is written over a saved draft before the open edge has read it.
+    effect(() => {
+      const model = this.model();
+      // A restored draft keeps its photo count until the form resets, though the files are gone, so
+      // a reload after an edit still asks for the photos again.
+      const photoCount = Math.max(this.restoredPhotoCount(), this.photos().length);
+      const restored = this.draftRestored();
+      const baseline = this._draftBaseline;
+      if (!this.isBrowser || !this.reportSheet.isOpen() || baseline === null) {
+        return;
+      }
+      if (!restored && photoCount === 0 && sameReportFormDraft(model, baseline)) {
+        // Untouched since the sheet opened, so nothing here is the rider's. A saved draft this open
+        // did not write (one for another line, left alone by a line-seeded open) is not ours to
+        // remove; one it wrote is, now that the rider has undone it.
+        if (this._wroteDraft) {
+          removeStorageItem("session", REPORT_FORM_DRAFT_KEY);
+          this._wroteDraft = false;
+        }
+        return;
+      }
+      writeStorageItem(
+        "session",
+        REPORT_FORM_DRAFT_KEY,
+        serializeReportFormDraft(model, photoCount),
+      );
+      this._wroteDraft = true;
+    });
+  }
+
+  /**
+   * Restores the saved draft on the open edge. A line-seeded open (home's line cards) is for that
+   * line, so a draft for a different line is left saved for its own open; a draft without a line
+   * takes the seed. Browser only: the form is created inside `@defer`, which never renders on the
+   * server, but the guard keeps that a property of this file rather than of its hosts.
+   */
+  private restoreDraft(seedLineId: string | null): void {
+    if (!this.isBrowser) {
+      return;
+    }
+    // Another account's draft is not this reader's to see (`readSessionDraft`).
+    const draft = parseReportFormDraft(
+      readSessionDraft(REPORT_FORM_DRAFT_KEY, this.auth.user()?.uid ?? null),
+    );
+    if (!draft || (seedLineId && draft.model.lineId !== "" && draft.model.lineId !== seedLineId)) {
+      return;
+    }
+    // Set first, or the line-change effect would read the restored line as a change and drop the
+    // restored vehicle.
+    this._lastLineId = draft.model.lineId;
+    this.model.set(draft.model);
+    this.restoredPhotoCount.set(draft.photoCount);
+    this.draftRestored.set(true);
+    if (draft.model.type === "LOCATION") {
+      // The position is never saved (it would be stale): ask for a fresh one, as choosing the type does.
+      this.onTypeChanged();
+    }
+  }
+
+  /** Discard on the "Draft restored" line: forget the saved draft and start the form over. */
+  protected discardDraft(): void {
+    // The button removes itself, and a removed focused control drops focus to `body`, outside the
+    // sheet's focus trap (MISTAKES.md, a11y): hand focus to the Line picker first.
+    this.host.nativeElement.querySelector<HTMLElement>("hlm-combobox input")?.focus();
+    this.clear();
   }
 
   protected onTypeChanged(): void {
@@ -227,11 +363,8 @@ export class ReportFormComponent {
     }
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        // No toast: the helper text under the type field already says who sees the position.
         this.capturedLocation.set(position.coords);
-        this.toast.info(
-          "Location accessed",
-          "Take note that we will not know your location until you submit the form.",
-        );
       },
       (error) => {
         this.toast.error("Couldn't get your location", error.message);
@@ -271,7 +404,6 @@ export class ReportFormComponent {
         const m = this.model();
         const location = this.capturedLocation();
 
-        const idToken = await this.auth.idToken();
         const data = await this.graphql.request<AddSpottingEventData, AddSpottingEventVars>(
           ADD_SPOTTING_EVENT_MUTATION,
           {
@@ -296,18 +428,13 @@ export class ReportFormComponent {
                 m.type === "LOCATION" && location
                   ? {
                       accuracy: location.accuracy,
-                      altitudeAccuracy: location.altitudeAccuracy,
-                      heading: location.heading,
-                      speed: location.speed,
                       latitude: location.latitude,
                       longitude: location.longitude,
-                      altitude: location.altitude,
                     }
                   : null,
               isAnonymous: m.isAnonymous,
             },
           },
-          idToken ? { "firebase-auth-key": idToken } : {},
         );
 
         for (const photo of this.photos()) {
@@ -333,6 +460,7 @@ export class ReportFormComponent {
       if (err instanceof GraphQLRequestError) {
         return;
       }
+      toastSubmitFailure(this.toast);
       throw err;
     } finally {
       this.isSubmitting.set(false);
@@ -340,10 +468,26 @@ export class ReportFormComponent {
   }
 
   /** Public so the sheet shell's "Clear form" footer button can reset the draft in place
-   * without closing the sheet. */
+   * without closing the sheet. Also forgets the saved draft: Clear form, Discard and a successful
+   * submit are the three ways a draft ends. */
   clear(): void {
+    this.resetForm();
+    if (this.isBrowser) {
+      removeStorageItem("session", REPORT_FORM_DRAFT_KEY);
+    }
+    this._wroteDraft = false;
+    if (this._draftBaseline !== null) {
+      // Still open: the cleared form is the new untouched state.
+      this._draftBaseline = this.model();
+    }
+  }
+
+  /** The in-memory reset, shared by `clear()` and the close edge (which keeps the saved draft). */
+  private resetForm(): void {
     this.model.set(emptyReportFormModel());
     this.photos.set([]);
+    this.draftRestored.set(false);
+    this.restoredPhotoCount.set(0);
     // A cleared form is untouched, not "touched-and-now-invalid" — without this, required
     // fields like lineId immediately show their error again since clearing doesn't undo the
     // touched state from before.

@@ -1,3 +1,5 @@
+import { occurredAtInputToIso } from "../data/link-occurred-at.util";
+
 /**
  * Pure list operations behind the incident form's chronology editor: add, remove,
  * collapse/expand and MVP up/down reordering. Kept free of Angular so the reorder
@@ -48,6 +50,51 @@ export function canMoveUp(list: readonly unknown[], index: number): boolean {
 
 export function canMoveDown(list: readonly unknown[], index: number): boolean {
   return index >= 0 && index < list.length - 1;
+}
+
+/** The fields a rider edits on a row. */
+export type ChronologyPatch = Partial<Omit<ChronologyDraft, "key">>;
+
+/** Returns the list with one row replaced by a copy carrying `patch`, so the signal holding the list
+ * sees a new value on every edit. The other rows keep their identity. */
+export function updateChronology(
+  list: readonly ChronologyDraft[],
+  key: number,
+  patch: ChronologyPatch,
+): ChronologyDraft[] {
+  return list.map((c) => (c.key === key ? { ...c, ...patch } : c));
+}
+
+/** A row with nothing typed in it, such as an "Add entry" never filled in. The indicator alone is
+ * not content. Submit drops these rather than sending a blank timeline entry. */
+export function isBlankChronology(c: ChronologyDraft): boolean {
+  return !c.content.trim() && !c.datetime && !c.sourceUrl.trim();
+}
+
+/** The problems that block submit, keyed by row: a row with anything in it needs a description, or
+ * the public card shows an empty timeline entry. Entries are numbered as the form lists them. */
+export function chronologyErrors(list: readonly ChronologyDraft[]): Map<number, string> {
+  const errors = new Map<number, string>();
+  list.forEach((c, index) => {
+    if (!isBlankChronology(c) && !c.content.trim()) {
+      errors.set(c.key, `Entry ${index + 1} has no description. Fill it in or remove it.`);
+    }
+  });
+  return errors;
+}
+
+/** The rows as the create and update mutations take them, in list order, blank rows dropped. */
+export function chronologyInputs(list: readonly ChronologyDraft[]) {
+  return list
+    .filter((c) => !isBlankChronology(c))
+    .map((c) => ({
+      indicator: c.indicator,
+      // The field holds Kuala Lumpur wall time and the backend reads a naive string as that.
+      datetime: occurredAtInputToIso(c.datetime),
+      // Trimmed with the same rule as the blank-row filter, so a whitespace-only URL is no URL.
+      sourceUrl: c.sourceUrl.trim() || null,
+      content: c.content.trim() || null,
+    }));
 }
 
 export function toggleCollapsed(list: readonly ChronologyDraft[], key: number): ChronologyDraft[] {

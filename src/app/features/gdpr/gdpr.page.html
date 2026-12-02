@@ -1,10 +1,12 @@
 <app-nav />
 <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 sm:p-6 lg:w-[90%]">
-  <main class="flex flex-1 flex-col gap-8">
+  <!-- At least a screen tall in every state, so the footer stays below the fold until the text
+       lands. -->
+  <main class="flex min-h-screen flex-1 flex-col gap-8">
     <h1 class="text-2xl font-bold">GDPR</h1>
 
     @if (isLoading()) {
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-3" data-testid="gdpr-loading">
         <div hlmSkeleton class="h-16 w-full"></div>
         <div hlmSkeleton class="h-48 w-full"></div>
       </div>
@@ -14,11 +16,13 @@
         <button hlmBtn variant="outline" size="sm" (click)="retry()">Retry</button>
       </div>
     } @else {
+      <!-- A <div>, not a <p>: the admin HTML holds <p>s, and a browser parsing <p><p> out of the
+           server HTML splits it, which fails hydration (NG0500). -->
       @if (definition()) {
-        <p class="text-sm" [innerHTML]="definition()"></p>
+        <div class="text-sm" [innerHTML]="definition()"></div>
       }
       @if (intro()) {
-        <p class="text-muted-foreground text-sm" [innerHTML]="intro()"></p>
+        <div class="text-muted-foreground text-sm" [innerHTML]="intro()"></div>
       }
 
       @for (group of details(); track group.title) {

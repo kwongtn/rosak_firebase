@@ -22,7 +22,6 @@ const INCIDENTS = [
     impactFactor: 0,
     longTerm: false,
     inaccurate: false,
-    lastUpdated: "2026-08-01T08:05:00Z",
     lines: [{ id: "1", code: "KJL", displayName: "Kelana Jaya Line" }],
     vehicles: [],
     stations: [{ id: "1", displayName: "KL Sentral" }],
@@ -44,7 +43,6 @@ const INCIDENTS = [
     impactFactor: 0,
     longTerm: true,
     inaccurate: false,
-    lastUpdated: "2026-07-30T03:00:00Z",
     lines: [{ id: "2", code: "MRL", displayName: "Monorail Line" }],
     vehicles: [],
     stations: [{ id: "4", displayName: "武吉免登 Bukit Bintang" }],
@@ -74,6 +72,8 @@ for (const vp of [
     globalThis.__e2eAuthOverride__ = { email: "e2e@example.com", admin };
   }, true);
   await configure({
+    // The page reads the month (lean) and its cards (full) with two documents.
+    InsidenMonthIncidents: { calendarIncidents: INCIDENTS },
     CalendarIncidents: { calendarIncidents: INCIDENTS },
     PendingIncidents: {
       pendingCalendarIncidents: [

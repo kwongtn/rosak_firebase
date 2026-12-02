@@ -31,6 +31,9 @@ export class NavIconHoverGroupService {
   private readonly stickyExpandedKeys = signal<ReadonlySet<string>>(new Set());
   private collapseTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Whether the pointer is on any icon of the tray right now (not the sticky grace window). */
+  readonly anyHovered = computed(() => this.hoveredKeys().size > 0);
+
   /** Whether `key`'s icon should currently render expanded. */
   isExpanded(key: string) {
     return computed(() => this.hoveredKeys().has(key) || this.stickyExpandedKeys().has(key));

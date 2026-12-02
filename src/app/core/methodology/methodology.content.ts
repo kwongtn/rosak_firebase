@@ -54,54 +54,6 @@ const REVIEWED_AT_SHIP = "2026-09-24";
 const REVIEWED_AT_NETWORK_BOARD = "2026-10-03";
 
 /**
- * Bumped when the service-day history widgets landed — the hero's sparkline, the board's per-line
- * strips and the Pro heat grid (2026-10-03).
- *
- * A separate constant from `REVIEWED_AT_NETWORK_BOARD` on purpose even though both currently hold
- * the same date: these are a DIFFERENT review of the same section (the hour-bucket contract rather
- * than the live-status rules), and collapsing them would make the next bump on one silently claim a
- * review of the other.
- */
-const REVIEWED_AT_HISTORY_WIDGETS = "2026-10-06";
-
-/**
- * Bumped when the Pro bento dashboard shipped — its three board filters, the feed's three filter axes
- * and the CSV export (2026-10-03).
- *
- * A separate constant from the two above rather than a reuse of either: the one user-visible rule this
- * phase adds is "which lines do we say we have data about", which is a DIFFERENT review from the
- * confidence chip's levels (already shipped, describing the same evidence from the chip's side) and
- * from the service-day shapes (an entirely different set of widgets). Sharing a constant would make a
- * later bump on any one of the three silently claim a review of the other two.
- */
-const REVIEWED_AT_PRO_DASHBOARD = "2026-10-03";
-
-/**
- * Bumped when the Pro dashboard's OFFICIAL-NOTICES ARCHIVE and WORST-LINES RANKING landed — the two
- * supporting widgets that added a rule rather than a view of an existing one (2026-10-03).
- *
- * A fourth constant rather than a reuse of the three above, for the same reason each of them is
- * separate: the archive's window is a deliberate NON-window, and the ranking's is a service-day total
- * that is explicitly reports and not faults. Both are reviews of the `line-status` section's
- * substance that none of the earlier reviews would have covered, so sharing a constant would let the
- * next bump on any of the four silently claim a review of the other three.
- */
-const REVIEWED_AT_PRO_OFFICIAL_WIDGETS = "2026-10-03";
-
-/**
- * Bumped by the Phase 5B registry audit, which walked every number the front page actually ships
- * and asked the one question that matters — is it defined, and can a reader reach that definition?
- * (2026-10-03).
- *
- * It found one gap (`network.reports-now` shipped since the board landed with no `MetricDoc` at all)
- * and two rules that had a definition nobody could reach in situ. Both are now surfaced from the
- * hero. Only the `line-status` section is bumped: every one of these metrics lives there, and no
- * other section's substance was re-read (the `passenger.*` chips were checked for a SURFACE only, so
- * `sightings` keeps its ship date rather than claiming a review nobody did).
- */
-const REVIEWED_AT_POLISH = "2026-10-03";
-
-/**
  * Bumped when the front page's headline and tone were re-scoped to IN-SERVICE lines — closed
  * (Defunct) and pre-opening (Testing) lines no longer count in “N of M lines running normally”,
  * and the indicator's colour follows the same counts (2026-10-05).
@@ -112,17 +64,6 @@ const REVIEWED_AT_HEADLINE_IN_SERVICE = "2026-10-05";
  *  surface for the `line-status` section's fleet counts (2026-10-06). Only `line-status` is
  *  bumped: the other sections' substance was not re-read. */
 const REVIEWED_AT_SPOTTING_FLEET_CHIP = "2026-10-06";
-
-/**
- * Bumped when the front page's Others bucket landed — out-of-service (Testing/Defunct) lines left
- * "Needs attention" for a board group of their own, and the hero's "Needs attention" tile and
- * callout became in-service scoped like the headline (2026-10-06).
- *
- * A separate constant from `REVIEWED_AT_HEADLINE_IN_SERVICE`: that review covered the SENTENCE and
- * its colour, while this one re-read the ATTENTION RULE itself and the tile that publishes it.
- * Sharing a constant would let a later bump on either silently claim a review of the other.
- */
-const REVIEWED_AT_OTHERS_BUCKET = "2026-10-06";
 
 /**
  * Bumped when the front page's eight metrics gained a tooltip-sized `summary` (2026-10-07) — the
@@ -149,6 +90,63 @@ const REVIEWED_AT_IN_SERVICE_BADGE = "2026-10-19";
  * no operator field to group by), and a last-report column that is the hour, not the minute (2026-10-19).
  */
 const REVIEWED_AT_OPERATOR_AND_TABLE = "2026-10-19";
+
+/**
+ * Bumped when the own profile gained its Fleet progress card (2026-10-21): a new rule about
+ * spotting data, "distinct vehicles you have logged, out of each line's whole fleet". Only the
+ * `sightings` section is bumped, since that is where the rule is published; the other sections were
+ * not re-read.
+ */
+const REVIEWED_AT_FLEET_PROGRESS = "2026-10-21";
+
+/**
+ * Bumped when `/insiden` gained its "Last 12 months" chart (2026-10-22). It publishes ONE new rule
+ * to the `episodes` section: incidents are counted per month by their START month, approved (LIVE)
+ * ones only. A constant of its own for the reason every one above has one — sharing a date with an
+ * earlier review would let a later bump on either silently claim the other.
+ */
+const REVIEWED_AT_INCIDENT_HISTORY = "2026-10-22";
+
+/**
+ * Bumped when the line-status sheet gained its offline outbox (2026-10-22, UTC). It publishes ONE
+ * new rule to the `line-status` section: a report saved while offline is dropped, not sent, once it
+ * is older than its line's reporting window (`REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES` when the page
+ * did not know that window). Its own constant for the same reason as every one above.
+ */
+const REVIEWED_AT_REPORT_OUTBOX = "2026-10-22";
+
+/**
+ * Bumped when the front page's board gained its Notice / Planned works chips (2026-10-22). They publish
+ * ONE new rule to the `episodes` section: which incidents a line shows (approved ones only, running
+ * now or starting within the planned-works window, at most a few per line). A constant of its own for
+ * the reason every one above has one — sharing a date with an earlier review would let a later bump on
+ * either silently claim the other.
+ */
+const REVIEWED_AT_LINE_NOTICES = "2026-10-22";
+
+/**
+ * Bumped when the station page (`/station/:id`) shipped (2026-10-22, UTC). It publishes TWO new rules:
+ * which incidents a station lists (`episodes`: approved ones tagged with it, in effect now or the
+ * newest of the rest) and which rider reports it shows (`line-status`: the ones that name it among
+ * each serving line's newest). A constant of its own for the reason every one above has one.
+ */
+const REVIEWED_AT_STATION_PAGE = "2026-10-22";
+
+/**
+ * Bumped when the front page's pinned lines gained their alert bell (2026-10-22, UTC). It publishes
+ * ONE new rule to the `episodes` section: which incidents send a web push alert, and the per-line
+ * cooldown (`PUSH_ALERT_COOLDOWN_MINUTES`). A constant of its own for the same reason as every one
+ * above.
+ */
+const REVIEWED_AT_PUSH_ALERTS = "2026-10-22";
+
+/**
+ * Bumped when a line's expanded panel gained its "Typical week" strip (2026-10-22, UTC). It publishes
+ * ONE new rule to the `line-status` section: the status riders most often reported in each hour of each
+ * service-day weekday over the last few weeks, with a slot that has too few reports left as "not enough
+ * reports". Its own constant for the same reason as every one above.
+ */
+const REVIEWED_AT_WEEK_PROFILE = "2026-10-22";
 
 /**
  * The eight anchored sections of the page, in render order. Every one is `inProgress: true`:
@@ -182,7 +180,11 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     body: "What counts as one disruption episode is owned by INCIDENT_EPISODES.md; this section renders once that rule ships.",
     ownerRoute: "/insiden",
     sourceSpec: "INCIDENT_EPISODES.md",
-    lastReviewed: REVIEWED_AT_SHIP,
+    // Bumped for `/insiden`'s "Last 12 months" chart: the section now carries its first metric. Bumped
+    // again for the front page board's Notice / Planned works chips (REVIEWED_AT_LINE_NOTICES), for
+    // the station page's incident lists (REVIEWED_AT_STATION_PAGE), and for the line alerts' rule
+    // (REVIEWED_AT_PUSH_ALERTS).
+    lastReviewed: REVIEWED_AT_PUSH_ALERTS,
     inProgress: true,
   },
   {
@@ -196,8 +198,11 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     // a definition and a reachable one. Every metric on this page belongs to this section, so the
     // section is what was reviewed. Also bumped for the line-details In-Service share chip surface
     // and again when the front page's metrics gained a tooltip-sized summary, and when the vehicle
-    // count's "in service" badge was explained (REVIEWED_AT_IN_SERVICE_BADGE).
-    lastReviewed: REVIEWED_AT_IN_SERVICE_BADGE,
+    // count's "in service" badge was explained (REVIEWED_AT_IN_SERVICE_BADGE), when the
+    // line-status sheet's outbox published the queued-report expiry (REVIEWED_AT_REPORT_OUTBOX),
+    // when the station page published which rider reports it shows (REVIEWED_AT_STATION_PAGE),
+    // and when a line's expanded panel published its typical week (REVIEWED_AT_WEEK_PROFILE).
+    lastReviewed: REVIEWED_AT_WEEK_PROFILE,
     inProgress: true,
   },
   {
@@ -206,7 +211,8 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     body: "How rider sightings are aggregated is owned by LINE_STATUS_DERIVE.md; this section renders once that rule ships.",
     ownerRoute: "/",
     sourceSpec: "LINE_STATUS_DERIVE.md",
-    lastReviewed: REVIEWED_AT_SHIP,
+    // Bumped when the own profile's Fleet progress card was documented here (REVIEWED_AT_FLEET_PROGRESS).
+    lastReviewed: REVIEWED_AT_FLEET_PROGRESS,
     inProgress: true,
   },
   {
@@ -411,6 +417,22 @@ export const METRIC_DOCS: MetricDoc[] = [
     lastReviewed: REVIEWED_AT_SHIP,
   },
   {
+    // The profile's Fleet progress card. It is the person's own collection, so it says what counts as
+    // "spotted" (an entry, whatever status was recorded) and what the total is (the line's whole
+    // roster, the same count as the board's "In service" denominator) instead of leaving a rider to
+    // guess why 41 of 68 is not 41 of the trains running today.
+    id: "fleet.progress",
+    sectionId: "sightings",
+    title: "Fleet progress",
+    definition:
+      "For each line, the number of distinct vehicles you have logged at least once, out of every vehicle assigned to that line. A vehicle counts as spotted once you have submitted any spotting entry for it, whatever status or place you recorded. A vehicle assigned to several lines counts toward each of them. The total counts every assigned vehicle whatever its status, so it includes vehicles that are out of service, not yet spotted by anyone, or decommissioned. Only lines with at least one vehicle you have logged are listed. Only you see this, and it is never part of a public profile.",
+    summary:
+      "Distinct vehicles you have logged on a line, out of every vehicle assigned to it, whatever its status. Only you see this.",
+    ownerRoute: "/profile",
+    sourceSpec: "LINE_STATUS_DERIVE.md",
+    lastReviewed: REVIEWED_AT_FLEET_PROGRESS,
+  },
+  {
     // The front page's own headline metric — features/home/hero/home-hero.component.ts reads it
     // through the hero's InfoPopover. Registered here so the number in the tile and the sentence
     // on /methodology can never be phrased differently. It documents the IN-SERVICE scoping AND the
@@ -564,6 +586,23 @@ export const METRIC_DOCS: MetricDoc[] = [
     sourceSpec: "LINE_STATUS_DERIVE.md",
     lastReviewed: REVIEWED_AT_TOOLTIP_CONCISION,
   },
+  {
+    // The expanded line panel's `app-line-week-profile`. 🔴 Three things a rider cannot read off the
+    // grid: the rows are SERVICE days (a 01:30 Tuesday report is in Monday's row, at its end), a grey
+    // cell is "too few reports" and NOT "a good hour", and the colour is the most frequent status of
+    // the reports behind it, not an average. The numbers are tokens so the sentence and the code that
+    // sends the window and applies the threshold cannot disagree.
+    id: "line-status.typical-week",
+    sectionId: "line-status",
+    title: "A line's typical week",
+    definition:
+      "For one line, the passenger status riders most often reported in each hour of each weekday over the last {{WEEK_PROFILE_WEEKS}} weeks. Each row is a weekday of the community service day, which runs from {{SERVICE_DAY_START_HOUR}}:00 to 02:00, so a report at 01:30 on a Tuesday is counted under Monday and appears at the end of Monday's row. A cell is coloured by the status most of its reports gave (the more severe status wins a tie). A cell with fewer than {{MIN_REPORTS_PER_WEEK_SLOT}} reports behind it is left grey and reads as not enough reports, because so few reports are not a pattern. The window rolls, so it includes the current day so far. It counts reports, not faults and not different riders. A grey cell means too few reports, not proof that service was good.",
+    summary:
+      "The status riders most often reported in each hour of each weekday over the last {{WEEK_PROFILE_WEEKS}} weeks. Rows are service days ({{SERVICE_DAY_START_HOUR}}:00 to 02:00). Fewer than {{MIN_REPORTS_PER_WEEK_SLOT}} reports in an hour shows as not enough reports.",
+    ownerRoute: "/",
+    sourceSpec: "LINE_STATUS_DERIVE.md",
+    lastReviewed: REVIEWED_AT_WEEK_PROFILE,
+  },
   /* ---- the Pro board's "only lines with data" toggle. It is the ONE new judgement this phase
      shipped: the other two filters are exact values the reader typed (`status === PARTIAL_DISRUPTION`,
      `crowding >= DELAYED`), and the feed's three axes are a line id and a substring. This one asks the
@@ -596,5 +635,121 @@ export const METRIC_DOCS: MetricDoc[] = [
     ownerRoute: "/",
     sourceSpec: "LINE_STATUS_DERIVE.md",
     lastReviewed: REVIEWED_AT_TOOLTIP_CONCISION,
+  },
+  {
+    // The line-status sheet's offline outbox (`core/offline/report-outbox.service.ts`), surfaced from
+    // the sheet's "will send when you're back online" line. The backend stamps a report with the time
+    // it ARRIVES and takes no client time, so a report that waited counts as fresh in the board's
+    // window. The expiry BOUNDS that staleness (a late report can be up to one window old); it does
+    // not prevent it. The window is named without its length on purpose: that length is the
+    // backend's, per line, recorded with the report and never mirrored here. The one frontend number
+    // is the fallback for a page that did not know the window.
+    id: "line-status.queued-report-expiry",
+    sectionId: "line-status",
+    title: "Saved reports",
+    definition:
+      "When a line status report cannot reach the server, it is saved on this device and sent when the connection comes back. The server records a report at the moment it arrives, not when you wrote it, so a saved report is sent only while it is younger than its line's own reporting window, the window the backend sets for each line and the board counts its reports in ({{REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES}} minutes if the page did not know that window). After that it is dropped, and you are told if you are signed in to the account that saved it. The limit bounds how stale a late report can be but does not prevent it: a late report is counted from when it arrives, so it can describe conditions up to one window older than the board suggests. Each line keeps one saved report, and submitting again for the same line replaces it. A saved report is sent only for the account that wrote it.",
+    summary:
+      "A saved report is sent only while it is younger than its line's reporting window; then it is dropped. A late report still counts from when it arrives, so it can be up to one window old. A newer report for the same line replaces it.",
+    ownerRoute: "/",
+    sourceSpec: "LINE_STATUS_DERIVE.md",
+    lastReviewed: REVIEWED_AT_REPORT_OUTBOX,
+  },
+  /* ---- `/insiden`'s "Last 12 months" chart and "Export month" files. 🔴 The rule is "counted ONCE,
+     in the month the incident STARTED", and only APPROVED (live) incidents: a three-day outage is one
+     bar in one month, not a bar in each month it touched. It is what lets a month's bar reconcile
+     with that month's export, which writes the same set. STOPGAP HOME: the section is `episodes` only
+     because it is the one the incident route owns — these are incident RECORDS, not the "episodes"
+     INCIDENT_EPISODES.md will define. Move both entries when that spec gives incident records a
+     section of their own. ---- */
+  {
+    id: "incidents.monthly-by-severity",
+    sectionId: "episodes",
+    title: "Incidents per month by severity",
+    definition:
+      "How many community-reported incidents started in each calendar month, split into Major and Minor severity, for the 12 months ending at the month selected on the calendar. An incident is counted once, in the month it started, however long it lasted: one that began on 30 June and ran into July is a June incident only. Only approved (live) incidents are counted — drafts, reports still waiting for approval and rejected ones are left out — and incidents of other severity are not drawn. A month with no bar had no approved incident start in it; that is the absence of a report, not proof that service was good.",
+    summary:
+      "Approved incidents counted once, in the month they started, split into Major and Minor. Drafts, pending and rejected reports are left out.",
+    ownerRoute: "/insiden",
+    sourceSpec: "INCIDENT_EPISODES.md",
+    lastReviewed: REVIEWED_AT_INCIDENT_HISTORY,
+  },
+  {
+    // The Notice and Planned works chips on the front page's board
+    // (features/home/line-pulse/line-notices.component.ts). 🔴 Two things a rider cannot read off a chip:
+    // WHICH incidents get one (approved ones only — the incident list also holds drafts) and why a line
+    // can show fewer chips than it has incidents (the cap and the "+N" link). It is an incident-RECORD
+    // rule, so it sits with the other incident entries in the same stopgap section.
+    id: "incidents.line-notices",
+    sectionId: "episodes",
+    title: "Notices and planned works on a line",
+    definition:
+      "A Notice is an approved (live) incident from the incident calendar that is tagged with this line and is running now: it has started and has not ended, or it has no end time yet. Planned works are approved incidents tagged with this line that start within the next {{PLANNED_WORKS_WINDOW_DAYS}} days; they are shown only for lines you have pinned. Drafts, reports still waiting for approval and rejected ones are never shown. A line shows at most {{LINE_NOTICE_MAX_CHIPS}} chips, Notices before Planned works, and “+N” opens the incident calendar for the rest. A chip opens the calendar on the day the incident starts. Incidents are tagged with lines by the people who report them and approved by moderators, so a Notice is a checked community report, not an operator announcement, and a line with no chip only means that no approved incident is tagged with it.",
+    summary:
+      "Approved incidents tagged with this line that are running now. Planned works, for pinned lines only, start within {{PLANNED_WORKS_WINDOW_DAYS}} days. At most {{LINE_NOTICE_MAX_CHIPS}} chips a line; “+N” opens the calendar.",
+    ownerRoute: "/",
+    sourceSpec: "INCIDENT_EPISODES.md",
+    lastReviewed: REVIEWED_AT_LINE_NOTICES,
+  },
+  {
+    id: "incidents.month-export",
+    sectionId: "episodes",
+    title: "Export month",
+    definition:
+      "What the two Export month files hold: the approved (live) incidents that started in the month shown on the calendar, narrowed by any line or severity filter you have switched on. An incident is in the file of the month it started in, however long it lasted: one that began on 30 June and ran into July is in June's file only, which is also how the Last 12 months chart counts it. Drafts, reports still waiting for approval and rejected ones are never exported, even though the page lists them behind its Pending Approval toggle, so the number on the button is the number of rows in the file. Only the incidents the page has loaded for that month are considered, and a filtered file carries its filter in its name (insiden-2026-10-kjl-major.csv) because a spreadsheet has nowhere else to say it.",
+    summary:
+      "Approved incidents that started in the month shown, narrowed by your filters. Drafts, pending and rejected reports are never exported.",
+    ownerRoute: "/insiden",
+    sourceSpec: "INCIDENT_EPISODES.md",
+    lastReviewed: REVIEWED_AT_INCIDENT_HISTORY,
+  },
+  /* ---- the station page (`features/station/station.page.ts`). `ownerRoute` is null for both: the page
+     lives at `/station/:id`, and there is no bare `/station` route for the registry to resolve. ---- */
+  {
+    // 🔴 What a rider cannot read off the two lists: WHICH incidents a station gets (approved ones
+    // tagged with it; the incident list also holds drafts) and why "Recent" can hold a planned work
+    // that has not started yet (it is everything not in effect now, newest start first). An incident
+    // RECORD rule, so it sits with the other incident entries in the same stopgap section.
+    id: "incidents.station",
+    sectionId: "episodes",
+    title: "Incidents at a station",
+    definition:
+      "A station's page lists approved (live) incidents from the incident calendar that are tagged with that station. In effect now lists the ones running now: they have started and have not ended, or they have no end time yet. Recent incidents lists the {{STATION_INCIDENT_HISTORY_LIMIT}} newest of the others by start time, so it can include planned works that have not started yet. Drafts, reports still waiting for approval and rejected ones are never shown. Stations are tagged by the people who report an incident and checked by moderators, so an incident that affected a station but was not tagged with it is not listed, and an empty list only means that no approved incident is tagged with the station.",
+    summary:
+      "Approved incidents tagged with this station. In effect now: started and not yet ended. Recent: the {{STATION_INCIDENT_HISTORY_LIMIT}} newest of the rest, which can include planned works. Drafts and pending reports are never shown.",
+    ownerRoute: null,
+    sourceSpec: "INCIDENT_EPISODES.md",
+    lastReviewed: REVIEWED_AT_STATION_PAGE,
+  },
+  {
+    // 🔴 The list is a SEARCH of a bounded read, not a station total: the backend has no station
+    // filter on reports, so the page reads each serving line's newest reports and keeps the ones that
+    // name the station. On a busy line that reaches back only a short time, and the sentence says so.
+    id: "station.reports",
+    sectionId: "line-status",
+    title: "Rider reports that name a station",
+    definition:
+      "A station's page shows the line status reports that name the station, taken from the {{STATION_REPORTS_PER_LINE}} newest reports of each line that serves it, newest first. A rider chooses which stations a report names, so a report about this station that does not name it is not shown, and a report older than its line's newest {{STATION_REPORTS_PER_LINE}} is not searched: on a busy line the list reaches back only a short time. Each row is one rider's report as filed. The list counts reports, not faults, and it is not a status of the station.",
+    summary:
+      "Line status reports that name this station, from the {{STATION_REPORTS_PER_LINE}} newest reports of each line serving it. Older reports are not searched, and it counts reports, not faults.",
+    ownerRoute: null,
+    sourceSpec: "LINE_STATUS_DERIVE.md",
+    lastReviewed: REVIEWED_AT_STATION_PAGE,
+  },
+  {
+    // The alert bell on a pinned line (features/home/line-pulse/line-alert-bell.component.ts) and the
+    // profile's Alerts card. 🔴 What a rider cannot see from a bell: which incidents send an alert (a
+    // moderator's approval of a MAJOR one, nothing else) and why a second one on the same line can stay
+    // silent (the backend's per-line cooldown). It is an incident-RECORD rule, so it sits with them.
+    id: "incidents.push-alerts",
+    sectionId: "episodes",
+    title: "Line alerts",
+    definition:
+      "With alerts on for a line, this browser shows a notification when a moderator approves a Major incident from the incident calendar that is tagged with that line, or approves a change that makes such an incident Major. Minor incidents, incidents a moderator creates or edits directly, and official operator posts send no alert. A line sends at most one alert every {{PUSH_ALERT_COOLDOWN_MINUTES}} minutes, so another approval on it inside that time stays silent, and a browser that follows several lines of one incident gets one alert. Tapping the alert opens the incident calendar on the day the incident starts; while MLPTF is on screen, the alert shows inside the page instead. Alerts belong to this browser and your account: signing out turns them off here.",
+    summary:
+      "A Major incident on this line, once a moderator approves it. At most one alert a line every {{PUSH_ALERT_COOLDOWN_MINUTES}} minutes; it opens the calendar on the incident's day.",
+    ownerRoute: "/",
+    sourceSpec: "PUSH_NOTIFICATIONS.md",
+    lastReviewed: REVIEWED_AT_PUSH_ALERTS,
   },
 ];

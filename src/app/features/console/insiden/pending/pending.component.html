@@ -81,8 +81,8 @@
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
         <h2 class="text-base font-semibold">Reject "{{ rejectTarget()?.title }}"</h2>
         <button
-          type="button"
-          class="text-muted-foreground hover:bg-muted hover:text-foreground -mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full outline-none"
+          hlmIconBtn
+          class="-mr-1.5"
           aria-label="Close"
           title="Close"
           (click)="cancelReject()"
@@ -144,13 +144,7 @@
             </p>
           }
         </div>
-        <button
-          type="button"
-          class="text-muted-foreground hover:bg-muted hover:text-foreground -mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full outline-none"
-          aria-label="Close"
-          title="Close"
-          (click)="closePanel()"
-        >
+        <button hlmIconBtn class="-mr-1.5" aria-label="Close" title="Close" (click)="closePanel()">
           <svg
             viewBox="0 0 24 24"
             class="size-4"
@@ -249,6 +243,9 @@
                 <label class="flex min-w-0 flex-col gap-1.5 text-sm">
                   Start
                   <input hlmInput type="datetime-local" [formField]="incidentForm.startDatetime" />
+                  <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+                    Malaysia time (UTC+8)
+                  </p>
                   @if (
                     incidentForm.startDatetime().invalid() && incidentForm.startDatetime().touched()
                   ) {
@@ -263,6 +260,9 @@
                     <span class="text-muted-foreground text-xs whitespace-nowrap">(optional)</span>
                   </span>
                   <input hlmInput type="datetime-local" [formField]="incidentForm.endDatetime" />
+                  <p class="text-muted-foreground text-xs" data-testid="kl-time-hint">
+                    Malaysia time (UTC+8)
+                  </p>
                   @if (
                     incidentForm.endDatetime().invalid() && incidentForm.endDatetime().touched()
                   ) {
@@ -364,6 +364,7 @@
               (remove)="removeChronology($event)"
               (toggleCollapsed)="toggleChronologyCollapsed($event)"
               (moveBy)="moveChronologyBy($event.index, $event.offset)"
+              (patch)="patchChronology($event)"
               (extract)="extractChronology($event)"
               (replace)="replaceWithExtraction($event)"
               (undo)="undoExtraction($event)"

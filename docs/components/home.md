@@ -8,7 +8,8 @@
     indicator;
   - the **network board** — per-line status grouped `Needs attention` (full cards) → `My lines` →
     `All lines` → `Others` (compact rows): each line's live operational + passenger status, how far to
-    trust it, and the social entries behind it;
+    trust it, the social entries behind it, and a **Notice** chip when an approved incident is running
+    on it (a pinned line, as a row or as a card, adds **Planned works**);
   - a global rolling **feed** of approved links (voting, conversations) behind a Today / Last Week tab
     set, headed by a login-gated link submit box;
   - an alternate **Pro dashboard** layout (bento of six widgets), chosen by `?view=pro` or a stored
@@ -27,37 +28,57 @@
   Firestore.
 - **Subcomponent map** (details in the sections below):
   - `home.page.ts` — the routed page: skip link (first child of `main`), nav → rider layout (board left
-    / feed right from `lg`; board above feed when stacked) **or** `app-pro-dashboard` → footer. Hosts
-    `app-report-chooser` (first sheet), the line-status sheet, the spotting `ReportFormComponent` in an
-    `hlm-sheet`, the shared `app-link-sheet` and the mobile action bar. Starts/stops the store's
-    polling, adapts the store to the retry banner, sets the route's `<meta name="description">`.
+    / feed right from `lg`; board above feed when stacked) **or** `app-pro-dashboard` (a deferred
+    block, its own chunk) → footer. Hosts `app-report-chooser` (first sheet), the line-status sheet
+    (both build their content on the first open), the spotting `ReportFormComponent` in an
+    `hlm-sheet` (created only once that sheet opens), the shared `app-link-sheet` and the mobile action
+    bar. Starts/stops the store's polling, adapts the store to the retry banner, sets the route's
+    `<meta name="description">`. Link previews take their image and site name from the static tags in
+    `index.html`.
   - `hero/` — `home-hero.component.ts` (`app-home-hero`), `network-sparkline.component.ts`
     (`app-network-sparkline`).
-  - `line-pulse/` — `network-board`, `line-pulse-card`, `line-pulse-row`, `line-status-chart`,
-    `line-status-reports`, `status-info-chip` (thin wrapper over the shared `app-info-popover`:
-    `showIcon=false`, forwards `showMethodologyLink`; `status-info-chip.server.spec.ts` renders it
-    through the real server path to guard SSR/hydration) — each `*.component.ts`.
+  - `line-pulse/` — `network-board`, `line-pulse-card`, `line-pulse-row`, `line-alert-bell`,
+    `line-notices`, `line-status-chart`, `line-week-profile`, `line-status-reports`,
+    `status-info-chip` (thin wrapper over the shared `app-info-popover`: `showIcon=false`, forwards
+    `showMethodologyLink`, hands its extra panel blocks over as the `extraTpl` template;
+    `status-info-chip.server.spec.ts` renders it through the real server path to guard SSR/hydration)
+    — each `*.component.ts`.
   - `pro/` — `pro-dashboard`, `pro-lines-widget` (+ `pro-lines-table.component.ts` / `.util.ts`),
     `pro-feed-widget`, `network-heat-strip`, `pro-incidents-widget`, `pro-report-ranking`,
     `pro-official-widget.ts`.
   - `feed/` — `link-submit-box.component.ts`, `feed-url.util.ts` (`normalizeFeedUrl`). Feed rows render
     through the shared insiden `app-link-thread` (recursive wrapper around `app-link-card`); there is no
     home-local card.
-  - `line-status/line-status-sheet.component.ts`; `report/` — `report-chooser.component.ts`,
+  - `line-status/line-status-sheet.component.ts` + `line-status-draft.util.ts` (the saved draft's
+    (de)serialisers); `report/` — `report-chooser.component.ts`,
     `report-chooser.service.ts`, `report-chooser-order.util.ts`;
     `refresh-control/home-refresh-control.component.ts`.
-  - `data/` — GraphQL modules `home.queries.ts` (shared schema enums), `home-board.queries.ts`,
+  - `data/` — GraphQL modules `home.queries.ts` (shared schema enums, re-exported from `core/graphql/types.ts`), `home-board.queries.ts`,
     `home-feed.queries.ts` + `home-feed-items.ts`, `home-history.queries.ts`,
     `home-incidents.queries.ts`, `home-feed-mutations.queries.ts`; `home.store.ts`;
-    `home-view-mode.service.ts`; `line-status-sheet.service.ts`; pure utils `network-summary`,
-    `board-lines`, `status-confidence`, `status-history-display`, `status-info`, `line-status-metrics`,
-    `passenger-status`, `home-feed`, `feed-filter`, `feed-day-groups`, `line-family` (each `*.util.ts`).
+    `home-view-mode.service.ts`; `line-status-sheet.service.ts`; `submit-line-status-report.ts` (the
+    one send path for a status report); `report-outbox-flush.ts` (`provideReportOutboxFlush()`);
+    `paged-feed.ts` (`PagedFeed`, one feed window's first page + Load More pages, built twice by the
+    store); `line-pulse-view.ts` (`injectLinePulseView`, the expand/pin/confidence/fleet-copy state the
+    card and the row share);
+    pure utils `incident-notices`, `network-summary`, `board-lines`, `status-confidence`,
+    `status-history-display`, `week-profile-display`, `status-info`, `line-status-metrics`,
+    `passenger-status`, `home-feed`,
+    `feed-filter`, `feed-day-groups`, `line-family` (each `*.util.ts`).
     Specs sit beside each file.
 
 ## 🔌 Interface & Data Flow
 
-- **Route:** `""` in `src/app/app.routes.ts` — `loadComponent: HomePage` with
-  `providers: [HomeStore, HomeViewModeService, LineStatusSheetService, SpottingLinesStore]`.
+- **Route:** `""` in `src/app/app.routes.ts` (`pathMatch: "full"`, the title) lazy-loads
+  `home.routes.ts`, whose one `""` child is `component: HomePage` with
+  `providers: [HomeStore, HomeViewModeService, LineStatusSheetService, provideReportOutboxFlush()]`.
+  The page, the store and its queries are ONE lazy chunk, so nothing under `features/home/` is in the
+  initial bundle. A static import of any of them from the initial graph (`main.ts`, `app.config.ts`,
+  `app.routes.ts` and what they import) pulls the store, the methodology registry and Firebase Auth
+  into `main`. The same holds for `core/offline/` (the status-report outbox), which the guard in
+  `app.routes.spec.ts` also covers.
+  `pathMatch: "full"` is load-bearing: an empty path prefixes every URL, so without it the router
+  fetches the home chunk on every first navigation. `src/app/app.routes.spec.ts` pins both.
   - 🔴 **The route injector — and so `HomeStore` — OUTLIVES a visit.** The router retains it while
     `HomePage` is recreated on every navigation to `""`, so a return to `/` gets the SAME store.
     Lifecycle edges are asymmetric: `HomePage.ngOnDestroy` → `store.stop()` (pauses the beat); the next
@@ -65,14 +86,18 @@
     must be re-armed by the next `start` (see Polling).
   - `HomeViewModeService` is route-scoped like the store, and because it reads `ActivatedRoute`: the ONE
     answer to "which view is this page in" is shared by the page (layout) and the board (toggle).
-    `SpottingLinesStore` is the spotting feature's route-scoped line list, here because the spotting
-    report form is hosted on this page.
+    The report form's line list comes from the root-provided `SpottingLinesStore`.
   - **URL state:** `?view=` (`rider|pro`), `?sort=` (`severity|name`), `?op=` (operator/line-family
     chip; URL-only, the store follows via an effect), Pro-only `?line=` (feed line filter) and `?q=`
     (feed search). A default never appears in the URL. Mechanism: Network board → URL state.
 - **Hosted spotting sheet:** `<hlm-sheet data-testid="spotting-entry-sheet">` wraps
-  `<app-report-form #reportFormRef (submitted)="onSpottingSubmitted($event)" />` plus a
-  Clear/Cancel/Submit footer (`submit-spotting-entry`). `onSpottingSubmitted(lineId)` closes the sheet,
+  `<app-report-form #reportForm (submitted)="onSpottingSubmitted($event)" />` inside
+  `@defer (when reportSheet.isOpen(); prefetch on idle)` and `@if (true)`, plus a Clear/Cancel/Submit
+  footer (`submit-spotting-entry`). The form (and its fleet-wide `LinesAndVehicles` read) therefore
+  never exists on the server; `@if (true)` binds it in the block's own refresh (a cold open otherwise
+  throws NG0950). The footer reaches it through `reportFormRef = viewChild<ReportFormComponent>("reportForm")`,
+  a string locator (a class locator would keep the form's import static), null-safe, with Submit
+  disabled until the form exists. `onSpottingSubmitted(lineId)` closes the sheet,
   calls `store.reloadAll()` and rings that line. The seed comes from
   `ReportSheetService.openFor(lineId)` (root-provided), consumed by the form on its open edge — so the
   reported line rides on the `submitted` PAYLOAD (`output<string | null>()`, read before the form's own
@@ -82,6 +107,8 @@
     forwarded to the expanded chart/reports). `LinePulseRowComponent`: `line`, `refreshTick`,
     `viewMode = input<PreferencesViewMode>("rider")`; padding is fixed (`p-3 pl-4`), no `density` input;
     the row injects `HomeStore` and calls `requestHistoryReads()` itself, so sixteen rows cost ONE read.
+    `LineAlertBellComponent`: `line = input.required<Pick<LinePulse, "id" | "code" | "displayName">>()`,
+    nothing else (its state is `PushService`'s, see Alert bell).
   - `NetworkBoardComponent`: **no data inputs** — it injects `HomeStore` (`lines()`, `isLoading()`,
     `linesRefreshTick()`, `highlightedLineId()`, its group views); the partition RULE and the
     post-submit highlight live in the store for that reason. Two layout inputs:
@@ -126,29 +153,43 @@
     `stations { id displayName }`) back the expanded panel; `NETWORK_STATUS_HISTORY_QUERY`
     (`networkStatusHistory(dayStartHour)`) and `LINES_STATUS_HISTORY_QUERY`
     (`linesStatusHistory(lineIds)`) back the sparkline, row tally, heat grid and Pro ranking (same
-    `LineStatusHourBucket` fields, pinned in the spec); `SUBMIT_LINE_STATUS_REPORT_MUTATION`
-    (`submitLineStatusReport(input: LineStatusReportInput!)`).
+    `LineStatusHourBucket` fields, pinned in the spec); `LINE_STATUS_WEEK_PROFILE_QUERY`
+    (`lineStatusWeekProfile(lineId, weeks, dayStartHour)`: one slot per weekday and hour, with the hourly
+    bucket's `count` / `dominantStatus` / `statusCounts`) backs the expanded panel's typical week. Its
+    `weeks` and `dayStartHour` are SENT, as literals (`WEEK_PROFILE_WEEKS` and `SERVICE_DAY_START_HOUR`),
+    because the grid is laid out from them (the hourly chart sends only `lineId` and takes the
+    backend's default start hour);
+    `SUBMIT_LINE_STATUS_REPORT_MUTATION`
+    (`submitLineStatusReport(input: LineStatusReportInput!)`), sent only through
+    `submitLineStatusReport(graphql, input, { quiet })` (`data/submit-line-status-report.ts`),
+    the one path the sheet's Submit and the outbox flush share. The auth interceptor reads the ID token at send time,
+    and gives the request `LINE_STATUS_SUBMIT_TIMEOUT_MS` (15 s), after which it rejects like a
+    dropped connection; the flush's `sendQueuedLineStatusReport` sends `quiet`, so the outbox's own
+    toast is the only one. The mutation checks `IsLoggedIn` only (no reCAPTCHA).
   - `FEED_QUERY` (`home-feed.queries.ts`): the `publicSocialMediaLinks` connection. Args: `first`,
     `after`, `status`, `currentServiceDayOnly`, `lastWeekOnly`, `alignPageToDay`, `collapseThreads`,
     `lineId`. Returns `edges { node, cursor }`, `pageInfo { hasNextPage, endCursor }` and a
     cursor-independent `totalCount`. Node: `status` (approval; the card's Pending pill), `completed`
     (console's "mark handled" flag), `isAutomated` (Official chip), `occurredAt`, conversation fields.
-    One document backs **three** resources (Today, Last Week, official archive).
+    One document backs **two** resources (Today, Last Week); the Pro official-notices archive has its own
+    slim document (`OFFICIAL_NOTICES_QUERY`, below).
     - **`occurredAt`** is the displayed AND ordering instant ("when did this happen"): leading key of
       `-occurredAt, -id`, of day windows and of the keyset cursor. Naive local wall time, no offset
       (backend `USE_TZ = False`) — never re-format through UTC.
     - **Conversation fields** `parentId` / `isThreadRoot` / `sublinkCount` / nested `sublinks { … }` are
-      **required on `FeedLink`** (optional on the structural `LinkCardItem`): with
-      `strict`/`strictNullChecks` OFF an optional field here would be a hole the compiler cannot report.
+      **required on `FeedLink`** (optional on the structural `LinkCardItem`): as an
+      optional field a query document that forgets one would still type-check, and nothing compares the
+      hand-written query string with the type.
       The old names (`threadId` / `threadSize` / `threadLinks`) are gone server-side with no alias — a
       stale spelling is a hard "Unknown field" on the whole query. `isThreadRoot` is a root marker
       (`parentId == null`, also true of every ungrouped link), so it may not decide whether to draw an
       expand affordance. `sublinkCount` is a node's OWN publicly-visible descendants **at any depth**:
       size a conversation from the ROOT's count, never sum the column.
-    - Each sublink level selects what a card renders for a child: the root's fields minus
-      `normalizedUrl`; `created` stays (`LinkCardItem` requires it — a child without it renders a blank
-      time) and so do the tree scalars (a nested conversation can expand). Types are an intersection
-      chain over `Omit<FeedLink, "normalizedUrl" | "sublinks">`: `FeedLinkSublink`, `…Level2`,
+    - Each sublink level selects what a card renders for a child: the root's fields. `created` stays
+      (`LinkCardItem` requires it — a child without it renders a blank time) and so do the tree scalars
+      (a nested conversation can expand). `normalizedUrl` is selected at no level (nothing renders it;
+      `home.queries.spec.ts` pins that). Types are an intersection
+      chain over `Omit<FeedLink, "sublinks">`: `FeedLinkSublink`, `…Level2`,
       `…Level3`, `…Level4`. The document writes **four** `sublinks` blocks while the type stops at level
       3: the server's `MAX_THREAD_DEPTH = 3` counts a root as depth 0, so a level-4 node answers `[]`.
       The extra block is deliberate — nesting is a number checkable against the server constant, and
@@ -168,16 +209,43 @@
       never `null`; the overlay reads never send it.
     - **`collapseThreads: true`** — only this surface collapses; a compile-time constant. `HIDDEN` rows
       never reach the query (the public-feed resolver excludes them after `status` narrowing).
+  - `OFFICIAL_NOTICES_QUERY` (`home-feed.queries.ts`): the Pro official-notices widget's own document,
+    `publicSocialMediaLinks(first, status, collapseThreads, automatedOnly)` →
+    `edges { node { id url title occurredAt lines { id code } } }` and nothing else (no `pageInfo` or
+    `totalCount`, no conversation tree, votes or edit tags). `automatedOnly: Boolean! = false` is a
+    backend argument: it narrows to `is_automated` rows after the moderation gates and before the
+    collapse, the count and the cursor, so the browser no longer fetches the newest public links to keep
+    the official few. Typed by `OfficialNotice` / `OfficialNoticesQueryData` / `OfficialNoticesQueryVars`;
+    `home.queries.spec.ts` pins the selection and that `automatedOnly` is declared and passed. Not part
+    of the feed's six-read vote-overlay invariant: it is a different document that draws no votes.
   - `SUBMIT_FEED_LINK_MUTATION` (`home-feed-mutations.queries.ts`):
-    `submitFeedLink(input: FeedLinkInput!)` → `{ ok, isDuplicate, duplicateOfId, userVote, link }`; its
-    `link` sub-selection mirrors the node selection. The new link is **not** prepended: the box emits
-    `submitted` and the page calls `reloadAll()`, re-reading the collapsed feed.
+    `submitFeedLink(input: FeedLinkInput!)` → `{ ok, isDuplicate, duplicateOfId, userVote, link { id } }`.
+    The document selects only the link's id (the box reads nothing else), so
+    `SubmitFeedLinkData.submitFeedLink.link` is `Pick<FeedLink, "id">`: the document, not the schema,
+    decides the hand-written payload type. The new
+    link is **not** prepended or drawn from the payload: the box emits `submitted` and the page calls
+    `reloadAll()`, re-reading the collapsed feed. A host that ever renders the payload must select what
+    it renders. `home.queries.spec.ts` pins the selection (`link` is `["id"]`, no tree, no edit tags).
   - `UPVOTE_SOCIAL_MEDIA_LINK_MUTATION` / `DOWNVOTE_SOCIAL_MEDIA_LINK_MUTATION` /
     `REMOVE_SOCIAL_MEDIA_LINK_VOTE_MUTATION` (shared vote button): each selects
     `{ ok userVote voteScore upvotes downvotes }`; the button repaints from that acknowledgement rather
     than projecting the score.
-  - `HOME_RECENT_INCIDENTS_QUERY` + frozen `HOME_RECENT_INCIDENT_VARS` + `PRO_INCIDENT_LIMIT`
-    (`home-incidents.queries.ts`) — the Pro incidents read.
+  - `HOME_RECENT_INCIDENTS_QUERY` + frozen `HOME_RECENT_INCIDENT_VARS` / `HOME_PLANNED_WORKS_VARS` +
+    `PRO_INCIDENT_LIMIT` (`home-incidents.queries.ts`) — ONE document, two reads: the **ongoing** list
+    (the Pro incidents widget AND the board's Notice chips) and the **planned-works** list (the board's
+    Planned works chips). The variables are literals, frozen all the way down:
+    `{ filters: { status: LIVE, activeNow: true }, order: { startDatetime: DESC } }` and
+    `{ filters: { status: LIVE, upcomingWithinDays: 7 }, order: { startDatetime: ASC } }`.
+    - 🔴 **`status: LIVE` is mandatory on every rider-facing read of `calendarIncidents`.** The root
+      field has no status gate of its own: without a `status` filter it answers anonymous callers with
+      drafts, reports pending approval and rejected ones. The Pro widget used to filter on
+      `OR: { ongoing: true }`, which only looks at the end time, so this public widget listed drafts;
+      that was wrong, and the shared read is now `LIVE` + `activeNow`. `home.queries.spec.ts` pins
+      `LIVE` on both objects.
+    - `activeNow` is the backend's "started and not yet ended" (an incident with no end time
+      included); `upcomingWithinDays: N` (1..60) is `now < start <= now + N days`. The backend counts,
+      so neither variable needs a `new Date()` (SSR TransferState equality, as with `lastWeekOnly`).
+      The 7 is the methodology constant `PLANNED_WORKS_WINDOW_DAYS`, pinned by the same spec.
   - Input types:
     `FeedLinkInput { url, title?, occurredAt?, lineIds?, stationIds?, status?, delayMinutes?, notes? }`
     and `LineStatusReportInput { lineId, status, stationIds?, delayMinutes?, notes? }`.
@@ -185,15 +253,23 @@
     `null`). Enums mirrored: `LineStatus`, `PassengerStatus`, `SocialMediaLinkStatus`.
 - **Dependencies (shared, consumed):**
   - `graphqlResource()` (`core/graphql/graphql-client.ts`) — reactive reads (SSR TransferState + backoff
-    retry); its `isFetching` (raw in-flight, unlike pristine-only `isLoading`) backs
+    retry); `data()`/`errors()` never throw and `data()` keeps the last good payload while the same
+    request fails or retries; its `isFetching` (raw in-flight, unlike pristine-only `isLoading`) backs
     `HomeStore.isRefreshing`. `GraphQLClient.request(query, variables?, extraHeaders?)` — mutations and
     the authenticated overlay read.
-  - `AuthService` (`isLoggedIn`, `login()`, `idToken()`, `whenReady`).
+  - `AuthService` (`isLoggedIn`, `login()`, `whenReady`, `idToken()` as the overlay's gate). The auth
+    interceptor (`core/http/`) signs every `GraphQLClient.request` except the feed's Load More pages
+    (`anonymous: true`); the feed's `graphqlResource()` reads stay anonymous.
   - `PollingSource` (`core/polling/polling-source.ts`) — the shared beat; pauses while `document.hidden`
     (deadline kept) and on return refreshes at once if the deadline passed, else re-arms for the
-    remainder. Timers are browser-only: SSR never arms one, a hidden tab costs nothing.
+    remainder. Timers are browser-only: SSR never arms one, a hidden tab costs nothing. Offline
+    (`navigator.onLine === false`) pauses it the same way; the window's `online` event refreshes at
+    once whatever the deadline (not while hidden, never for "Never"). The countdown freezes meanwhile.
   - `PreferencesService` (`core/preferences/`), `query-param.util` (`core/url-state/`), `csv.util`
     (`core/export/`) — see Internal State.
+  - `ReportOutboxService` (`core/offline/`), `OnlineService` (`core/network/`) and the best-effort
+    storage helpers `core/util/web-storage.util.ts` — the line-status sheet's saved draft and outbox
+    (see Line-status sheet).
   - `AssetMultiSelectComponent` (`features/insiden/asset-multi-select/`) — station picker (status sheet)
     and line picker (advanced link form). `VoteButtonComponent` (`features/insiden/vote-button/`) —
     `targetType="link"`, `VoteValue ∈ {-1, 0, 1}`, optimistic with rollback. `humanizeSince`
@@ -231,9 +307,14 @@ The single source of truth for page data.
   - **Isolation.** None feeds `hasError`, `isLoading`, `isLoadingLastWeek` or `isRefreshing` — those
     drive the retry banner, board skeleton and "Updating" label, so folding a decorative widget in would
     replace a working page with one banner. A failed read hides ITS widget only.
-  - 🔴 **Projections read the failure flag BEFORE `data()`**: a `graphqlResource`'s `data()` THROWS in an
-    error state, which would take the page down from inside a `computed`. Widgets gate on the flag first
-    too.
+  - 🔴 **The failure flag wins over the payload**: `graphqlResource().data()` never throws and keeps the
+    last good answer through a failed refresh of the same request, so it is the flag (not `data()`) that
+    makes a failed read hide ITS widget instead of drawing old rows as current. Widgets gate on the flag
+    too. 🔴 **The exception is the board's two incident lists** (`noticesFor`, `plannedWorksFor`): the
+    beat re-reads them, and one transient failure of a 30s refresh must not blank every chip beside lines
+    that stay on screen under the retry banner, so they keep the last good answer. A read that has never
+    answered has no data and draws nothing. The Pro incidents widget keeps the flag rule (it hides on
+    `incidentsFailed`).
   - **History:** `networkHistoryResource` (`NETWORK_STATUS_HISTORY_QUERY`, vars `{}`) and
     `linesHistoryResource` (`LINES_STATUS_HISTORY_QUERY`, vars `{ lineIds }`, capped at
     `HISTORY_LINE_ID_CAP` = 64, the backend's limit). Inert until `requestHistoryReads()` AND `lines()`
@@ -241,13 +322,42 @@ The single source of truth for page data.
     `networkHistoryFailed`, `linesHistoryFailed`. Failed or empty hides the widget (`[]` is the
     backend's "nothing reported this service day"); exceptions under Service-day widgets. `reloadAll()`
     re-reads both; the beat does not (a chart redrawing every 30s is noise).
-  - **Incidents:** `incidentsResource`, gated on `requestIncidentsRead()`; `recentIncidents` /
-    `incidentsFailed` (no loading flag).
-  - **Official-notices archive:** `officialNoticesResource` re-issues `FEED_QUERY` with frozen
-    `OFFICIAL_NOTICES_VARS`; gated on `requestOfficialNotices()`; `officialNotices` /
+  - **Incidents (ongoing):** `incidentsResource`, gated on `requestIncidentsRead()`, which the Pro
+    widget's constructor AND the network board's constructor call (idempotent: a Pro reader whose
+    board and widget both ask still sends one request). Projections: `recentIncidents` (the newest
+    `PRO_INCIDENT_LIMIT`, the widget's slice), `noticesFor(lineId)` (the UNCAPPED list grouped by
+    `lines[].id` through `groupIncidentsByLine`: one computed, O(1) per row, because a line's incident
+    can sit past the widget's slice) and `incidentsFailed` (the widget's own hide signal; the chips do
+    not read it). There is no loading flag: `noticesFor` answers the same shared empty array while the
+    read is unrequested, in its first flight or failed before it ever answered, and a row draws nothing
+    for it (no skeleton). After the first answer a failed refresh keeps the last good list.
+  - **Planned works:** `plannedWorksResource` (the same document, `HOME_PLANNED_WORKS_VARS`), gated on
+    `requestPlannedWorksRead()`, which the board calls from an `effect` once a PINNED line is on screen:
+    a row in My lines, or a card in Needs attention (attention wins over a pin, so a pinned broken line
+    stays a card). An unpinned reader never sends it, a pin on a line that is not on the board starts
+    nothing, and neither does a server render (pins hydrate in `afterNextRender`).
+    `plannedWorksFor(lineId)`; nothing reads its failure flag.
+  - 🔴 **The beat re-reads both incident lists** once their surface has asked
+    (`reloadIncidentsIfRequested()`, called by `reloadFirstPages()`, so the manual Refresh and a tab's
+    return to visible do too, through `PollingSource`). Without it a tab left open would keep saying an
+    incident is running after it ended, beside line statuses redrawn every 30 seconds. They are absent
+    from `reloadAll()` (a submit, an edit or a report changes no approved incident; a failed read retries
+    on `graphqlResource`'s own backoff), and from `isRefreshing`, so "Updating" tracks the three
+    page-critical reads only. One request per list per beat, shared by the board and the Pro widget.
+  - **Official-notices archive:** `officialNoticesResource` sends `OFFICIAL_NOTICES_QUERY` with frozen
+    `OFFICIAL_NOTICES_VARS` (the backend filters; the store keeps no `isAutomated` check); gated on
+    `requestOfficialNotices()`; `officialNotices` /
     `officialNoticesFailed` / `officialNoticesLoading`. Absent from `reloadAll()` and the beat (like
     incidents): a notice filed elsewhere invalidates nothing it draws. Mounting the widget re-reads it
     (per the store's own comment). Details under Pro dashboard.
+- **Server fetch time** (`HOME_SERVER_FETCHED_AT`, exported from `home.store.ts`): on the server an
+  effect writes the server clock's `Date.now()` into TransferState (key `home-server-fetched-at`) once
+  the lines and Today reads have BOTH answered — the response time, not the end of the render — and
+  nothing is written for a render whose reads failed. The store writes nothing in the browser. The
+  refresh control is the only reader: it takes the value out of TransferState (read and remove) when it
+  is built in the browser and stamps "Last updated" from it (see Refresh control). It assumes the two
+  clocks agree within seconds: a client clock behind the server reads "just now" (never a negative
+  age), and one AHEAD of it overstates the first age by the difference.
 - **Feed line filter** (`lineFilter` + `setLineFilter()`) derives from ONE signal, so a filtered list
   never sits beside an unfiltered denominator or a cursor from the wrong query: both resources and both
   `loadMore*` read it; the two overlay reads deliberately do NOT. `setLineFilter` **clears every
@@ -280,35 +390,47 @@ The single source of truth for page data.
   client-side grouping of a flat page is unsound — a sublink can arrive with its root nowhere on the
   page. Collapsing makes the backend return **roots only** with each subtree under `sublinks`.
   Knock-ons: `totalCount` counts rendered roots ("Showing X of Y" does not inflate); continuation pages
-  must agree with page one (a continuation is a fresh request, so the constant is repeated, not
-  inherited — an uncollapsed page 2 re-lists every root and renders sublinks as loose rows); the overlay
+  must agree with page one (a continuation is a fresh request that sends the window's whole variables
+  again — `PagedFeed` builds it from the same `todayVars()` / `lastWeekVars()` the resource uses, plus
+  `after`, and `anonymous: true` like page one — because an uncollapsed page 2 re-lists every root and
+  renders sublinks as loose rows); the overlay
   is only complete if it asks for the same shape. `/insiden`, situasi, per-incident cards and My Links
   stay flat and omit the key.
 - **Derived state.** `lines`; `feedLinks` (first + appended pages, de-duplicated by `node.id`);
   `feedPageInfo` (appended `hasNextPage`/`endCursor` wins, via `??` so an appended `false` beats a stale
   `true`); `feedTotalCount`; Last Week mirrors `lastWeekLinks` / `lastWeekPageInfo` /
   `lastWeekTotalCount`; `lastWeekDayGroups` (`groupFeedLinksByDay`, keyed on the **displayed** instant
-  `occurredAt ?? created`); `lastWeekCount` (`null` until the first Last Week page lands, so the tab
-  reads `Last Week (–)` and never a false `0`); `lastWeekPending` (requested, unanswered, not failed —
+  `occurredAt ?? created`); `lastWeekCount` (`null` until the first Last Week page lands or after a
+  failed FIRST read, so the tab reads `Last Week (–)` and never a false `0`; a failed refresh keeps the
+  count, since `data()` keeps the rows); `lastWeekPending` (requested, unanswered, not failed —
   drives `last-week-skeleton`, covering the beat between selecting the tab and the answer);
   `isLoadingLastWeek` (pristine fetch, false for an unrequested read — used by the refresh control's
   initial-load exclusion, not for the skeleton).
   - `feedTotalCount` / `lastWeekTotalCount` = `Math.max` of the live first-page total and the appended
     reading (`maxFeedTotalCount`): the beat refreshes page one while appended signals stay frozen, and a
     denominator below either source reads "Showing 40 of 12".
-  - `isLoading` = lines + Today feed (pristine). `hasError` ORs all three page resources. `isRefreshing`
-    ORs their **`isFetching`** (observable for every reload); its one consumer-side exclusion is the
-    pristine first fetch (`isLoading() || isLoadingLastWeek()`).
-  - ⚠️ `edges` / `lastWeekEdges` de-duplicate by `edge.node.id` on merge, first wins:
+  - `isLoading` = lines + Today feed (pristine). `hasError` ORs all three page resources. `isStale` is
+    `hasError` while every FAILED page resource still holds its last good payload (the old board is
+    still on screen); `HomePage.bannerMessage` then reads "Couldn't refresh. Showing the last loaded
+    data." instead of "Couldn't load the front page."
+  - `isRefreshing` ORs the three resources' **`isFetching`** (observable for every reload); its one
+    consumer-side exclusion is the pristine first fetch (`isLoading() || isLoadingLastWeek()`).
+  - ⚠️ `PagedFeed` de-duplicates first page + appended pages by `edge.node.id` on merge, first wins:
     `reloadFirstPages()` refetches page one while appended pages stay, and an edit/delete between reads
     can shift a row into a position appended pages already cover; a duplicate id throws on
     `@for (…; track link.id)`. Overlap only — a row DELETED server-side since a page was appended
     lingers until `reloadAll()` drops the appended pages.
-- **Cursor pagination.** `appendedEdges` / `appendedHasNext` / `appendedTotalCount` / `nextCursor` /
-  `loadingMore`; `loadMore()` re-issues `FEED_QUERY` via `GraphQLClient.request` with the last cursor
-  and appends, coalesced by `loadingMore` (no-op without next page/cursor). Last Week mirror:
-  `lastWeekAppended*`, `lastWeekNextCursor`, `lastWeekLoadingMore`, `loadMoreLastWeek()`,
-  `isLoadingMoreLastWeek`.
+- **Cursor pagination.** Two `PagedFeed` instances (`data/paged-feed.ts`), `today` and `lastWeek`, each
+  built from `(first-page data, variables(), request(variables))`. A window's variables are written
+  once: the module constants `TODAY_FEED_VARS` / `LAST_WEEK_FEED_VARS` (window flags, page size,
+  collapse) plus the `lineId` spread in `todayVars()` / `lastWeekVars()`. The resource, the
+  `loadMore*` continuation (`{ ...variables(), after }`) and — as the bare constants, `lineId` omitted by
+  construction — the overlay read all take their shape from there. `PagedFeed` owns the appended
+  edges / `hasNextPage` / `totalCount` / cursor / in-flight flag and exposes `links`, `pageInfo`,
+  `totalCount`, `isLoadingMore`, `reset()` and `loadMore()` (coalesced; no-op without a next page or
+  cursor). The store's `feedLinks` / `feedPageInfo` / `feedTotalCount` / `isLoadingMore` and their
+  `lastWeek*` mirrors are those members; `loadMore()` / `loadMoreLastWeek()` delegate. `reset()` runs
+  from `setLineFilter` and `reloadAll()` for both windows.
 - **Polling.** Public `polling = new PollingSource(() => this.reloadFirstPages())`, 30s default.
   - `reloadFirstPages()` re-reads page one of all three resources (Last Week only once requested) and
     bumps `linesRefreshTick` (page → board → card/row → open chart/reports). It touches **no
@@ -326,10 +448,11 @@ The single source of truth for page data.
     renders nothing — the refresh row vanishes for the session (`MISTAKES.md`, fix `7221ff6`).
   - The public beat feeds the control (`intervalMs()` / `secondsRemaining()`) and `refreshNow()`, so
     tick and click cannot diverge.
-- **Authenticated `userVote` overlay.** `graphqlResource()` sends no token, so the feed's `userVote` is
-  always `0`. When logged in, `loadVoteOverlay()` awaits `auth.whenReady`, then issues **two** reads in
+- **Authenticated `userVote` overlay.** The feed's `graphqlResource()` reads are anonymous, so its `userVote` is
+  always `0`. When logged in, `loadVoteOverlay()` awaits `auth.whenReady` and `auth.idToken()` (no token:
+  no reads; a failed refresh rejects to Sentry), then issues **two** reads in
   `Promise.allSettled` (Today first page, Last Week first page;
-  `GraphQLClient.request(..., { "firebase-auth-key": idToken })`) and records every non-zero vote into
+  `GraphQLClient.request`, signed by the auth interceptor) and records every non-zero vote into
   the **public** `userVotes`, bound into every `app-link-thread`'s `voteValues`. `allSettled`, not
   `all`: one failure must not lose the other's votes. Per-id (a thread renders root **and** members,
   each votable); an absent id means "no opinion", not `0`. `userVoteFor(linkId)`: overlay → anonymous
@@ -395,7 +518,11 @@ picker (`chooser-line-picker`, `-filter`, `-list`, `chooser-line-<id>`, `-hint`,
 `chooser-empty-lines`) for the three line-based intents. It reads `HomeStore.lines()`, issues **no
 request**, and offers the last reported line as a button above the tiles (`chooser-report-last`; skips the picker). 🔴 It must
 be MOUNTED FIRST among the page's sheets (ordering note on its doc comment; pinned in
-`home.page.spec.ts`). Ordering/filtering = pure `orderChooserLines` + `filterChooserLines`.
+`home.page.spec.ts`). Ordering/filtering = pure `orderChooserLines` + `filterChooserLines`. Its header,
+tiles or picker and footer are built on the FIRST open and kept: `_everOpened` is a `linkedSignal`
+latch on `chooser.isOpen()` around everything inside `hlm-sheet`, because content projected into a
+sheet is created with its host even while the sheet has no panel. The `hlm-sheet` itself stays mounted
+from the start, so the sheets' creation (and scroll-lock effect) order is unchanged.
 
 - **delay** → `LineStatusSheetService.openFor(lineId)` with NO preset ("Delay / crowding" is two
   conditions; only the reader knows which they saw).
@@ -466,7 +593,7 @@ ordering rule = one pure function + spec.
     `last-week-count` sits on the **tab label** (`Last Week (N)`): a count shown only after switching
     would be one tap too late to decide with.
   - The Last Week panel lists the same links over the last 7 calendar days, **today excluded** (newest
-    group is always "Yesterday"), bucketed by local calendar day (`last-week-day-group`, `h3` headings
+    group is always "Yesterday"), bucketed by Kuala Lumpur calendar day (`last-week-day-group`, `h3` headings
     Today / Yesterday / `EEE, d MMM`), with `last-week-skeleton`, `last-week-empty` ("No links in the
     last week.") and `last-week-load-more` (20-link day-aligned pages; may exceed 20 to finish a day).
     `canLoadMoreLastWeek` gates it on `lastWeekPageInfo().hasNextPage` while nothing is loading.
@@ -485,10 +612,7 @@ ordering rule = one pure function + spec.
   count here; the Pending pill follows approval `status === "PENDING_APPROVAL"` (never `completed`); the
   Official chip follows `isAutomated` (only `FEED_QUERY` selects it, so other hosts show no chip);
   nothing here knows `MAX_THREAD_DEPTH`.
-- **`feed-day-groups.util.ts`** (`groupFeedLinksByDay`): **local**-calendar buckets (the backend's naive
-  Asia/Kuala_Lumpur timestamps; unlike insiden's UTC `link-day-group.util`), keyed on
-  `occurredAt ?? created` so a day header never names a different day than the card's timestamp; an
-  unparsable date goes into a headerless `""` group.
+- **`feed-day-groups.util.ts`** (`groupFeedLinksByDay(links, todayKey = klDateKey())`): buckets on the Kuala Lumpur day, the same frame as insiden's `link-day-group.util` (`linkDateKey` of `linkDisplayInstant`, so `occurredAt ?? created`). A day header never names a different day than the card's timestamp. Labels are `Today` and `Yesterday` from `todayKey`, else `EEE, d MMM`. An unparsable date goes into a headerless `""` group. `todayKey` defaults to `klDateKey()`, so the grouping reads no `Date` of its own.
 
 ### Link submit box (`feed/link-submit-box.component.ts`)
 
@@ -532,21 +656,66 @@ typed URL as one-shot prefill (its form adds title + asset tags). Local state: `
 
 Local signals: `status` (`PassengerStatus | null`), `delayMinutes` (string, parsed on submit), `notes`,
 `selectedStationIds`, `isSubmitting`, `submitError` (inline `line-status-submit-error`, `role="alert"`;
-set on `ok: false`, a `GraphQLRequestError` (server message mirrored), a transport failure or a
-submit-time guard; only a truthy `ok` closes and emits). `cancel-line-status-report` closes without
+set on `ok: false`, a `GraphQLRequestError` (server message mirrored), an HTTP error that
+`isRetryableSendFailure` rejects, or a submit-time guard; only a truthy `ok` closes and emits),
+`draftRestored`. `submit()` returns at once while a submit is in flight or the sheet is closed (the
+Submit button keeps focus while the sheet slides out). `cancel-line-status-report` closes without
 submitting. `lineId` is computed from the input or the service. `stationsResource` is a lazy
 `graphqlResource`, inert until the sheet is open on a known line (`STATION_LINES_QUERY`, reused from
-spotting).
+spotting). The header, form and footer are built on the FIRST open and kept (`_everOpened`, a
+`linkedSignal` latch on `sheet.isOpen()`): content projected into `hlm-sheet` is otherwise created
+with the page on every visit, server and client, for a sheet most readers never open. The spec pins
+it through the `_statusGroup` view query, which resolves as soon as the node exists, attached or not.
 
 - 🔴 **Draft-first.** The form and footer render signed in or not; logged out only ADDS a banner ("You'll
   need to log in before submitting, but feel free to fill in the details first." + `login-button`;
   wording identical to the spotting form's). The account is asked for at exactly ONE place — `submit()`
   — which writes the same message inline (`role="alert"`, above the footer, so a missed toast is
-  survivable), toasts, and returns. The draft is discarded on exactly ONE edge (open→closed, `clear()`),
-  so the login popup cannot cost the reader their typing; `login-button` opens the popup without
-  touching a draft signal.
-- ONE `effect` handles both edges: **open** consumes `presetStatus` (one-shot), **close** clears — same
-  effect so the seed and the reset cannot race against the same `_wasOpen` latch.
+  survivable), toasts, and returns. The in-memory draft is reset on exactly ONE edge (open→closed,
+  `clear()`), so the login popup cannot cost the reader their typing; `login-button` opens the popup
+  without touching a draft signal. The saved copy survives that edge (below).
+- ONE `effect` handles both edges: **open** restores the saved draft, then consumes `presetStatus`
+  (one-shot) over it, **close** clears — same effect so the seed and the reset cannot race against the
+  same `_wasOpen` latch.
+- **Saved draft (per line, `sessionStorage`).** A second effect, browser-only, saves
+  `{ status, delayMinutes, notes, stationIds }` under `lineStatusDraftKey(lineId)`
+  (`rosak:draft:line-status:v1:<lineId>`, `line-status-draft.util.ts`) while the sheet is open. It
+  is gated on `_draftLineId`/`_draftBaseline`, which only the open edge sets, so it can never write
+  over a saved draft before the open edge has read it. A blank draft, or an untouched one that was not
+  restored (a chooser preset alone), is not saved, and is removed only by the open that restored or
+  wrote it. The draft belongs to an account: `AuthService` removes every `rosak:draft:` key when a
+  different account, or nobody, is signed in (`claimSessionDrafts`, `core/util/web-storage.util.ts`),
+  and the open edge reads through `readSessionDraft`, which hides a draft saved for another account
+  until the page knows who is signed in. A draft saved while signed out survives the sign-in. The
+  close edge resets memory only,
+  so an accidental close or a reload loses nothing: the next open on THAT line restores it and shows
+  `line-status-draft-restored` ("Draft restored." + `line-status-draft-discard`). The line sits BELOW
+  the status chips because the sheet's focus trap takes the first control on open. Discard moves focus
+  to the first chip before the line disappears, then forgets the saved draft; a sent or queued
+  submit forgets it too. `parseLineStatusDraft` returns `null` for unknown, malformed or blank storage
+  and never throws.
+- 🔴 **Outbox: a report the server cannot take is queued, not lost.** Offline at Submit
+  (`OnlineService.isOnline()` false: nothing is tried), or a failure that `isRetryableSendFailure`
+  (`core/offline/`) accepts (a status-0 `HttpErrorResponse` from lie-fi or the 15 s request timeout,
+  502/503/504, a token refresh that could not reach Firebase), hands
+  `{ lineId, status, stationIds, delayMinutes, notes }` and the line's `statusWindowMinutes` to
+  `ReportOutboxService.enqueue()`, toasts **"Saved" / "It will send when you're back online."**, records
+  the line like a sent report, forgets the saved draft and closes the sheet without emitting
+  `submitted`. The error is still rethrown to Sentry. A `GraphQLRequestError`, `ok: false` or any
+  other HTTP error keeps the inline path with the draft (the server answered), and the HTTP error is
+  rethrown too.
+- `line-status-outbox-note` says what Submit will do while offline, or that this line already has a
+  report waiting (`ReportOutboxService.hasQueued`, this account only). Its `app-info-popover`
+  (`line-status-outbox-popover`) carries `metricTooltip("line-status.queued-report-expiry")`.
+- **Flush trigger:** `provideReportOutboxFlush()` (`data/report-outbox-flush.ts`, in the route's
+  providers) runs an effect in the route injector, browser-only: on its first run (the route's start),
+  when `OnlineService` comes back online, and on every board beat (`HomeStore.linesRefreshTick`),
+  because in a tunnel `navigator.onLine` stays `true` and no `online` event comes. It calls
+  `outbox.flush(sendQueuedLineStatusReport)` and, when anything was sent, `HomeStore.reloadAll()`.
+  Registered on the home route, not app-wide, so the outbox and Firebase Auth stay lazy; a report
+  queued here therefore waits for the next visit to `/` after a cold start elsewhere, or expires. The
+  flush rules themselves (expiry, server errors, one account) are the outbox's: see
+  `docs/COMPONENTS.md` → Cross-cutting core → `core/offline/`.
 - On success the sheet records `PreferencesService.setLastReportedLine(lineId)` +
   `pushRecentLine(lineId)` (the chooser orders pinned → recent → severity, so "the line I just reported"
   is at hand next time).
@@ -555,9 +724,12 @@ spotting).
 
 The full-width headline strip above `home-panels`.
 
-- 🔴 **Its headline is the page's only `h1`**, inside an `app-info-popover` whose `content` is
+- 🔴 **Its headline is the page's only `h1`**, a SIBLING of an icon-only `app-info-popover`
+  (`hero-headline-popover`, the "i" after the sentence) whose `content` is
   `metricTooltip("network.lines-normal")` (the tooltip carries the short in-service summary; the
-  green/orange/red rule stays in the full definition on /methodology). Below it: the disruption callout
+  green/orange/red rule stays in the full definition on /methodology). Never the popover's trigger
+  content: inside the trigger `<button>` the heading was invalid content, named by the button's
+  `aria-label` instead of its own sentence, and a popover owned the page's most visible line. Below it: the disruption callout
   naming the worst line, four stat tiles (lines normal · needs attention · reports now · links today)
   and the CTA row.
 - **Tiles.** Each FIGURE is an `hlmTickUp` host (a changed number replays a one-shot reveal; first paint
@@ -657,7 +829,18 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
      reader who watched the row change is owed what a clicker gets) — kept **500ms**
      (`REFRESHED_VISIBLE_MS`; a 2s flash on a 30s beat showed one time in fifteen, reading as a
      lingering status). The pristine first load confirms nothing: data never on screen cannot be stale.
-  3. **Countdown:** "Refreshing in {n}s" + the draining donut.
+  3. **Countdown:** "Refreshing in {n}s" + the draining donut. 🔴 **Shown only once the browser has
+     seeded the timer** (`_timerSeeded`, set in `afterNextRender`): the server's `PollingSource` never
+     starts, so its "Refreshing in 0s" and empty ring read as a stalled refresh until hydration. On the
+     server and through the browser's first render the label is **invisible, not absent** (`invisible`
+     class, `visibility: hidden`) and prints the whole interval (`_countdownSeconds()`: the interval
+     until seeded, then `secondsRemaining()`), and the ring is not drawn. So the server HTML still
+     contains "Refreshing in 30s", hidden, and never "0s". The label keeps its width
+     because the headline beside it is a wrapping flex item: a label that appeared after hydration
+     re-wrapped it (the 8px between "0s" and "30s" was enough at some phone widths). The server DOM and
+     the first browser render are identical, so hydration has nothing to reconcile; the seeding flips a
+     class and draws the ring in the same `tick()`, before paint. The ring needs no space reserved (the
+     glyph slot is fixed-size).
 - **State machine.** One `_sawRefresh` latch (set when a NON-pristine refresh is seen in flight,
   consumed on the settle edge; keeps the conservative page-wide `hasError` suppression). A click still
   owns the label it raises **synchronously** (`refreshNow()` flips `isRefreshing` only once the request
@@ -684,7 +867,8 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
     reset, empty at zero), clamped both ends (a null/paused interval renders no ring; an overshoot
     cannot invert it — a negative offset draws MORE than a full turn); circumference 56.55; arc
     `text-primary`; 1s linear `transition-[stroke-dashoffset]` (the offset rebinds once a second; the
-    tracker ticks every 100ms), dropped by `motion-reduce:transition-none` (the arc steps per tick).
+    tracker's countdown ticks once a second too, but its ring keeps a 150ms transition), dropped by
+    `motion-reduce:transition-none` (the arc steps per tick).
   - Spinner motion and draw-in: Motion.
 - **Tooltip** (`line-refresh-tooltip`) is part of the contract: "Click to Refresh Now" +
   `Last updated {age}` (how stale the numbers are RIGHT NOW; the countdown says when the NEXT refresh
@@ -692,21 +876,45 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
   otherwise; `z-50` (the app overlay layer, above the nav's `z-[45]`); closes **300ms** after the
   pointer leaves (`TOOLTIP_CLOSE_DELAY_MS`, the window `InfoPopover` and the nav use), cancelled on
   re-entry and destroy — do not simplify to an instant close.
-  - Age is `_lastUpdatedAt` (epoch ms, stamped on every clean settle): `—` before any fetch, `just now`
+  - Age is `_lastUpdatedAt` (epoch ms the data was fetched, stamped on every clean settle): `—` before any fetch, `just now`
     (<5s), `{n}s ago` (<60s), `{n}m ago` (<60m), `{n}h ago`; a backwards clock clamps to "just now". A
     plain **method**, not a `computed`, so the age keeps counting while the tooltip is open; known
     limit: a tooltip left open across a whole beat does not re-render on its own.
   - The stamp is also set at **mount** when the store is already idle — the pristine fetch often settles
     BEFORE the control's effect first runs (warm cache, local API, late hydration), leaving `—` until
-    the first beat. Guarded on `!isRefreshing && !pristineInitialLoad && !hasError()` (a failed first
-    paint is not an update); a loading-at-mount page stamps through the pristine settle.
+    the first beat. Guarded on `!isRefreshing && !pristineInitialLoad`, and it stamps only while
+    `!hasError()` (a failed first paint is not an update); a loading-at-mount page stamps through the
+    pristine settle, under the same `hasError()` rule.
+  - 🔴 **The first load's stamp is the SERVER's fetch time on a server-rendered page**
+    (`_initialLoadStamp()`: `_serverFetchedAt ?? Date.now()`, used at both of the stamps above).
+    `_serverFetchedAt` is `HOME_SERVER_FETCHED_AT` read out of TransferState, and removed, in the
+    browser constructor. Removing it matters: the route injector outlives the page, so a client-side
+    return to `/` builds a fresh control against the retained store, and that control must not inherit
+    a time that was never about its data. The HTML may be served from the CDN up to 80 seconds after its
+    render (`s-maxage=20` + `stale-while-revalidate=60`) and the browser reuses the server's responses
+    without a request, so "just now" at mount claimed a freshness the data did not have. 🔴 **The
+    server's time is SPENT by the first stamp**: `_initialLoadStamp()` clears `_serverFetchedAt` as it
+    returns it, and both first-load sites call it whether or not that load went well (a failed first
+    paint stamps nothing, but the time goes too). The effect also counts the Last Week tab's first fetch
+    as a pristine load; a time that outlived the first stamp would date that fetch, which is this
+    browser's own request, minutes into the past and move the tooltip backwards. So every later
+    settle (a refresh that replaced the data, the Last Week tab's first fetch included) stamps
+    `Date.now()`. A client-side navigation to `/` has no server time and stamps now, which is exact. The
+    control never touches TransferState on the server (the store writes it there). No post-hydration
+    reload is added to refresh the data: the stamp states the age rather than hiding it.
+  - Specs: the jsdom `home-refresh-control.component.spec.ts` (state machine, stamp, Last Week) and
+    `home-refresh-control.component.server.spec.ts`, which renders the control with the real
+    `HomeStore` through the real server path (`renderOnServer`): the serialized label is `invisible` and
+    never `0s`, no ring, and the serialized TransferState carries `home-server-fetched-at` (none when
+    the server's reads failed).
 
 ### Network board (`line-pulse/network-board.component.ts`)
 
 Four groups over ONE partition. Order: `line-skeleton` rows while the first read is in flight AND
 nothing shows (a later reload never blanks the board), the dashed `line-board-empty` ("No lines yet."),
-the `board-controls` row, the groups. Every row wrapper keeps `line-board-row` (stable order/partition
-hook). Group `h2`s carry the breathing dot (Motion).
+the `board-controls` row, the groups. Every line's wrapper keeps `line-board-row` (stable order/partition
+hook); it is ONE `ng-template` (`#boardRow`, card for Needs attention, row elsewhere) stamped through
+`ngTemplateOutlet` by all five `@for`s, so the anchor, the ring and the testid cannot drift between groups. A type-only `BoardRowTemplate` guard directive (`ng-template[boardRow]`) keeps `line` typed as `LinePulse` inside it. Group `h2`s carry the breathing dot (Motion).
 
 - `Needs attention · N` (`line-board-attention` / `-heading`) — full `app-line-pulse-card`s, in-service
   only, **hidden entirely when empty** (nobody should scroll past a "· 0" heading).
@@ -714,8 +922,11 @@ hook). Group `h2`s carry the breathing dot (Motion).
   pin list is a gap, not an invitation; no empty state). Pinned out-of-service lines stay ("pin wins").
 - `All lines` (`line-board-all` / `-heading`) — compact rows; hidden when empty. 🔴 **Quiet lines fold**
   when `foldQuiet` (default `true`): a line that is in service, has no attention state,
-  `statusReportCount` 0 and is not pinned (`isQuietLine` / `splitQuietLines` in
-  `data/board-lines.util.ts`) is not drawn as a row. They sit behind one toggle
+  `statusReportCount` 0, is not pinned and has no **Notice** (an approved incident running on it;
+  `isQuietLine(line, hasNotice)` / `splitQuietLines(lines, hasNotice)` in `data/board-lines.util.ts`,
+  the board passes `store.noticesFor(id).length > 0`) is not drawn as a row. 🔴 **A Notice makes a
+  line loud**: the case the chip exists for is a line that reads Normal while an incident is open on
+  it, and left folded it would hide the chip with it. They sit behind one toggle
   (`line-board-quiet-toggle`, `aria-controls="line-board-quiet-panel"`, "N lines running normally",
   state `HomeStore.quietLinesExpanded`); the panel renders rows only when expanded. A pinned quiet line
   stays a row under `My lines`. The one piece of onboarding sits in the collapsed summary only: "Pin your
@@ -724,6 +935,17 @@ hook). Group `h2`s carry the breathing dot (Motion).
 - `Others` (`line-board-others` / `-heading`) — compact rows, LAST, hidden when empty: unpinned
   out-of-service lines (TESTING pre-opening / DEFUNCT closed). Inventory no longer masquerades as
   service.
+- **Incident chips.** The board opts the ongoing read in from its constructor
+  (`store.requestIncidentsRead()`) and the planned-works read from an `effect` that fires once a pinned
+  line is on screen: `myLines()` has a row, or a Needs attention card is pinned
+  (`preferences.isPinned`). Every row and card embeds `app-line-notices` (see Incident notices) and
+  passes its own pin state as `[planned]`, so **Planned works draw on pinned lines, as a My lines row or
+  as a Needs attention card**. Until the store has an answer for a line there is no chip, strip, gap or
+  skeleton for it, and a failed read never raises the retry banner.
+  - **SSR.** The ongoing read starts in the board's constructor, so it is issued during the server
+    render: its answer rides TransferState, the Notice chips (and the rows a Notice takes out of the
+    quiet fold) are in the server HTML, and the hydrated page sends no second request for it. The
+    planned-works read is client-only. The cost is one more backend read per front-page render.
 - 🔴 **Dividers are per-section and CONDITIONAL.** A lower group carries `border-t pt-4` only when a
   section actually precedes it; `_attentionRendered()` / `_mineRendered()` / `_allRendered()` are the
   SAME length predicates the groups' `@if`s use, exposed as signals. The **first visible group** draws
@@ -732,7 +954,9 @@ hook). Group `h2`s carry the breathing dot (Motion).
   first).
 - 🔴 **The Pro heat grid mounts only when the effective view is `pro`** (`@if (_view() === "pro")`, the
   same `_view()` the controls row writes) and `embedHeatStrip` is on — it compares lines against each
-  other, costs a screen of width, and a Rider view must not pay for it.
+  other, costs a screen of width, and a Rider view must not pay for it. Inside that `@if` it is a
+  `@defer (on immediate)` block (with the `@if (true)` bind-in-place wrapper), so its code ships in a
+  lazy chunk with the Pro dashboard instead of in every Rider board.
 - **Controls row** (`board-controls`): operator-family chips (`board-family-<code>`; only with more than
   one family; derived from EVERY line so a chip survives a Pro filter hiding its lines; popover
   `line-status.operator-family`) and two labelled `role="group"` segmented controls of `aria-pressed`
@@ -758,7 +982,7 @@ hook). Group `h2`s carry the breathing dot (Motion).
     `preferences.setViewMode`), or the board would revert once the reader edited the URL away;
     `signal.set` with an equal value does not notify, so this never fights a toggle that already wrote
     both halves.
-- **`#line-<id>` anchors + highlight ring.** Every row wrapper in **all four groups** carries the stable
+- **`#line-<id>` anchors + highlight ring.** The shared `boardRow` wrapper (used by **all four groups**) carries the stable
   `id="line-<id>"` (an anchor only on compact rows would fail for exactly the lines needing attention)
   and `scroll-mt-24` so the sticky nav cannot cover it. The ring
   (`ring-2 ring-brand ring-offset-2 ring-offset-background` + a `data-highlighted` marker on the same
@@ -782,6 +1006,11 @@ hook). Group `h2`s carry the breathing dot (Motion).
 
 ### Line pulse card (`line-pulse/line-pulse-card.component.ts`)
 
+- The state it shares with the row (expand toggle and panel id, pin and its tooltip copy, the
+  confidence rule and its popover copy, the fleet-count label/breakdown, `toggleExpanded` /
+  `togglePin`) comes from `injectLinePulseView(line, "line-card-expanded")` (`data/line-pulse-view.ts`),
+  exposed as `view`; the template reads `view.expanded()`, `view.isPinned()` and so on. The prefix only
+  scopes the panel id (`line-card-expanded-<lineId>`).
 - `_links` caps related `pulseLinks` at 5 (`MAX_PULSE_LINKS`); passenger badge/label via pure
   `passengerLabel` / `passengerVariant`. There is no standalone status-count badge: the passenger chip's
   severity legend carries per-status counts via
@@ -796,8 +1025,9 @@ hook). Group `h2`s carry the breathing dot (Motion).
   chips.
 - The status row ends with `line-vehicle-count` (`{{inService}}/{{total}} in service`,
   `aria-label="N of M vehicles in service"`) whose popover lists the per-status fleet breakdown + a
-  derived `Total`. The title row toggles the lazy expanded panel (`line-status-chart` +
-  `line-status-reports`, both gated on `expanded`).
+  derived `Total`. The title row toggles the lazy expanded panel (`line-status-chart`, `line-week-profile`
+  and `line-status-reports`: the chart and the reports are gated on `expanded`, the typical week is mounted
+  only inside the open panel).
 - **Action set** (identical on the row, same order): **pin** (`line-card-pin`, icon-only
   `hlmBtn size="icon-sm" variant="ghost"`, `aria-pressed`, glyph FILLS when pinned, via
   `PreferencesService`; wrapped in `app-info-popover` `line-card-pin-popover` with `showIcon=false` /
@@ -820,18 +1050,27 @@ hook). Group `h2`s carry the breathing dot (Motion).
 
 ### Line pulse row (`line-pulse/line-pulse-row.component.ts`)
 
+- Same shared state as the card, from `injectLinePulseView(line, "line-row-expanded")` as `view`
+  (`view.isPinned()` etc.); the row adds only the `_reportsLabel` clock/history tally and `_statusInfo`.
 - Backend-hex rail, `code · name`, `line-row-status` (operational `LineStatusBadge`, non-ACTIVE only),
   and on `line-row-chips` the `line-row-confidence` chip + `line-row-passenger` badge — 🔴 **both ONLY
   for an ACTIVE line** (a non-Active badge already tells the story; confidence is asked where status is
   the unremarkable default).
+- **Incident chips** sit between `line-row-chips` and `line-row-meta`:
+  `<app-line-notices class="mt-1.5" [lineId]="line().id" [lineName]="line().displayName" [planned]="view.isPinned()" />`.
+  The host is `empty:hidden`, so a row with nothing to say gains no margin. The card embeds the same
+  component under its header, with the same three inputs.
 - `line-row-pin` (`aria-pressed`, action-naming `aria-label`; 🔴 the glyph FILLS when pinned —
-  `[&>svg]:fill-current` on the `ng-icon` while `_isPinned()` — because `aria-pressed` alone leaves a
+  `[&>svg]:fill-current` on the `ng-icon` while `view.isPinned()` — because `aria-pressed` alone leaves a
   16px outline pin saying "pin available" about a pin already on), `line-row-details`, `line-row-report`
   → `LineStatusSheetService.openFor(line.id)`. 🔴 The row's report button reports on **the line the
   reader is looking at** and is deliberately NOT routed through the chooser (a rider on a row knows the
   line; the chooser serves hero/mobile-bar readers with no line in mind).
+- A pinned row adds `app-line-alert-bell` right after the pin (see Alert bell). A pinned row is a My
+  lines row, so the bell is on every My lines row and nowhere else; the card does not carry it.
 - Expand toggle `line-row-toggle` (`aria-expanded`) → `line-row-expanded` holding the SAME lazy
-  `app-line-status-chart` + `app-line-status-reports` as the card, gated on the same `expanded` input.
+  `app-line-status-chart`, `app-line-week-profile` and `app-line-status-reports` as the card, gated on the
+  same `expanded` input.
   Opening calls `pushRecentLine()` on the OPEN edge only.
 - **Pro view** adds `line-row-pro` with `line-row-report-window` ("N reports · 15 min window" — a bare
   count is what a pro reader is likeliest to over-read; the window makes it interpretable). Details is
@@ -869,6 +1108,90 @@ hook). Group `h2`s carry the breathing dot (Motion).
     `display` tie leaves it visible (`MISTAKES.md`); hiding only the projected span leaves a lone "i"
     beside no number.
 
+### Alert bell (`line-pulse/line-alert-bell.component.ts`)
+
+Web push for a MAJOR incident on a pinned line (audit F294). `PushService` (`core/push/`) owns every
+fact; the bell maps it to one `icon-sm` ghost button inside an `app-info-popover` (`[triggerTpl]`, like
+the pin). It reaches the service through `injectPushService()`, a dynamic import after the first
+render, so neither the service nor Firebase Messaging is in the home chunk.
+
+- **States** (`data-state` on `line-alert-bell`): `unconfigured` (no VAPID key: nothing is loaded, and
+  the state never changes), `loading` (until the service lands and the session is restored; an inert
+  placeholder of the same size), `install`, `unsupported`, `blocked`, `signed-out`, `off` and `on`.
+  The tooltip heading names the state ("Alerts are not set up yet", "Install MLPTF to your Home
+  Screen to get alerts", "Notifications are blocked in your browser settings", "Sign in to get
+  alerts", ...) and its body is `metricTooltip("incidents.push-alerts")`.
+- 🔴 **Disabled is `aria-disabled`, never `disabled`.** A `disabled` button swallows the tap, and the
+  tooltip that says why would never open. `onBell()` first calls `push.syncPermission()`, because the
+  rider can change the site's notification setting at any time (a `blocked` bell that is now allowed
+  acts on that tap), then returns early in the inert states and while `busy()`. The `aria-label` is
+  "Alerts for <name>", plus ": <reason>" when alerts cannot work here;
+  signed out it is "Sign in to get alerts for <name>". `aria-pressed` is set for `on` and `off` only,
+  and the glyph fills while on, like the pin. The unavailable states draw `lucideBellOff`.
+- **Flow.** Signed out, a tap calls `AuthService.login()` (looked up through the injector at tap time,
+  so a build without a key creates no `AuthService` for the bell). With permission not yet answered
+  (`needsPermission()`), the first tap opens the soft pre-prompt: an `hlm-sheet side="bottom"` holding
+  "Get an alert when <name> has a major incident?" with Not now and Allow. It is a `role="dialog"`
+  with `aria-modal` only while open, because the closed sheet stays mounted after every pinned row.
+  Allow closes the sheet and calls `subscribe({ id, code })` in the same click, so the browser's
+  prompt still has the tap's user activation. Once permission is granted a tap toggles: `subscribe` or
+  `unsubscribe(id)`. Focus goes back to the bell whenever the sheet closes (Allow, Not now, backdrop,
+  Escape), because the sheet stays mounted (its closed panel is `inert`, which would drop focus to
+  `body`).
+- **On touch, a tap that acts also opens the tooltip,** as the pin's does: `InfoPopover`'s
+  `triggerTpl` wrapper toggles on every tap without hover. The heading follows the state once the
+  change lands (while `busy()` it still names the state before the tap), and the next tap anywhere
+  else closes it, so a sheet button or its backdrop closes it with the sheet.
+- The host is `inline-flex` with no gap, so the sheet (fixed) takes no room in the row's action group.
+
+### Incident notices (`line-pulse/line-notices.component.ts`, `data/incident-notices.util.ts`)
+
+Approved incidents, per line, on the board. `app-line-notices` takes `lineId = input.required<string>()`,
+`lineName = input.required<string>()` (the line's display name, for the strip's accessible name) and
+`planned = input(false)`, injects `HomeStore`, and reads only `noticesFor(lineId)` and, when `planned`,
+`plannedWorksFor(lineId)`. It renders a `<ul data-testid="line-notices">` or NOTHING.
+
+- **Notice** (`line-notice`): an approved incident running on the line now (the ongoing read). It shows
+  `Notice`, the severity word (`line-notice-severity`) and the title (`line-notice-title`, truncated,
+  full text on `title`). The colour is `incidentSeverityVariant`: Major `destructive`, Minor `warning`,
+  Other `neutral`, the pairing `/insiden` cards already use (the Pro widget imports the same table from
+  the util instead of keeping a copy).
+- **Planned works** (`line-planned`): `Planned works`, the start day (`line-planned-date`, `Sat 25 Oct`,
+  Angular `formatDate(…, "EEE d MMM", "en-US", "UTC")`) and the title, in the `outline` variant: it has
+  not happened yet and carries no severity colour.
+- **Cap and overflow.** At most `MAX_LINE_CHIPS` (2) chips per line, Notices first (`pickLineChips`).
+  `+N` (`line-notices-more`, `aria-label` "+N more on the incident calendar", which starts with the
+  "+N" it shows) links to `/insiden`, with N every chip not drawn. An incident that sits in both lists
+  (it started between the two reads) is drawn once, as the Notice.
+- **Link.** `/insiden/<YYYY-MM-DD of startDatetime>`. The day comes from the offset-free datetime
+  STRING (`incidentDayKey`), never from a `Date`: the server render and the hydrated page must write the
+  same `href` whatever their timezones (the util spec runs it under UTC+14 and UTC−11). An unreadable
+  datetime links to `/insiden`.
+- **Accessibility.** 🔴 **A chip is named by the words it shows, with no `aria-label` and no
+  `aria-describedby`** (WCAG 2.5.3, label in name). The first version named the Notice link
+  `Notice: <title>` and pointed `aria-describedby` at the severity word, which left "Major" out of the
+  name, so "click Major" reached nothing for a voice-control user; the Planned works label reordered the
+  date the same way. Now the Notice name is `Notice Major <title>` and the Planned works name is
+  `Planned works Sat 25 Oct <title>` (Chromium's accessibility tree puts a space between the chip's flex
+  items; `e2e/home.spec.ts` asserts the names by role). Any `aria-label` a chip link ever carries must
+  CONTAIN its visible words (the "+N" link's does); the component spec checks every link in a strip for
+  that. Severity is a colour AND a word, and no word on a chip is dimmed with an opacity class
+  (`opacity-80` took the red and amber severity words under 4.5:1 on their own badge; the component
+  spec fails if one comes back). The `<ul>` is named `Incidents on <line display name>`, so the same
+  chips and the same "What is Notices and planned works?" button on sixteen rows still say whose they
+  are.
+- **Popover.** One `app-info-popover` (`line-notices-popover`) ends the strip, with
+  `metricTooltip("incidents.line-notices")` (section `episodes`). Its tokens `PLANNED_WORKS_WINDOW_DAYS`
+  (7) and `LINE_NOTICE_MAX_CHIPS` (2) are pinned by `home.queries.spec.ts` and
+  `incident-notices.util.spec.ts`.
+- **Pure util** (`incident-notices.util.ts`): `groupIncidentsByLine` keeps the INPUT order inside a line,
+  so the read's ORDER BY decides what comes first (DESC: newest; ASC: soonest) and one fixed sort cannot
+  be wrong for one of the two; `pickLineChips`; `incidentDayKey`; `incidentDayLabel` (default
+  pattern `EEE d MMM`; the station page passes `d MMM y`); `incidentSeverityVariant` /
+  `incidentSeverityLabel`; `MAX_LINE_CHIPS`.
+- **Not covered.** An incident with no `lines` has no row to sit on (6 of the 280 dev incidents are
+  untagged); station tags are ignored; `longTerm` and `inaccurate` are not selected.
+
 ### Expanded panel: chart and reports
 
 - **`LineStatusChartComponent`** — hourly strip: `bars` / `hasData` / `maxCount` computed over the lazy
@@ -881,7 +1204,62 @@ hook). Group `h2`s carry the breathing dot (Motion).
   none). `flex-col-reverse`; only the topmost segment rounds its top. Hover readout and each bar's
   `title`/`aria-label` carry the hour range, total and per-status breakdown. All 24 hours labelled on a
   `min-w-[24rem]` strip in an `overflow-x-auto` lane; the skeleton, empty and loaded states share the
-  exported `CHART_STATE_MIN_HEIGHT_CLASS` (`min-h-40`) so the card never jumps.
+  exported `CHART_STATE_MIN_HEIGHT_CLASS` (`min-h-40`) so the card never jumps. It sends only `lineId`:
+  the backend's default `dayStartHour` applies (as for the network reads), and the bar labels come from
+  each bucket's own `hourStart`, so the chart holds no copy of the service-day start hour. The typical
+  week below sends `SERVICE_DAY_START_HOUR` and lays its columns out from it.
+- **`LineWeekProfileComponent`** (`line-pulse/line-week-profile.component.ts`, `app-line-week-profile`,
+  input `lineId`) — the "Typical week" under today's chart: for ONE line, the status riders most often
+  reported in each hour of each weekday over the last `WEEK_PROFILE_WEEKS` (6) weeks, as a 7-row (Mon to
+  Sun) by 24-column heat strip. Its columns start at `SERVICE_DAY_START_HOUR`, so they run in the same
+  order as the chart above (not pixel-aligned: the chart keeps its own axis gutter and scroll lane). One
+  `graphqlResource` over `LINE_STATUS_WEEK_PROFILE_QUERY` with
+  `{ lineId, weeks: 6, dayStartHour: 3 }`, literals the layout is built from too. It has no `expanded`
+  input: the host mounts it inside its open panel, so a collapsed card never pays for it. It is not
+  re-read on the board's beat, because six weeks of reports do not move while a card is open. Layout,
+  thresholds and strings come from `data/week-profile-display.util.ts` (`buildWeekProfile`, pure); the
+  component only draws. It lives here and not in the line-status sheet: that sheet is the link-less report
+  form, with no history and no day-start of its own.
+  - States, in order, all drawn inside ONE block (`line-week-profile-body`): `line-week-profile-skeleton`
+    (no payload for THIS line yet, so a changed `lineId` shows it again and never "no reports": `data()`
+    is dropped on a request change while `isLoading()` stays false); the shared retry banner on a failed
+    read; `line-week-profile-empty` ("No reports in the last 6 weeks", the backend's `[]`);
+    `line-week-profile-sparse` (reports exist but no hour has the minimum, so a sentence replaces 168
+    grey boxes); the strip.
+  - 🔴 **Every state shares one reserved height** (`WEEK_STATE_MIN_HEIGHT_CLASS`, `min-h-64`, 256px, on
+    `line-week-profile-body`), as the chart's states share `min-h-40`. When only the skeleton held the
+    height (`h-64`), an answer of `[]` collapsed the section by 236px at 390px and dragged the reports
+    list up under the rider's finger, a too-sparse answer by 196px and the retry banner by 142px
+    (measured in Chromium). Now the sentences and the banner are centred in the block (`flex-1` and
+    `my-auto`), and the table, 247px at 1280px and 266px at 390px where its legend wraps to three
+    lines, grows the block by 0 and 10px. A minimum, never a fixed height, so a taller body still shows
+    all of itself. The spec pins that every state sits inside the block, and `e2e/home.spec.ts` measures
+    the whole section and the reports list from the skeleton to each answer.
+  - 🔴 **Below `MIN_REPORTS_PER_WEEK_SLOT` (3) a cell is the muted track and reads "Not enough reports
+    (2 of 3)"** (`data-muted`), whatever its dominant status says: two riders one evening are not a
+    pattern, and grey is the absence of reports, never a good hour. A cell is coloured by its dominant
+    status only (`passengerBarClass`, the hourly widgets' colours). There is no opacity ladder, because
+    the minimum already separates thin from enough and a strength layer would need its own legend.
+  - 🔴 **Rows are SERVICE-day weekdays** (the backend's `weekday`, 0 Monday to 6 Sunday). With the 03:00
+    start a 01:30 Tuesday report is Monday, hour 1, so it sits at the END of Monday's row, where the
+    hourly chart files it. `buildWeekProfile` looks every cell up by (weekday, hour), so neither the order
+    of the backend's slots nor a missing slot can move a column, and it drops a slot outside 0-6 / 0-23.
+    A cell's sentence (its `aria-label` and the readout, where the caption that explains service days is
+    out of sight) calls an hour before the day start "night": "Monday night 01:00–02:00" is a report
+    filed on Tuesday morning, and "Monday 01:00–02:00" would claim a Monday one.
+  - The strip IS a `<table>` (`line-week-profile-table`): a caption, `th scope` weekday and hour headers
+    with sr-only full names, and text plus a one-sentence `aria-label` in every `td`. Cells are not
+    focusable (168 tab stops are worse than none), so the table is the keyboard and screen-reader route to
+    the numbers. Hover or tap drives the `aria-hidden` `line-week-profile-readout`, and the legend
+    (`line-week-profile-legend`) is `aria-hidden` for the same reason.
+  - 🔴 **The readout sits BELOW the table, never above it.** A mixed hour's sentence wraps to two or
+    three lines at 390px. Drawn above the cells it grew by a line on hover, pushed the table down and
+    left a still pointer over the row above, so it showed that cell (measured in Chromium with the local
+    data: aimed at Thursday 04:00, it read Wednesday). Below the table the legend is what moves. The spec
+    pins the DOM order.
+  - The definition is the `line-status.typical-week` metric, surfaced by an `InfoPopover` beside the title.
+    `WEEK_PROFILE_WEEKS` and `MIN_REPORTS_PER_WEEK_SLOT` are `METHODOLOGY_CONSTANTS` tokens, pinned against
+    the util's constants in `week-profile-display.util.spec.ts`.
 - **`LineStatusReportsComponent`** — keyset-paginated list (`LINE_STATUS_REPORTS_QUERY`), gated on
   `expanded`, re-read on `refreshTick` via the same guard. Row: passenger badge, optional delay, the
   report's `stations` (joined `displayName`s, `report-station`), relative time pinned right
@@ -895,6 +1273,13 @@ hook). Group `h2`s carry the breathing dot (Motion).
     page of ten): "where, among the reports you can see", never a total. A complete figure needs an
     additive backend aggregate — a client total over a truncated page would be a lie the reader cannot
     detect.
+  - Each strip chip is a link to its station's page (`<a hlmBadge variant="neutral">`,
+    `station-strip-link`, `routerLink` `['/station', id]`; see [station](station.md)).
+    `StationStripEntry.stationId` is the station id behind the chip's name. The backend keeps display
+    names unique (a DB constraint on `Station.display_name`), so a name is one station and every chip
+    links. A visually hidden ` report`/` reports` after the count makes the link's name
+    `KLCC 3 reports` (an `aria-label` would replace the visible words). The row's own station names
+    (`report-station`) are text, not links.
 
 ### Service-day widgets (sparkline · row tally · heat grid)
 
@@ -947,7 +1332,9 @@ rows.
 - **`status-history-display.util.ts`** is the one place the history widgets describe an hour:
   `serviceHourLabel` / `serviceHourRangeLabel` (MYT, so any-timezone readers line bars up with the
   backend's hours), `reportsPhrase`, `historyBarHeightPct` (scaled to the busiest hour **in the same
-  series**, with a visible floor), `historyBreakdownPhrase` / `historyBarTitle`, `historySummaryLabel`,
+  series**, with a visible floor), `historyBreakdownPhrase` / `historyBarTitle`, `historySummaryLabel` (names the service day from the
+  first and last bucket the backend sent; `SERVICE_DAY_LABEL`, derived from `SERVICE_DAY_START_HOUR` and
+  `HISTORY_BUCKETS_PER_DAY`, is only the caption drawn before any bucket exists),
   `currentServiceBucketIndex` (which bucket an instant is in — half-open `[start, end)`, so a seam
   instant belongs to the LATER hour; `-1` for an empty or out-of-series answer; the row's "this hour"
   figure and the grid's current-hour marker both read it — a client clock is the one thing neither may
@@ -959,6 +1346,13 @@ rows.
   - The scale is per WIDGET on purpose: `historyBarHeightPct` scales to the busiest hour in its own
     series (a quiet network must look quiet), while the grid scales to the busiest cell on screen
     (comparing lines is its job).
+- **`week-profile-display.util.ts`** (`buildWeekProfile(slots, dayStartHour?, minReports?)`) turns the
+  backend's typical-week slots into the strip's grid: `days` (7, Monday first) of `cells` (24, from the day
+  start), `columns` (hour label, range and the every-other-hour axis tick), `total` and a `state` of
+  `empty` | `sparse` | `ready`. A cell carries `muted`, `colorClass`, a stand-alone `title` (an hour before
+  the day start reads "Monday night 01:00–02:00") and a header-free `text`. It reuses `reportsPhrase`, `historyBreakdownPhrase` and `passengerBarClass`, so a Crowded hour
+  reads the same here as in today's chart and the heat grid. `notEnoughReportsPhrase` is the one wording
+  of the threshold.
 - **`network-summary.util.ts`** (`summarizeNetwork`) is the one place the board's rule lives — **pure**,
   no Angular, no requests.
   - `LINE_STATUS_SEVERITY_RANK` is a **total order**, deliberately NOT the backend enum's:
@@ -1067,11 +1461,40 @@ rows.
 
 ```html
 @if (viewMode.view() === "pro") {
-<app-pro-dashboard />
+<div class="flex min-h-screen flex-col" data-testid="pro-dashboard-slot">
+  @defer (on immediate) { @if (true) { <app-pro-dashboard id="line-board" tabindex="-1" /> } }
+  @placeholder {
+  <div hlmSkeleton id="line-board" tabindex="-1" data-testid="pro-dashboard-placeholder"></div>
+  } @error {
+  <div id="line-board" tabindex="-1" role="alert" data-testid="pro-dashboard-error">…</div>
+  }
+</div>
 } @else {
 <div data-testid="home-panels">… the board + feed columns (board first) …</div>
 }
 ```
+
+🔴 **The dashboard is a lazy chunk.** Only the Pro branch is deferred, so a Rider visit never
+downloads or parses the bento (the board's embedded heat grid is deferred the same way). There are no
+hydrate triggers (`withIncrementalHydration()` is not enabled), so the server renders the PLACEHOLDER
+for `?view=pro`, without the widgets' reads in the HTML or TransferState, and the client loads and
+renders the dashboard right after hydration. The placeholder carries the skip link's `#line-board`
+target until then. `@if (true)` creates and binds the dashboard in the block's own refresh (without it
+the first frame painted unbound markup and the bento's own rows shifted), and the slot's
+`min-h-screen` holds the space through the one frame between the placeholder leaving and the
+dashboard's first render, which otherwise pulled the footer up into view and back.
+
+🔴 **The chunk can fail to load** (a deploy since the tab loaded, or a dropped connection), and
+Angular never retries a failed `@defer` dependency in-page. Without an `@error` block the production
+build reports only the masked `NG0750` and the reader keeps the skeleton for good, so the block has
+one: same footprint and `#line-board` target as the placeholder, `role="alert"`, and two buttons —
+**Reload** (`pro-dashboard-reload`, `NewVersionService.reloadForNewVersion()`, which clears the
+service worker's caches and says so when offline) and **Use the Rider view**
+(`pro-dashboard-use-rider`, `HomeViewModeService.setView("rider")`). With an `@error` block Angular no
+longer calls `ErrorHandler`; `AppErrorHandler` does not report chunk-load failures to Sentry either
+(it prompts the reader instead), so nothing is lost. The sheet-form `@defer` blocks still have no
+`@error` state: a failure there reaches Sentry as the masked `NG0750` and the sheet body stays empty
+until the page is reloaded.
 
 The hero, retry banner, footer, **every sheet** and the mobile action bar sit outside that branch, so a
 report, a link submission and a spotting entry run exactly the same code in both views — a "mode" that
@@ -1168,11 +1591,17 @@ shows **ongoing incidents, newest first** and says so (`Ongoing · newest first 
 `/insiden` rather than duplicating the calendar (`calendarIncidents` is public and takes `filters` /
 `order`).
 
-- ✅ Variables are `{ OR: { ongoing: true } }` + `{ startDatetime: "DESC" }` — **compile-time constants**
-  (`HOME_RECENT_INCIDENT_VARS`, frozen). Deciding factor: a "last 7 days" `date.range` needs
+- ✅ Variables are `{ status: "LIVE", activeNow: true }` + `{ startDatetime: "DESC" }` — **compile-time
+  constants** (`HOME_RECENT_INCIDENT_VARS`, frozen). Deciding factor: a "last 7 days" `date.range` needs
   `new Date()`, and a client clock in query variables makes server render and hydration compute
   different variables, so the SSR TransferState payload is discarded and every read fires twice (the
-  same rule that makes `lastWeekOnly` a backend-computed boolean).
+  same rule that makes `lastWeekOnly` a backend-computed boolean). `activeNow` is the backend's clock.
+- 🔴 **`status: "LIVE"` is what keeps drafts out.** The widget used to send `{ OR: { ongoing: true } }`,
+  which only looks at the end time, and the root `calendarIncidents` field has no status gate of its
+  own, so this public widget listed drafts and reports pending approval. It now reads the same
+  `LIVE` + `activeNow` resource as the board's Notice chips, which also made it list incidents that
+  have started and not ended, an end time in the future included (before: end-less ones, even if not
+  yet started).
 - ⚠️ `calendarIncidents` returns a **list, not a connection, and takes no `first`/`after`**: "newest N"
   is the ORDER plus a client slice at `PRO_INCIDENT_LIMIT` (6) — one full payload of ongoing incidents
   per Pro reader. The document selects only six scalars plus the lines, far smaller than `/insiden`'s
@@ -1182,35 +1611,36 @@ shows **ongoing incidents, newest first** and says so (`Ongoing · newest first 
 **Official-notices widget** (`app-pro-official-widget`; `pro-official-widget`, `pro-official-count`,
 `official-notice-list`, `official-notice`, `-title`, `-since`, `-line`, `-link`, `-empty`) — an archive
 of the newest **official** statements an operator filed, so a Pro reader can check what the operator
-said without scrolling the rider feed. Built on the **existing** `FEED_QUERY` (`FeedLink.isAutomated` is
-already selected; a second document would be a second thing to keep in sync with
-`home.queries.spec.ts`'s pinned selection).
+said without scrolling the rider feed. Reads its own slim document, `OFFICIAL_NOTICES_QUERY` (title, link,
+`occurredAt` and line chips; no tree, votes or edit tags), pinned by `home.queries.spec.ts`.
 
-- 🔴 **Official = `isAutomated === true`, filtered CLIENT-SIDE** over an archive bounded at 50 rows and
-  never paged (no extra bytes, no backend argument). Staying composable with `HOME_FEED_COLLAPSE_VARS`
-  matters — an official notice is usually a conversation root, and collapsing makes each row one
-  statement.
+- 🔴 **Official = the backend's `automatedOnly: true`** (`is_automated`), with NO client-side filter: the
+  document does not even select `isAutomated`. A busy week of community links can no longer push every
+  official post out of a newest-N window, and the page carries only the rows it draws. The archive is
+  never paged. `collapseThreads` stays (an official notice is a conversation root, one row per
+  statement), and the backend then narrows the ROOTS: an official reply inside a conversation a
+  community link started is not listed.
 - **Variables are compile-time constants:** `OFFICIAL_NOTICES_VARS` (frozen) =
-  `{ first: OFFICIAL_NOTICES_PAGE_SIZE (50), status: "LIVE", collapseThreads: true }` with **no window**
-  (`currentServiceDayOnly` / `lastWeekOnly` omitted; the backend defaults both `false`) — an all-time,
-  newest-first archive. No `new Date()` (same SSR rule). 50 is a deliberate ceiling, not a reader-driven
-  tunable (an official statement is worth a scroll, not a page control; 50 roots is one payload) — raise
-  it when the archive is server-paged.
+  `{ first: OFFICIAL_NOTICES_PAGE_SIZE (20), status: "LIVE", collapseThreads: true, automatedOnly: true }`
+  with **no window** (`currentServiceDayOnly` / `lastWeekOnly` omitted; the backend defaults both
+  `false`) — an all-time, newest-first archive. No `new Date()` (same SSR rule). 20 is a deliberate
+  ceiling, not a reader-driven tunable (the widget renders every row it is given, about 0.6 kB each) —
+  raise it when the archive is server-paged.
 - 🔴 **Opted in, absent from `reloadAll()`**: a submit/report/retry does not re-issue it. 🔴 **It feeds
   NONE of `hasError`, `isLoading`, `isRefreshing`, `isLoadingLastWeek` or the retry banner**: those are
   page chrome, and a failed archive must not replace a working board with "Something went wrong".
 - **Three states, not two** (`officialNoticesLoading` beside `officialNoticesFailed`): with only a
   failure flag, "no data yet and not failed" renders the **empty** panel and every Pro visit would flash
   "No official notices". Hidden while loading and on error; an empty answer renders a friendly panel
-  saying an operator has posted nothing official yet (a fact about the network, not a failure).
+  saying "No official post yet." (a fact about the network, not a failure).
 - **Read-only, hence not an `<app-link-thread>`:** no vote buttons or edit pencil, so the **vote-overlay
   invariant** does not apply (rendering `app-link-thread` would import the vote surface without its
   read-set obligation), and the card's "N links" expander would pollute a list meant to be scannable.
 - Row: title, `humanizeSince(occurredAt)`, one neutral chip per line (the operator's own claim, capped
   at three), and an `Open original` anchor (`target="_blank" rel="noopener noreferrer"` — the text lives
   outside the app: new tab, referrer stripped).
-- ⚠️ **No line filter**: the only lines to filter by are the chips of the 50 resident rows, and a filter
-  over one page of an archive is a worse affordance than reading 50 titles. Add it when the archive is
+- ⚠️ **No line filter**: the only lines to filter by are the chips of the 20 resident rows, and a filter
+  over one page of an archive is a worse affordance than reading 20 titles. Add it when the archive is
   server-paged.
 
 **Report-ranking widget** (`app-pro-report-ranking`; `pro-report-ranking`, `-list`, `ranking-row`,
@@ -1238,7 +1668,8 @@ hourly and the header says so).
 - **`data/home-*.queries.ts`** are the GraphQL contract seam: new fields/queries/mutations are additive
   documents plus matching interfaces, keeping query strings out of components (mirrors
   `insiden.queries.ts` / `spotting.queries.ts`). Reuse an existing selection when it already carries the
-  field (the official archive reuses `FEED_QUERY`).
+  field; a panel that draws a fraction of the feed node gets a slim document of its own (the official
+  archive's `OFFICIAL_NOTICES_QUERY`) rather than paying for the node.
 - **`HomeStore`** owns the data lifecycle: beat, cursor pagination, `reloadAll()`, the lazy isolated
   reads and the vote overlay. New derived views are `computed()`s over the resources, never in
   components. A new _read_ of the feed connection is **copied from the resource it mirrors**, not
@@ -1249,6 +1680,12 @@ hourly and the header says so).
   of `hasError` unless the data is page-critical.
 - **`LineStatusSheetService`** — any card or page opens the report sheet with `openFor(lineId)`, or
   `openFor(lineId, { presetStatus })` when it already knows the condition, without wiring the sheet.
+- **`submitLineStatusReport()` + `ReportOutboxService`** — a new way to file a status report sends
+  through `submitLineStatusReport` and, on a failure `isRetryableSendFailure` accepts, calls
+  `outbox.enqueue(report, line.statusWindowMinutes)`; the route's
+  `provideReportOutboxFlush()` already sends what is queued. The outbox is status-report shaped
+  (`QueuedLineStatusReport`); another report kind needs its own entry type and sender, not a
+  generalised queue.
 - **`ReportChooserService` + `report-chooser-order.util.ts`** — the submission-intent seam (see Report
   chooser).
 - **`passenger-status.util.ts`** tables are the label/variant seam: a new `PassengerStatus` is one line
@@ -1273,6 +1710,11 @@ hourly and the header says so).
 - **`hlmTickUp`** (`src/app/ui/motion/tick-up.directive.ts`) — the one motion primitive in
   `src/app/ui/`: a new number wanting the reveal is one binding; a new KIND of motion needs its own
   directive.
+- **`incident-notices.util.ts` + `app-line-notices`** — the incident-on-a-line seam. A surface that
+  wants the chips embeds `<app-line-notices [lineId] [lineName] [planned]>` and opts the reads in
+  (`requestIncidentsRead()`, `requestPlannedWorksRead()`); a new chip kind is a `LineChip.kind`, a
+  branch in `pickLineChips` and a template branch. The backend also filters by `lines: { id }` and `stations`, so a per-line or
+  per-station read is new variables on the same document.
 - **Reused shared primitives** stay the seams for new surfaces: `AssetMultiSelectComponent`,
   `VoteButtonComponent` (`targetType` supports `"link"`), Hlm `sheet`/`skeleton`/`badge`/`button`,
   `RetryBannerComponent` (structural `RetryableResource`, so `HomeStore` need not expose raw resources),
@@ -1286,19 +1728,27 @@ hourly and the header says so).
   filter), `network.report-ranking` (ranking; `REPORT_RANKING_TOP_LINES` lives in
   `METHODOLOGY_CONSTANTS`), `line-status.last-report-hour` (Pro table column),
   `line-status.operator-family` (family chips), `line-pulse.vehicle-count` (vehicle chips),
-  `status-confidence.official|confirmed|unconfirmed|none` (confidence chip). `network.severity-order` is
+  `status-confidence.official|confirmed|unconfirmed|none` (confidence chip),
+  `line-status.queued-report-expiry` (the status sheet's outbox line;
+  `REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES` lives in `METHODOLOGY_CONSTANTS`, pinned against the outbox's own
+  constant in `report-outbox.service.spec.ts`), `line-status.typical-week` (the expanded panel's typical
+  week; `WEEK_PROFILE_WEEKS` and `MIN_REPORTS_PER_WEEK_SLOT` live in `METHODOLOGY_CONSTANTS`, section
+  `line-status`, bumped by `REVIEWED_AT_WEEK_PROFILE`), `incidents.line-notices` (the Notice / Planned works
+  popover; `PLANNED_WORKS_WINDOW_DAYS` and `LINE_NOTICE_MAX_CHIPS` live in `METHODOLOGY_CONSTANTS`,
+  section `episodes`, bumped by `REVIEWED_AT_LINE_NOTICES`). `network.severity-order` is
   reachable only through `/methodology`. When a documented value changes, bump the owning section's
-  `lastReviewed` (history widgets: `REVIEWED_AT_HISTORY_WIDGETS` in `methodology.content.ts`; see
-  `methodology.md`).
+  `lastReviewed` (history widgets: the `line-status` section and the `network.*` history metrics in
+  `methodology.content.ts`; see `methodology.md`).
 
 ### Seams & testids
 
 A `data-testid` on an `InfoPopover` is its **PANEL**, not the trigger — reach the trigger via
 `row.querySelector("app-info-popover")`.
 
-- **Page:** `home-skip-link`, `home-panels`, `line-board`, `home-mobile-bar`, `home-mobile-report`,
-  `home-mobile-spot`, `home-mobile-refresh`, `home-mobile-map`, `spotting-entry-sheet`,
-  `submit-spotting-entry`.
+- **Page:** `home-skip-link`, `home-panels`, `line-board`, `pro-dashboard-slot`,
+  `pro-dashboard-placeholder`, `pro-dashboard-error`, `pro-dashboard-reload`, `pro-dashboard-use-rider`,
+  `home-mobile-bar`, `home-mobile-report`, `home-mobile-spot`,
+  `home-mobile-refresh`, `home-mobile-map`, `spotting-entry-sheet`, `submit-spotting-entry`.
 - **Feed:** `login-to-submit`, `advanced-input`, `feed-submit-error`, `duplicate-indicator`,
   `feed-scroll`, `feed-skeleton`, `feed-empty`, `feed-empty-copy`, `feed-empty-cta`, `feed-footer`,
   `feed-count`, `feed-load-more`, `feed-tab-today`, `feed-tab-lastweek` (panel DOM ids
@@ -1326,9 +1776,18 @@ A `data-testid` on an `InfoPopover` is its **PANEL**, not the trigger — reach 
   `line-row-meta`, `line-row-vehicles`, `line-row-reports`, `line-row-reports-wrap`,
   `line-row-reports-popover`, `line-row-pin`, `line-row-pin-popover`, `line-row-details`,
   `line-row-report`, `line-row-toggle`, `line-row-expanded`, `line-row-pro`, `line-row-report-window`.
+- **Alert bell:** `line-alert-bell` (its `data-state` is the bell's state), `line-alert-bell-popover`,
+  `line-alert-prompt` (the dialog inside the sheet), `line-alert-allow`, `line-alert-dismiss`.
 - **Expanded panel:** `line-status-chart`, `line-status-reports`, `line-status-reports-scroll`,
-  `report-station`, `report-time`, `station-strip`, `station-strip-count`.
-- **Sheets:** `line-status-submit-error`, `cancel-line-status-report`, `login-button`; chooser
+  `report-station`, `report-time`, `station-strip`, `station-strip-link`, `station-strip-count`; typical
+  week `line-week-profile`, `line-week-profile-popover` (the PANEL), `line-week-profile-body` (the one
+  reserved-height block every state sits in), `line-week-profile-skeleton`,
+  `line-week-profile-empty`, `line-week-profile-sparse`, `line-week-profile-readout`,
+  `line-week-profile-table`, `line-week-profile-legend`, `line-week-row` (`data-weekday`),
+  `line-week-cell` (`data-hour`, `data-muted`).
+- **Sheets:** `line-status-submit-error`, `cancel-line-status-report`, `login-button`,
+  `line-status-draft-restored`, `line-status-draft-discard`, `line-status-outbox-note`,
+  `line-status-outbox-popover`; chooser
   `chooser-tile-delay|stopped|spot|link|incident`, `chooser-line-picker`, `chooser-line-filter`,
   `chooser-line-list`, `chooser-line-<id>`, `chooser-line-hint`, `chooser-no-match`,
   `chooser-empty-lines`, `chooser-report-last`.
@@ -1345,6 +1804,9 @@ A `data-testid` on an `InfoPopover` is its **PANEL**, not the trigger — reach 
 - **Pro feed:** `pro-feed-widget`, `pro-feed-window`, `pro-feed-filters`, `pro-feed-search`,
   `pro-feed-line`, `pro-feed-status`, `pro-feed-skeleton`, `pro-feed-empty`, `pro-feed-list`,
   `pro-feed-footer`, `pro-feed-count`, `pro-feed-load-more`.
+- **Incident chips:** `line-notices`, `line-notice`, `line-notice-severity`, `line-notice-title`,
+  `line-planned`, `line-planned-date`, `line-planned-title`, `line-notices-more`,
+  `line-notices-popover`.
 - **Pro incidents / ranking / official:** `pro-incidents-widget` (+ `-window`, `-list`, `-row`,
   `-title`, `-since`, `-all`); `pro-report-ranking`, `pro-report-ranking-list`,
   `pro-report-ranking-popover`, `ranking-row`, `ranking-row-code`, `ranking-row-count`, `ranking-bar`;
@@ -1479,7 +1941,8 @@ call site.
 `hlmBtn`, `hlmInput`, `hlmSelect`, the checkbox, the chooser tiles and the Pro widgets' links carry an
 accessible name and `focus-visible` ring from their primitives.
 
-- **One `h1`: the hero headline** (inside its `app-info-popover`). Everything steps down: board group
+- **One `h1`: the hero headline** (beside its icon-only `app-info-popover`, never inside the trigger
+  button). Everything steps down: board group
   headings `h2`; the feed column opens with a visually-hidden `<h2>Community feed</h2>`; Last Week day
   labels `h3` (a day is a subsection of the column, not a peer).
 - **Skip link** — `<a href="#line-board" data-testid="home-skip-link">`, the **first child of `<main>`**
@@ -1487,9 +1950,11 @@ accessible name and `focus-visible` ring from their primitives.
   `sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50`. `focus:fixed`, not
   `focus:relative`: a relative link pushes the hero down the moment it is focused, moving the content it
   exists to jump past. 🔴 The target is `id="line-board"` + **`tabindex="-1"`** — on the rider board
-  `<section>` in one branch and on `<app-pro-dashboard>` in the other (an anchor to an element without
-  `tabindex` scrolls but leaves the caret at the top: the classic half-working skip link). The branches
-  are exclusive, so the id is on exactly one element in either layout.
+  `<section>` in one branch and on `<app-pro-dashboard>` in the other, or on its placeholder while the
+  deferred dashboard loads or has failed to (an anchor to an element without `tabindex` scrolls but
+  leaves the caret at the top: the classic half-working skip link). The branches and the defer states
+  are exclusive, so the id is on exactly one element at any time. The failed state is `role="alert"`, so
+  a screen reader announces it as it replaces the skeleton.
 - **`aria-expanded` + `aria-controls` on both expand toggles** — ids scoped **per line**
   (`line-card-expanded-<id>` / `line-row-expanded-<id>`; every row is one of sixteen instances). 🔴
   Panels stay behind `@if`, not pre-rendered-and-hidden: an `aria-controls` target that does not exist
@@ -1500,28 +1965,72 @@ accessible name and `focus-visible` ring from their primitives.
   `outline-none focus-visible:ring-2 focus-visible:ring-ring/50`. 🔴 `heat-popover` and `heat-cell-glow`
   are `pointer-events-none` + `aria-hidden` and must stay **non-focusable** — the grid's accessible
   equivalent is the per-row `role="img"` sentence; the panel is a pointer-only readout.
+- **The typical week is a real table, not a picture of one.** `line-week-profile-table` has a caption,
+  weekday and hour headers and text in each cell, so a screen reader walks it as a table; the colours
+  never carry a status alone (the cell text and `aria-label` name it), and its pointer-only readout and
+  legend are `aria-hidden`. Not focusable per cell, on purpose (see the expanded panel).
 - **Landmarks:** board section `aria-label="Line status"`, feed section `aria-label="Community feed"`;
   the feed's real `<h2>` is an addition, not a replacement (`aria-label` appears only in the landmark
   list).
 - **Focus order:** skip link first; mobile action bar after the main content; the feed tablist's roving
   `tabindex` so `Tab` enters the pair once and leaves once.
+- **Notice chips are named by the words they show, severity included.** `Notice Major <title>` and
+  `Planned works Sat 25 Oct <title>` (no `aria-label` override: label in name), the colour is never the
+  only channel, and the strip is named by its line (see Incident notices).
 - **The network tone is never the only channel.** `hero-status-line` is `aria-hidden` (colour alone is
   not information); every fact it carries is also text on screen — the `h1` sentence, the "Refreshing in
   Ns" label, the board's named lines. A fifth tone must add its sentence too.
 
 ### Deliberate deviations
 
-- **No `@defer`** for the below-the-fold Pro widgets. The repo has zero `@defer` precedent, and
-  `TestBed`'s `deferBlockBehavior` / `fixture.deferBlocks` would make every widget spec assert on a
-  manual flush instead of behaviour. Independent loading — the real requirement — is by construction:
-  each widget owns its resource and failure flag and opts its read in from its own constructor, so
-  nothing is shared but the store.
+- **No per-widget `@defer`** inside the Pro dashboard. The dashboard as a whole is one deferred block
+  (see Pro dashboard), and the other `@defer` blocks are the sheet-hosted forms (to keep a closed
+  sheet's reads off SSR) and the board's embedded heat grid; deferring each below-the-fold widget again
+  would make every widget spec assert on a manual flush instead of behaviour. Independent loading — the
+  real requirement — is by construction: each widget owns its resource and failure flag and opts its
+  read in from its own constructor, so nothing is shared but the store.
+- 🔴 **A stored Pro preference is not known to the server, on purpose.** `view()` falls back to
+  `PreferencesService.viewMode()`, which is read after hydration (reading storage earlier throws NG0500,
+  see `core/preferences`). So a returning Pro reader whose URL has no `?view=pro` gets the Rider layout
+  in the SSR HTML and the Pro dashboard after hydration. Making the server know would mean a view
+  cookie read in `src/server.ts` plus `Vary: Cookie` (or no `s-maxage`) in `src/server-cache-control.ts`,
+  which splits or disables the public cache of `/` for every reader. Kept as is: `setView()` writes
+  `?view=pro` and the service mirrors a stored Pro view into the URL on load, so bookmarks and shared
+  links carry it. Revisit with cookie and `Vary` handling only if Pro usage turns out to be significant.
+- **The two tile labels stay `app-info-popover` trigger text** ("Needs attention" and "Reports now",
+  `showIcon` off); only the `h1` moved out beside an icon-only popover. F096 asked for all three to
+  become plain hero nodes, because `InfoPopover` skipped hydration and so discarded and rebuilt its
+  projected text, which made the headline and the labels vanish for a frame (CLS about 0.12). The
+  popover now hydrates in place (F580), which removes the cause for the labels as well, and the `h1`
+  needed the move for its own sake (a heading is not valid button content). Moving the labels would add
+  an "i" glyph to two tiles that read as plain captions (`showIcon` is off for that reason). The
+  trigger's accessible name is "What is Needs attention?", which contains the visible label. Revisit
+  only if a label is ever seen to vanish again.
 - **`NetworkBoardComponent` has two layout inputs** (`embedHeatStrip`, `foldQuiet`) despite taking no
   data inputs; without `embedHeatStrip` the dashboard would render the heat grid twice.
 - **The mobile action bar stays outside the rider/Pro branch** as shared chrome (see HomePage).
 
 ## 💡 Potential Feature Opportunities
 
+- **Look past today on the hourly chart.** `lineStatusHistory`, `networkStatusHistory` and
+  `linesStatusHistory` take `daysAgo` (0 to 56, counted in service days; the backend does the date
+  arithmetic, so the variable is a literal integer and stays equal between the server render and the
+  client). The chart and the board widgets send none, so they only ever show the current service day. A
+  "yesterday" or "same weekday last week" step on `app-line-status-chart` is `$daysAgo` on
+  `LINE_STATUS_HISTORY_QUERY` plus a control, and reading it against the typical week above is the
+  question riders ask ("is today worse than usual?").
+- **Reach the typical week's numbers from the keyboard.** The cells are `td`s with no focus stop on
+  purpose (168 tab stops are worse than none), so a sighted keyboard user gets no readout and only a screen
+  reader walking the table hears the counts (the chart's bars have the same limit). One roving-tabindex
+  grid (arrow keys move `hovered`, one tab stop for the table) would give both a route; a "show as list"
+  disclosure of the busiest hours would be the cheaper alternative. A cell is about 11px by 20px at 390px,
+  under the 24px WCAG 2.5.8 target, and the many spoken "Not enough reports (0 of 3)" cells (up to 168)
+  make a mostly empty table noisy; a roving grid could skip the empty ones.
+- **Check the hourly chart's readout for the typical week's old flaw.** `line-status-chart-readout` sits
+  ABOVE the bars and wraps to a second line for a mixed hour at 390px, which grows it by a line on hover
+  and moves the bars down. The typical week read the wrong row for that reason (its readout now sits below
+  the table). The chart's targets are columns, so a shift cannot make it read the wrong bar, but a pointer
+  at a bar's top edge may flicker. Not measured.
 - **A per-link deep link.** Feed root rows carry `id="feed-link-<id>"`, but only the duplicate
   indicator's click uses it (`e2e/home.spec.ts` asserts only the `href`); nothing reads a
   `#feed-link-<id>` fragment on arrival. Add a fragment handler that scrolls to and highlights one
@@ -1532,12 +2041,28 @@ accessible name and `focus-visible` ring from their primitives.
   they vote again. Ready now: re-run the authenticated read with the appended cursors, or batch the
   appended ids into one authenticated query when `loadMore()` / `loadMoreLastWeek()` resolves (not per
   beat — see the overlay cadence note).
-- **Share metadata.** Open-graph / Twitter card tags and a per-route share image are missing (`HomePage`
-  sets `title` and `<meta name="description">` via `Meta.updateTag`; `about.page.ts` already sets `og:*`
-  as a pattern).
 - **Cause and direction on the expanded line row.** Not in the GraphQL `Line` schema, so neither the
   expanded row nor the Pro table can say why a line is disrupted or which way it runs. Needs an additive
   backend field first.
+- **Quiet-fold shift on a client-side first visit.** A Normal line with a Notice stays out of the quiet
+  fold only once the ongoing read has answered. On a server-rendered visit the answer rides TransferState
+  and the chip is in the HTML, but when the store is created by navigation (the rider arrives from
+  another route, so there is no server answer) the lines can land first: such a line starts folded and
+  moves into All lines when the read lands. Holding the fold's loud/quiet decision until the read
+  settles (an `incidentsSettled` flag on the store) would stop the move, at the price of the All lines
+  group waiting on a supporting read, which is why it is not done.
+- **The Pro incidents widget and a failed refresh.** The board's chips keep the last good list through a
+  failed beat, but the widget still hides itself while `incidentsFailed()` is true, so on a failed
+  refresh it disappears (and its neighbours reflow) until the read's own retry (5s, doubling) succeeds.
+  Drop `!incidentsFailed()` from its visibility check if that flicker matters; it then shows the last
+  good rows like the chips do.
+- **The alert bell on a card.** A pinned line that needs attention is a card in Needs attention, and
+  the card has no bell, so while the line is broken its alerts change only from the profile's Alerts
+  card. `app-line-alert-bell` needs only `{ id, code, displayName }` and would fit the card's action row
+  next to `line-card-pin`.
+- **Network-wide notices.** An approved incident with no line tags has no row to sit on, so the board
+  says nothing about it. A board-level banner, or station-tagged chips through the backend's `stations`
+  filter, would.
 - **Operator grouping is a heuristic.** `lineFamily()` takes the leading letters of the line code
   because the schema has no operator field. Replace it when the backend exposes one.
 - **Pro table last-report precision.** The column shows the HOUR (history is hourly); minute precision

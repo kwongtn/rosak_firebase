@@ -6,7 +6,7 @@ import {
   type WritableSignal,
 } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ComponentFixture, DeferBlockState, TestBed } from "@angular/core/testing";
 import { By, Meta } from "@angular/platform-browser";
 import { Router, provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,12 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../../core/auth/auth.service";
 import { GraphQLClient } from "../../core/graphql/graphql-client";
 import { ImageUploadService } from "../../core/upload/image-upload.service";
+import { NewVersionService } from "../../core/version/new-version.service";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { RetryBannerComponent } from "../../ui/retry-banner/retry-banner.component";
 import { ToastService } from "../../ui/toast/toast.service";
 import { LinkSheetService } from "../insiden/data/link-sheet.service";
 import { LinkCardComponent } from "../insiden/link-card/link-card.component";
+import { LinkFormComponent } from "../insiden/link-form/link-form.component";
 import { LinkThreadComponent } from "../insiden/link-thread/link-thread.component";
 import { ReportSheetService } from "../spotting/data/report-sheet.service";
 import { SpottingLinesStore } from "../spotting/data/spotting-lines.store";
@@ -69,7 +71,6 @@ function makeFeedLink(id: string): FeedLink {
   return {
     id,
     url: `https://example.com/${id}`,
-    normalizedUrl: `https://example.com/${id}`,
     title: `Feed link ${id}`,
     created: "2026-08-01T08:00:00",
     occurredAt: "2026-08-01T08:00:00",
@@ -213,6 +214,7 @@ interface StoreMock {
   isLoadingMoreLastWeek: WritableSignal<boolean>;
   isRefreshing: WritableSignal<boolean>;
   hasError: WritableSignal<boolean>;
+  isStale: WritableSignal<boolean>;
   linesRefreshTick: WritableSignal<number>;
   highlightedLineId: WritableSignal<string | null>;
   highlightLine: ReturnType<typeof vi.fn>;
@@ -223,6 +225,11 @@ interface StoreMock {
   linesHistoryFor: (lineId: string) => LineStatusHourBucket[];
   linesHistoryFailed: WritableSignal<boolean>;
   requestHistoryReads: ReturnType<typeof vi.fn>;
+  // The board's incident chips: it opts the two reads in and its rows read the two lookups.
+  requestIncidentsRead: ReturnType<typeof vi.fn>;
+  requestPlannedWorksRead: ReturnType<typeof vi.fn>;
+  noticesFor: () => never[];
+  plannedWorksFor: () => never[];
   polling: {
     intervalMs: WritableSignal<number | null>;
     secondsRemaining: WritableSignal<number>;
@@ -273,6 +280,7 @@ describe("HomePage", () => {
   };
   let fixture: ComponentFixture<HomePage>;
   let httpMock: HttpTestingController;
+  let newVersion: { reloadForNewVersion: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     // 🔴 The view-mode branch specs below navigate to `?view=pro`, and the view service's deep-link
@@ -317,6 +325,7 @@ describe("HomePage", () => {
       isLoadingMoreLastWeek: signal(false),
       isRefreshing: signal(false),
       hasError: signal(false),
+      isStale: signal(false),
       linesRefreshTick: signal(0),
       highlightedLineId: signal<string | null>(null),
       // The two service-day history reads, owned by the store but OPTED IN by the widgets that draw
@@ -328,6 +337,10 @@ describe("HomePage", () => {
       linesHistoryFor: () => [],
       linesHistoryFailed: signal(false),
       requestHistoryReads: vi.fn(),
+      requestIncidentsRead: vi.fn(),
+      requestPlannedWorksRead: vi.fn(),
+      noticesFor: () => [],
+      plannedWorksFor: () => [],
       // The REAL rule (set the signal, then let the board's effect scroll the anchor) rather than a
       // spy that records the call — a spy would pass even if the board never drew the ring.
       highlightLine: vi.fn((lineId: string) => {
@@ -359,6 +372,8 @@ describe("HomePage", () => {
       setOpen: vi.fn(),
     };
 
+    newVersion = { reloadForNewVersion: vi.fn(async () => undefined) };
+
     await TestBed.configureTestingModule({
       imports: [HomePage],
       providers: [
@@ -381,6 +396,8 @@ describe("HomePage", () => {
         // flushed below.
         { provide: SpottingLinesStore, useValue: { lines: signal([]) } },
         { provide: ImageUploadService, useValue: { addToQueue: vi.fn() } },
+        // The Pro view's @error state reloads through this; the real one polls /version.json.
+        { provide: NewVersionService, useValue: newVersion },
         {
           provide: AuthService,
           useValue: {
@@ -412,27 +429,72 @@ describe("HomePage", () => {
     fixture = TestBed.createComponent(HomePage);
     fixture.detectChanges();
 
-    // The sheets' projected forms are created with the page (Angular builds projected content
-    // eagerly; HlmSheet only gates the panel's own DOM), so their reads are already in flight
-    // here even though both sheets are closed. A pending httpResource keeps the app unstable, so
-    // tick + flush them before awaiting stability.
+    // Both sheets are mounted closed and their forms wait behind `@defer` until the sheet first opens,
+    // so the page itself starts no reference read and there is nothing to flush before awaiting
+    // stability. (The forms used to be created with the page — Angular builds projected content
+    // eagerly — and their two fleet-wide reads ran during SSR.) `afterEach`'s `verify()` keeps every
+    // spec honest about it.
     TestBed.tick();
-    httpMock
-      .match((r) => r.method === "POST" && r.body.query.includes("LinesAndVehicles"))
-      .forEach((request) => request.flush({ data: { lines: [] } }));
-    httpMock
-      .match((r) => r.method === "POST" && r.body.query.includes("InsidenReferenceData"))
-      .forEach((request) =>
-        request.flush({
-          data: { lines: [], stations: [], calendarIncidentCategories: [] },
-        }),
-      );
     await fixture.whenStable();
   });
 
   afterEach(() => {
+    // A spec that opens a sheet without awaiting it may leave the deferred form's read in flight
+    // (whether the form renders synchronously depends on whether an earlier spec already loaded its
+    // chunk). Answer those so `verify()` only fails for reads nobody asked for.
+    httpMock.match(isFleetRead).forEach((request) => request.flush({ data: { lines: [] } }));
+    httpMock
+      .match(isReferenceRead)
+      .forEach((request) =>
+        request.flush({ data: { lines: [], stations: [], calendarIncidentCategories: [] } }),
+      );
     httpMock.verify();
   });
+
+  const isFleetRead = (request: { method: string; body?: { query?: string } }): boolean =>
+    request.method === "POST" && (request.body?.query ?? "").includes("LinesAndVehicles");
+  const isReferenceRead = (request: { method: string; body?: { query?: string } }): boolean =>
+    request.method === "POST" && (request.body?.query ?? "").includes("InsidenReferenceData");
+
+  /** A footer button of the spotting entry sheet, found by its visible label. */
+  function spottingFooterButton(label: string): HTMLButtonElement {
+    const sheetEl = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="spotting-entry-sheet"]',
+    );
+    const match = [
+      ...(sheetEl?.querySelectorAll<HTMLButtonElement>("[hlmSheetFooter] button") ?? []),
+    ].find((button) => (button.textContent ?? "").replace(/\s+/g, " ").trim() === label);
+    if (!match) throw new Error(`spotting sheet footer button "${label}" not rendered`);
+    return match;
+  }
+
+  /**
+   * Opening a sheet resolves its `@defer` block, and the form it renders then starts a fleet-wide
+   * read that keeps the app unstable until answered — so `whenStable()` cannot come first. Poll for
+   * the read (it only exists once the form does), answer it, and let the answer land. Change
+   * detection after the open is left to the scheduler on purpose, as in the browser: a manual
+   * `detectChanges()` here would hide a footer that never refreshes once the form appears.
+   */
+  async function settleOpenedSheet(read: "report" | "link" = "report"): Promise<void> {
+    const isRead = read === "report" ? isFleetRead : isReferenceRead;
+    const reads = await vi.waitFor(
+      () => {
+        const found = httpMock.match(isRead);
+        if (found.length === 0) throw new Error("the deferred form has not started its read yet");
+        return found;
+      },
+      { timeout: 3000 },
+    );
+    for (const request of reads) {
+      request.flush({
+        data:
+          read === "report"
+            ? { lines: [] }
+            : { lines: [], stations: [], calendarIncidentCategories: [] },
+      });
+    }
+    await fixture.whenStable();
+  }
 
   it("renders the network board first, then the submit box and the feed cards", () => {
     const root = fixture.nativeElement as HTMLElement;
@@ -547,6 +609,20 @@ describe("HomePage", () => {
     expect(store.reloadAll).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the reader the old board is still showing when the refresh failed", () => {
+    store.hasError.set(true);
+    fixture.detectChanges();
+    const banner = fixture.debugElement.query(By.directive(RetryBannerComponent));
+    expect(banner.nativeElement.textContent).toContain("Couldn't load the front page.");
+
+    store.isStale.set(true);
+    fixture.detectChanges();
+
+    expect(banner.nativeElement.textContent).toContain(
+      "Couldn't refresh. Showing the last loaded data.",
+    );
+  });
+
   it("feeds the status sheet the line targeted by the sheet service and reloads on submit", () => {
     const sheetComponent = fixture.debugElement.query(By.directive(LineStatusSheetComponent));
     expect(sheetComponent).not.toBeNull();
@@ -597,10 +673,8 @@ describe("HomePage", () => {
   it("rings the reported line from a SPOTTING submit, whose payload carries it", async () => {
     const reportSheet = TestBed.inject(ReportSheetService);
     reportSheet.openFor("a");
-    // HlmSheet mounts no panel DOM until it has been open once, and that flag is set in its own
-    // effect — so opening the sheet needs a tick before the projected form exists to query.
-    await fixture.whenStable();
-    fixture.detectChanges();
+    // The form does not exist until the sheet opens, and then only once its `@defer` block resolves.
+    await settleOpenedSheet();
     const form = fixture.debugElement.query(By.directive(ReportFormComponent));
     expect(form).not.toBeNull();
 
@@ -1098,8 +1172,7 @@ describe("HomePage", () => {
 
     const reportSheet = TestBed.inject(ReportSheetService);
     reportSheet.openFor("a");
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await settleOpenedSheet();
 
     const form = fixture.debugElement.query(By.directive(ReportFormComponent));
     expect(form).not.toBeNull();
@@ -1110,6 +1183,61 @@ describe("HomePage", () => {
 
     expect(reportSheet.isOpen()).toBe(false);
     expect(store.reloadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts no spotting or link form, and starts no reference read, until a sheet opens", () => {
+    // 🔴 Home is the hottest page. Both closed sheets used to carry their form, and the forms'
+    // fleet-wide reads (every line and vehicle, twice) ran during SSR and rode in TransferState on
+    // every load — about 127 KB of a 141 KB state for sheets most readers never open.
+    const root = fixture.nativeElement as HTMLElement;
+    expect(httpMock.match(isFleetRead)).toHaveLength(0);
+    expect(httpMock.match(isReferenceRead)).toHaveLength(0);
+    expect(fixture.debugElement.query(By.directive(ReportFormComponent))).toBeNull();
+    expect(fixture.debugElement.query(By.directive(LinkFormComponent))).toBeNull();
+    // The sheets themselves stay mounted (the triggers need them); only their forms wait.
+    expect(root.querySelector('[data-testid="spotting-entry-sheet"]')).not.toBeNull();
+    expect(root.querySelector("app-link-sheet")).not.toBeNull();
+  });
+
+  it("creates the spotting form when its sheet opens, and the footer buttons then drive it", async () => {
+    const reportSheet = TestBed.inject(ReportSheetService);
+    reportSheet.open();
+    await settleOpenedSheet();
+
+    const form = fixture.debugElement.query(By.directive(ReportFormComponent));
+    expect(form).not.toBeNull();
+    const submit = vi.spyOn(form.componentInstance as ReportFormComponent, "submit");
+    submit.mockResolvedValue(undefined);
+    const clear = vi.spyOn(form.componentInstance as ReportFormComponent, "clear");
+
+    // The footer refreshed by itself once the block rendered the form.
+    expect(spottingFooterButton("Submit").disabled).toBe(false);
+    spottingFooterButton("Submit").click();
+    spottingFooterButton("Clear form").click();
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the spotting form a line chosen before the form existed, once", async () => {
+    // The chooser's "spot" flow seeds the line and opens the sheet in one go; the form is created
+    // only after that, so the service has to hold the seed until the form's first effect takes it.
+    const reportSheet = TestBed.inject(ReportSheetService);
+    reportSheet.openFor("a");
+    await settleOpenedSheet();
+
+    const form = fixture.debugElement.query(By.directive(ReportFormComponent));
+    expect(
+      (form.componentInstance as unknown as { model(): { lineId: string } }).model().lineId,
+    ).toBe("a");
+    expect(reportSheet.lineId()).toBeNull();
+  });
+
+  it("creates the shared link form when the link sheet opens", async () => {
+    TestBed.inject(LinkSheetService).open();
+    await settleOpenedSheet("link");
+
+    expect(fixture.debugElement.query(By.directive(LinkFormComponent))).not.toBeNull();
   });
 
   /* ---- the Today / Last Week tab set (replaces the collapsed Last Week disclosure) ------------- */
@@ -1544,11 +1672,63 @@ describe("HomePage", () => {
   it("swaps to the Pro dashboard for ?view=pro, dropping the rider panels entirely", async () => {
     await TestBed.inject(Router).navigateByUrl("/?view=pro");
     fixture.detectChanges();
+    await fixture.whenStable();
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector("app-pro-dashboard")).not.toBeNull();
+    expect(root.querySelector('[data-testid="pro-dashboard-placeholder"]')).toBeNull();
     // Not "both": two layouts at once would double every read the page makes.
     expect(root.querySelector('[data-testid="home-panels"]')).toBeNull();
+  });
+
+  it("loads the Pro dashboard as a deferred block, holding #line-board in its placeholder", async () => {
+    await TestBed.inject(Router).navigateByUrl("/?view=pro");
+    fixture.detectChanges();
+
+    // The bento is its own chunk, so the branch first paints a placeholder (also what the server
+    // renders for ?view=pro) — one that keeps the skip link's target, so the skip never dangles.
+    const root = fixture.nativeElement as HTMLElement;
+    const placeholder = root.querySelector<HTMLElement>(
+      '[data-testid="pro-dashboard-placeholder"]',
+    );
+    expect(placeholder).not.toBeNull();
+    expect(root.querySelector("app-pro-dashboard")).toBeNull();
+    expect(placeholder?.id).toBe("line-board");
+    expect(placeholder?.getAttribute("tabindex")).toBe("-1");
+
+    await fixture.whenStable();
+    expect(root.querySelector("app-pro-dashboard")).not.toBeNull();
+    expect(root.querySelectorAll("#line-board").length).toBe(1);
+  });
+
+  it("says so when the Pro chunk fails to load, with a reload and a way back to the rider view", async () => {
+    await TestBed.inject(Router).navigateByUrl("/?view=pro");
+    fixture.detectChanges();
+
+    // A failed chunk load cannot be provoked from here, so the block is put in its error state, which
+    // is the state Angular enters when the dynamic import rejects.
+    const [block] = await fixture.getDeferBlocks();
+    await block.render(DeferBlockState.Error);
+
+    const root = fixture.nativeElement as HTMLElement;
+    const error = root.querySelector<HTMLElement>('[data-testid="pro-dashboard-error"]');
+    expect(error).not.toBeNull();
+    expect(error?.getAttribute("role")).toBe("alert");
+    // Same skip-link target as the placeholder it replaces, and never both on the page.
+    expect(error?.id).toBe("line-board");
+    expect(root.querySelectorAll("#line-board").length).toBe(1);
+    expect(root.querySelector('[data-testid="pro-dashboard-placeholder"]')).toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[data-testid="pro-dashboard-reload"]')?.click();
+    expect(newVersion.reloadForNewVersion).toHaveBeenCalledTimes(1);
+
+    // The switch is a real navigation (`?view=pro` leaves the URL), so wait for it to land.
+    root.querySelector<HTMLButtonElement>('[data-testid="pro-dashboard-use-rider"]')?.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(HomeViewModeService).view()).toBe("rider");
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="home-panels"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="pro-dashboard-error"]')).toBeNull();
   });
 
   it("keeps the hero, the sheets and the mobile bar OUTSIDE the branch — one submission path", async () => {
@@ -1653,6 +1833,7 @@ describe("HomePage", () => {
   it("carries the same #line-board target on the Pro dashboard, so both layouts resolve the skip", async () => {
     await TestBed.inject(Router).navigateByUrl("/?view=pro");
     fixture.detectChanges();
+    await fixture.whenStable();
 
     const root = fixture.nativeElement as HTMLElement;
     const targets = root.querySelectorAll("#line-board");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
+import { selectedUnder } from "../../../../../testing/graphql-selection";
+import { PENDING_INCIDENTS_QUERY, SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
 
 /* ---------------------------------------------------------------------- *
  * Why this file parses the document instead of trusting `SocialMediaLinkRow`
@@ -27,139 +28,20 @@ import { SOCIAL_MEDIA_LINKS_QUERY } from "./insiden-console.queries";
  *      absence — it is an instruction to erase the link's tags. `linkStatusInput` re-sends the
  *      whole row on every Approve and every Hide.
  *
- * THE TECHNIQUE, and why it is a parse rather than a substring match: this document explains
- * itself in `#` prose that NAMES the fields it is discussing — `sublinks`, `position`, `parentId`,
- * `sublinkCount` — so `expect(doc).toContain("position")` would pass on a comment alone. Whole-line
- * `#` comments are stripped FIRST (before any brace counting, because the prose carries its own
- * `{`/`}` and would unbalance the walk), then the selection set is scanned for bare field names,
- * recursively, so a nested `user { … }` / `lines { … }` cannot end the walk early. Same reasoning
- * as `links-section.component.spec.ts`'s `nodeSelectionOf` and `home.queries.spec.ts`'s
- * `parseSelectionSet`; this file needs the recursive form because this document's root selection
- * nests five relations under it.
- *
- * The document is taken as an ARGUMENT to the parser (so the assertions read off the one constant
- * that goes on the wire) and passed in from each test, which is the convention both existing
- * parsers settled on.
+ * THE TECHNIQUE, and why it is a parse rather than a substring match: the document's arguments
+ * name fields too (`occurredAfter`, `lineId`, …), so `expect(doc).toContain("lineId")` cannot say
+ * whether it found the argument or the selection. (The `#` prose that explains the document, and
+ * NAMES `sublinks`, `position` and `parentId`, is stripped by `gql` before the exported text is
+ * built.) `selectedUnder` (`src/testing/graphql-selection.ts`) parses the document with `graphql`
+ * and answers the field names under a path, so a nested `user { … }` / `lines { … }` is its own
+ * selection however the text is laid out, and a path the document does not select throws instead
+ * of reading as empty. The assertions read off the one constant that goes on the wire.
  */
 
-/** One parsed selection set: the bare field names at this level, plus each sub-selection parsed
- *  the same way so a caller can descend into `lines { id code displayName }`. */
-interface SelectionSet {
-  fields: string[];
-  nested: Record<string, SelectionSet>;
-}
-
-/** Drops every `#` comment line.
- *
- *  GraphQL's `#` comment runs to end of line, and both documents put one `#` at the start of each
- *  line of a block — which is what makes whole-line stripping correct here. A TRAILING `#` on a
- *  line of selection would defeat it, and stripping must happen BEFORE brace counting or the
- *  prose's own braces unbalance the walk. */
-function withoutComments(document: string): string {
-  return document
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
-}
-
-/** Index of the `}` that closes the `{` whose body starts at `bodyStart`. Counts braces so a
- *  nested sub-selection cannot end the walk early. */
-function closingBraceIndex(document: string, bodyStart: number): number {
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < document.length && depth > 0) {
-    const ch = document[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return cursor - 1;
-}
-
-/** Parses one selection-set body — the text BETWEEN a pair of braces — into its field names and
- *  recursively-parsed sub-selections.
- *
- *  Deliberately a scanner, not a parser: a selection set holds only `name`, `name { … }` and (on
- *  the argument list above it) parenthesised lists, and this document's only nesting is the five
- *  relations under the root selection. Anything unrecognised is stepped over rather than guessed
- *  at, which is safe: a field this misses surfaces as a MISSING assertion below, never as a
- *  silent pass. */
-function parseSelectionSet(body: string): SelectionSet {
-  const fields: string[] = [];
-  const nested: Record<string, SelectionSet> = {};
-  const NAME = /^([A-Za-z_][A-Za-z0-9_]*)[ \t\r\n]*/;
-  let cursor = 0;
-  while (cursor < body.length) {
-    const match = NAME.exec(body.slice(cursor));
-    if (!match) {
-      cursor++;
-      continue;
-    }
-    const name = match[1];
-    cursor += match[0].length;
-    fields.push(name);
-
-    // A `{` with only whitespace (or a separating comma) between it and the name makes this a
-    // sub-selection rather than a scalar.
-    const gap = /^[ \t\r\n]*/.exec(body.slice(cursor));
-    const gapLength = gap ? gap[0].length : 0;
-    const next = body[cursor + gapLength];
-    if (next === "{") {
-      const innerStart = cursor + gapLength + 1;
-      const innerEnd = closingBraceIndex(body, innerStart);
-      nested[name] = parseSelectionSet(body.slice(innerStart, innerEnd));
-      cursor = innerEnd + 1;
-    } else if (next === ",") {
-      cursor += gapLength + 1;
-    }
-  }
-  return { fields, nested };
-}
-
-/** The selection set hanging off `<field>(…) { … }` or `<field> { … }`.
- *
- *  Both spellings occur in this repo: the console document's root field carries NINE arguments
- *  (`search`, `categoryId`, `completed`, `hidden`, `lineId`, `vehicleId`, `stationId`, `occurredAfter`,
- *  `occurredBefore`) and the public document's root field carries six, so the argument list has to
- *  be walked out before the `{` is found — a plain `indexOf("socialMediaLinks {")` matches
- *  nothing. `node {` (the public document's per-row selection) is the no-arguments case. */
-function selectionUnder(rawDocument: string, field: string): SelectionSet {
-  const document = withoutComments(rawDocument);
-  const at = document.indexOf(field);
-  if (at < 0) {
-    throw new Error(`no "${field}" selection in the document`);
-  }
-  let cursor = at + field.length;
-  const parenGap = /^[ \t\r\n]*/.exec(document.slice(cursor));
-  cursor += parenGap ? parenGap[0].length : 0;
-  if (document[cursor] === "(") {
-    let depth = 1;
-    cursor++;
-    while (cursor < document.length && depth > 0) {
-      if (document[cursor] === "(") {
-        depth++;
-      } else if (document[cursor] === ")") {
-        depth--;
-      }
-      cursor++;
-    }
-    const braceGap = /^[ \t\r\n]*/.exec(document.slice(cursor));
-    cursor += braceGap ? braceGap[0].length : 0;
-  }
-  if (document[cursor] !== "{") {
-    throw new Error(`"${field}" is not followed by a selection set`);
-  }
-  const bodyStart = cursor + 1;
-  return parseSelectionSet(document.slice(bodyStart, closingBraceIndex(document, bodyStart)));
-}
-
-/** `SOCIAL_MEDIA_LINKS_QUERY`'s root selection — the fields on one queue row. */
-function queueRow(): SelectionSet {
-  return selectionUnder(SOCIAL_MEDIA_LINKS_QUERY, "socialMediaLinks");
-}
+/** What `SOCIAL_MEDIA_LINKS_QUERY`'s root selection names (the fields on one queue row), or, given a
+ *  relation, what that relation selects. */
+const queueRow = (...path: string[]): string[] =>
+  selectedUnder(SOCIAL_MEDIA_LINKS_QUERY, "socialMediaLinks", ...path);
 
 /** Every field the console's queue table and its two writers READ, with the CONSUMER that makes
  *  each one required.
@@ -238,25 +120,25 @@ const WRITTEN_RELATIONS = ["lines", "vehicles", "stations", "categories"];
 
 describe("SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
   it.each(REQUIRED_ROW_FIELDS)("selects $field because $because", ({ field }) => {
-    expect(queueRow().fields).toContain(field);
+    expect(queueRow()).toContain(field);
   });
 
   it.each(WRITTEN_RELATIONS)(
     "selects $relation, because saveLinkEdit sends the complete editable set and an omitted relation WIPES the link's tags (the input is replace-not-patch)",
     (relation) => {
-      expect(queueRow().fields).toContain(relation);
+      expect(queueRow()).toContain(relation);
     },
   );
 
   it.each(WRITTEN_RELATIONS)(
     "selects $relation with its `id`, because linkStatusInput and saveLinkEdit both map it to the payload's id list",
     (relation) => {
-      expect(queueRow().nested[relation]?.fields).toContain("id");
+      expect(queueRow(relation)).toContain("id");
     },
   );
 
   it("selects user with both nickname and shortId, because the submitter column falls back `nickname || shortId`", () => {
-    expect(queueRow().nested["user"]?.fields).toEqual(["nickname", "shortId"]);
+    expect(queueRow("user")).toEqual(["nickname", "shortId"]);
   });
 
   it("selects categories with `name`, because the queue's tag column prints a badge per category and the detail panel tracks it by id", () => {
@@ -264,7 +146,7 @@ describe("SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
     // id lists and their display labels are resolved from INSIDEN_REFERENCE_QUERY, so `id` alone
     // is what they owe. `categories` additionally owes `name` — the tag cell renders
     // `{{ category.name }}`, and a row selected without it renders a column of empty badges.
-    expect(queueRow().nested["categories"]?.fields).toEqual(["id", "name"]);
+    expect(queueRow("categories")).toEqual(["id", "name"]);
   });
 
   it("selects isThreadRoot because confirmThreadCoupling picks its confirm copy from it — this is the ONE place the console reads a root marker", () => {
@@ -272,23 +154,33 @@ describe("SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
     // and the Hide gate are both on `sublinkCount > 0`, but the CONFIRM wording branches on
     // `link.isThreadRoot` ("Root of a conversation" vs "Links below this row"), so the field has a
     // real reader on this surface.
-    expect(queueRow().fields).toContain("isThreadRoot");
+    expect(queueRow()).toContain("isThreadRoot");
   });
 
   it("does NOT select sublinks: the queue is one flat row per link, hierarchy by depth indent", () => {
     // Absence is as load-bearing as presence here. This document already returns every link in the
     // conversation, so nesting would duplicate them in the payload and let a HIDDEN row's URL and
     // title travel inside a nested field — and the flat table has no expansion to render it in.
-    // Asserted on the PARSED selection, not on the raw string: the document's `#` block names
-    // `sublinks` three times while explaining why it is absent.
-    expect(queueRow().fields).not.toContain("sublinks");
+    // Asserted on the PARSED selection, not on the raw string: the doc comment above the document
+    // names `sublinks` while explaining why it is absent.
+    expect(queueRow()).not.toContain("sublinks");
   });
 
   it("does NOT select vote fields: the queue renders no vote control, so they are payload and resolver fan-out for nothing", () => {
     // The mirror rule to `sublinks`: this surface never votes, never shows a score, and widening
     // or re-adding the vote triple on every row of an admin queue costs a resolver hit per row.
-    expect(queueRow().fields).not.toContain("voteScore");
-    expect(queueRow().fields).not.toContain("userVote");
-    expect(queueRow().fields).not.toContain("voteBreakdown");
+    expect(queueRow()).not.toContain("voteScore");
+    expect(queueRow()).not.toContain("userVote");
+    expect(queueRow()).not.toContain("voteBreakdown");
+  });
+});
+
+describe("PENDING_INCIDENTS_QUERY row selection", () => {
+  it("does NOT select lastUpdated: the approval queue never shows or compares it", () => {
+    // A selection rule rather than a contract rule: the field travelled on every pending row and
+    // was copied into the row type, and nothing read it. Re-adding it is a deliberate, red change.
+    expect(selectedUnder(PENDING_INCIDENTS_QUERY, "pendingCalendarIncidents")).not.toContain(
+      "lastUpdated",
+    );
   });
 });

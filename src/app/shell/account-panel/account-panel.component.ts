@@ -1,6 +1,18 @@
-import { Component, OnDestroy, computed, inject, output, signal } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  Injector,
+  OnDestroy,
+  afterNextRender,
+  computed,
+  inject,
+  output,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { AuthService } from "../../core/auth/auth.service";
+import { injectIsBrowser } from "../../core/composables/is-browser";
 import { GraphQLClient } from "../../core/graphql/graphql-client";
 import { ToastService } from "../../ui/toast/toast.service";
 import { HlmButton } from "../../ui/button/button";
@@ -90,15 +102,46 @@ const TELEGRAM_LINKING_WIKI_URL =
           </h3>
         </div>
         <div hlmCardContent>
-          @if (code() === null) {
-            <button hlmBtn size="sm" [disabled]="isRequesting()" (click)="requestCode()">
-              {{ isRequesting() ? "Requesting…" : "Request code" }}
-            </button>
-          } @else {
-            <div class="flex flex-col items-center gap-1 py-1">
-              <span class="text-3xl font-bold tracking-widest tabular-nums">{{ code() }}</span>
-              <span class="text-muted-foreground text-xs">Expires in {{ countdown() }}s</span>
-            </div>
+          <button
+            hlmBtn
+            size="sm"
+            data-testid="account-request-code"
+            [disabled]="isRequesting() || code() !== null"
+            (click)="requestCode()"
+          >
+            {{ isRequesting() ? "Requesting…" : "Request code" }}
+          </button>
+          <!-- Mounted up front: screen readers skip a live region inserted together with its content.
+               The countdown ticks every second, so it stays outside the region. The visible
+               digits are aria-hidden: only the spaced copy is announced. -->
+          <div class="flex items-center gap-2" [class.mt-2]="code() !== null">
+            <span
+              class="text-3xl font-bold tracking-widest tabular-nums"
+              role="status"
+              aria-live="polite"
+              data-testid="account-code"
+            >
+              <span aria-hidden="true">{{ code() }}</span>
+              <span class="sr-only" data-testid="account-code-spoken">{{ spokenCode() }}</span>
+            </span>
+            @if (code() !== null) {
+              <button
+                #copyButton
+                hlmBtn
+                variant="outline"
+                size="sm"
+                aria-label="Copy code"
+                data-testid="account-code-copy"
+                (click)="copyCode()"
+              >
+                Copy
+              </button>
+            }
+          </div>
+          @if (code() !== null) {
+            <p class="text-muted-foreground mt-1 text-xs" data-testid="account-code-countdown">
+              Expires in {{ countdown() }}s
+            </p>
           }
         </div>
       </div>
@@ -122,6 +165,9 @@ export class AccountPanelComponent implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly graphql = inject(GraphQLClient);
   private readonly toast = inject(ToastService);
+  private readonly isBrowser = injectIsBrowser();
+  private readonly injector = inject(Injector);
+  private readonly copyButton = viewChild<ElementRef<HTMLButtonElement>>("copyButton");
 
   protected readonly wikiUrl = TELEGRAM_LINKING_WIKI_URL;
 
@@ -132,6 +178,8 @@ export class AccountPanelComponent implements OnDestroy {
   protected readonly avatarErrored = signal(false);
 
   protected readonly code = signal<number | null>(null);
+  /** Spaced digits for the live region: read whole, "123456" can come out as one large number. */
+  protected readonly spokenCode = computed(() => [...String(this.code() ?? "")].join(" "));
   protected readonly isRequesting = signal(false);
   protected readonly countdown = signal(COUNTDOWN_SECONDS);
   private countdownInterval: ReturnType<typeof setInterval> | undefined;
@@ -142,15 +190,26 @@ export class AccountPanelComponent implements OnDestroy {
 
   protected async requestCode(): Promise<void> {
     this.isRequesting.set(true);
+    // Request code is disabled while a request is in flight and while a code is live, which drops
+    // keyboard focus to <body>. Once the code renders, move focus onto Copy, unless the rider has
+    // moved it elsewhere in the meantime.
+    const focusBefore = this.isBrowser ? document.activeElement : null;
     try {
-      const idToken = await this.auth.idToken();
       const data = await this.graphql.request<RequestVerificationCodeData>(
         REQUEST_VERIFICATION_CODE_MUTATION,
         {},
-        idToken ? { "firebase-auth-key": idToken } : {},
       );
       this.code.set(data.requestVerificationCode.code);
       this.startCountdown();
+      afterNextRender(
+        () => {
+          const active = document.activeElement;
+          if (active === focusBefore || active === document.body) {
+            this.copyButton()?.nativeElement.focus();
+          }
+        },
+        { injector: this.injector },
+      );
     } catch (err) {
       this.toast.error(
         "Couldn't request a code",
@@ -159,6 +218,25 @@ export class AccountPanelComponent implements OnDestroy {
     } finally {
       this.isRequesting.set(false);
     }
+  }
+
+  protected async copyCode(): Promise<void> {
+    const code = this.code();
+    if (!this.isBrowser || code === null) {
+      return;
+    }
+    // navigator.clipboard is undefined in insecure contexts and some webviews.
+    if (!navigator.clipboard) {
+      this.toast.error("Clipboard unavailable", "Select the code and copy it by hand.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(String(code));
+    } catch (err) {
+      this.toast.error("Couldn't copy code", err instanceof Error ? err.message : "Unknown error");
+      return;
+    }
+    this.toast.success("Code copied", "Paste it into the Telegram bot.");
   }
 
   private startCountdown(): void {

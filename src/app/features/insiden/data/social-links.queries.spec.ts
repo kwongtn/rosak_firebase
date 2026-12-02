@@ -1,5 +1,7 @@
+import { Kind, parse, print, type FieldNode, type OperationDefinitionNode } from "graphql";
 import { describe, expect, it } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
 import { PUBLIC_SOCIAL_MEDIA_LINKS_QUERY } from "./social-links.queries";
 
 /* ---------------------------------------------------------------------- *
@@ -22,12 +24,11 @@ import { PUBLIC_SOCIAL_MEDIA_LINKS_QUERY } from "./social-links.queries";
  * The type gained an OPTIONAL `position` in the same change, which is precisely the shape of hole
  * `strictNullChecks: off` cannot report.
  *
- * THE TECHNIQUE, unchanged from `links-section.component.spec.ts` / `home.queries.spec.ts`: strip
- * whole-line `#` comments FIRST (this document explains its flat decision in prose that NAMES
- * `sublinks`, `sublinkCount` and `position`, so a substring assertion would pass on a comment
- * alone — and the prose's own braces would unbalance a walk that counted them), then scan the
- * selection set for bare field names, recursively, so an inline `lines { id code displayName }`
- * cannot end the walk at its own closing brace.
+ * THE TECHNIQUE: parse the document with `graphql` (`selectedUnder`, `src/testing/graphql-selection.ts`)
+ * instead of matching its text. A parse reads `lines { id code displayName }` as one field with its
+ * own selection however the document is laid out (the exported text is minified onto one line),
+ * and it reads `parentId @include(if: $withTree)` as a field with a directive rather than as
+ * four names.
  *
  * A NOTE ON WHAT IS *NOT* REPEATED HERE, so this file does not become the third copy of one
  * assertion: `sublinks`' ABSENCE is already pinned from the /insiden side
@@ -36,87 +37,45 @@ import { PUBLIC_SOCIAL_MEDIA_LINKS_QUERY } from "./social-links.queries";
  * and the same reason, so a fourth copy adds no coverage.
  */
 
-/** One parsed selection set: the bare field names at this level, plus each sub-selection parsed the
- *  same way so a caller can descend into `lines { id code displayName }`. */
-interface SelectionSet {
-  fields: string[];
-  nested: Record<string, SelectionSet>;
-}
+/** `node { … }` of `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY`, as the path `selectedUnder` walks. This is what
+ *  every host on this document turns into a `LinkCardItem` or a My Links row. */
+const ROW_PATH = ["publicSocialMediaLinks", "edges", "node"];
 
-/** Drops every `#` comment line. See the header: stripping must precede brace counting. */
-function withoutComments(document: string): string {
-  return document
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .join("\n");
-}
+/** The field names `node { … }` selects directly, tree fields included (they sit behind `$withTree`,
+ *  which does not stop a field from being named in the document). */
+const rowFields = (): string[] => selectedUnder(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, ...ROW_PATH);
 
-/** Index of the `}` that closes the `{` whose body starts at `bodyStart`. Counts braces so a nested
- *  sub-selection cannot end the walk early. */
-function closingBraceIndex(document: string, bodyStart: number): number {
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < document.length && depth > 0) {
-    const ch = document[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
+/** What one relation of the row selects, e.g. `lines { id code displayName }`. Throws when the row
+ *  selects no such relation, so a deleted one cannot read as an empty selection. */
+const relationFields = (relation: string): string[] =>
+  selectedUnder(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, ...ROW_PATH, relation);
+
+/** The row's fields and the directives each one carries, printed: `parentId` maps to
+ *  `["@include(if: $withTree)"]`, `id` to `[]`. */
+function rowDirectives(): Record<string, string[]> {
+  const operation = parse(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY)
+    .definitions[0] as OperationDefinitionNode;
+  let fields = operation.selectionSet.selections.filter(
+    (selection): selection is FieldNode => selection.kind === Kind.FIELD,
+  );
+  for (const name of ROW_PATH) {
+    const child = fields.find((field) => field.name.value === name);
+    fields = (child?.selectionSet?.selections ?? []).filter(
+      (selection): selection is FieldNode => selection.kind === Kind.FIELD,
+    );
   }
-  return cursor - 1;
-}
-
-/** Parses one selection-set body into its field names and recursively-parsed sub-selections.
- *  Deliberately a scanner: a selection set holds only `name`, `name { … }` and (above it)
- *  parenthesised argument lists, and this document's only nesting is the six relations under
- *  `node`. Anything unrecognised is stepped over rather than guessed at — safe, because a field
- *  this misses shows up as a MISSING assertion below, never as a silent pass. */
-function parseSelectionSet(body: string): SelectionSet {
-  const fields: string[] = [];
-  const nested: Record<string, SelectionSet> = {};
-  const NAME = /^([A-Za-z_][A-Za-z0-9_]*)[ \t\r\n]*/;
-  let cursor = 0;
-  while (cursor < body.length) {
-    const match = NAME.exec(body.slice(cursor));
-    if (!match) {
-      cursor++;
-      continue;
-    }
-    const name = match[1];
-    cursor += match[0].length;
-    fields.push(name);
-
-    const gap = /^[ \t\r\n]*/.exec(body.slice(cursor));
-    const gapLength = gap ? gap[0].length : 0;
-    const next = body[cursor + gapLength];
-    if (next === "{") {
-      const innerStart = cursor + gapLength + 1;
-      const innerEnd = closingBraceIndex(body, innerStart);
-      nested[name] = parseSelectionSet(body.slice(innerStart, innerEnd));
-      cursor = innerEnd + 1;
-    } else if (next === ",") {
-      cursor += gapLength + 1;
-    }
-  }
-  return { fields, nested };
-}
-
-/** `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY`'s per-row selection — `node { … }`, which is what every host on
- *  this document turns into a `LinkCardItem` or a My Links row. */
-function publicLinkRow(): SelectionSet {
-  const document = withoutComments(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY);
-  const marker = "node {";
-  const open = document.indexOf(marker);
-  if (open < 0) {
-    throw new Error("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY has no node selection");
-  }
-  const bodyStart = open + marker.length;
-  return parseSelectionSet(document.slice(bodyStart, closingBraceIndex(document, bodyStart)));
+  return Object.fromEntries(
+    fields.map((field) => [field.name.value, (field.directives ?? []).map((d) => print(d))]),
+  );
 }
 
 /** Every field a consumer of this document READS, with the CONSUMER that makes each one required.
+ *
+ *  The four conversation-tree fields (`position`, `parentId`, `isThreadRoot`, `sublinkCount`) sit
+ *  behind `$withTree`, which only My Links passes: they are asserted here as NAMED in the document,
+ *  and the `$withTree` block below pins that they are conditional. My Links reads three of them;
+ *  nothing reads `isThreadRoot`, which is selected with the others because the switch is one, not
+ *  four (its entry below says so).
  *
  *  The `because` half is the point: a bare field list gives no clue what breaks the day someone
  *  deletes a line, so the annotation is interpolated into the test NAME — it is what fails, not
@@ -139,6 +98,11 @@ const REQUIRED_ROW_FIELDS: Array<{ field: string; because: string }> = [
     field: "parentId",
     because:
       "My Links keys every sibling run on it, walks it for the depth indent, gates Ungroup on it, and sends it as reorderSocialMediaLinks' parentId",
+  },
+  {
+    field: "isThreadRoot",
+    because:
+      "it travels with the other three tree fields (one $withTree switch, not four); no host reads it, and its doc comment says why it must never decide whether a row expands",
   },
   {
     field: "sublinkCount",
@@ -200,28 +164,56 @@ const EDIT_ROUND_TRIP_RELATIONS = ["vehicles", "stations", "categories"];
 
 describe("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY row selection", () => {
   it.each(REQUIRED_ROW_FIELDS)("selects $field because $because", ({ field }) => {
-    expect(publicLinkRow().fields).toContain(field);
+    expect(rowFields()).toContain(field);
   });
 
   it("selects voteBreakdown with both halves, because app-link-card renders the vote control's two tallies", () => {
-    expect(publicLinkRow().nested["voteBreakdown"]?.fields).toEqual(["upvotes", "downvotes"]);
+    expect(relationFields("voteBreakdown")).toEqual(["upvotes", "downvotes"]);
   });
 
   it("selects user with shortId because canEditLink matches the caller's uid prefix against it — without it NO edit pencil is ever shown to a submitter", () => {
-    expect(publicLinkRow().nested["user"]?.fields).toContain("shortId");
+    expect(relationFields("user")).toContain("shortId");
   });
 
   it.each(EDIT_ROUND_TRIP_RELATIONS)(
     "selects $relation, because app-link-list's edit pencil opens the shared sheet and SocialMediaLinkInput is replace-not-patch — an omitted relation WIPES the link's tags",
     (relation) => {
-      expect(publicLinkRow().fields).toContain(relation);
+      expect(rowFields()).toContain(relation);
     },
   );
 
   it.each(EDIT_ROUND_TRIP_RELATIONS)(
     "selects $relation with its `id`, because LinkFormComponent hydrates the multi-select from it and sends those ids back",
     (relation) => {
-      expect(publicLinkRow().nested[relation]?.fields).toContain("id");
+      expect(relationFields(relation)).toContain("id");
     },
   );
+});
+
+describe("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY $withTree", () => {
+  /** The four fields only My Links asks for (it reads three). Everything else on the row is
+   *  unconditional. */
+  const TREE_FIELDS = ["parentId", "isThreadRoot", "sublinkCount", "position"];
+
+  it("declares $withTree as a nullable Boolean defaulting to false, so a host that omits it asks for no tree", () => {
+    const operation = parse(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY)
+      .definitions[0] as OperationDefinitionNode;
+    const declared = operation.variableDefinitions?.find(
+      (definition) => definition.variable.name.value === "withTree",
+    );
+    expect(declared && print(declared)).toBe("$withTree: Boolean = false");
+  });
+
+  it.each(TREE_FIELDS)("puts %s behind @include(if: $withTree)", (field) => {
+    expect(rowDirectives()[field]).toEqual(["@include(if: $withTree)"]);
+  });
+
+  it("gates nothing else: every other field on the row is sent to every host", () => {
+    // A directive added to, say, `lines` would silently empty a flat host's rows (and the edit
+    // sheet's tags with them) with no compile error.
+    const gated = Object.entries(rowDirectives())
+      .filter(([, directives]) => directives.length > 0)
+      .map(([field]) => field);
+    expect(gated.sort()).toEqual([...TREE_FIELDS].sort());
+  });
 });

@@ -1,37 +1,52 @@
 export type CalendarIncidentSeverity = "MAJOR" | "MINOR" | "OTHERS";
 export type ChronologyIndicator = "GREEN" | "RED" | "BLUE" | "GRAY";
 
+import { gql } from "../../../core/graphql/gql";
+
 // Type-only, so it is erased at compile time: the vote button imports the
 // documents below, and a runtime import here would close that loop for nothing.
 import type { VoteAcknowledgement } from "../vote-button/vote-state.util";
 import type { PublicSocialMediaLink } from "./social-links.queries";
 
 /** Approval lifecycle of a calendar incident (backend `CalendarIncidentStatus` TextChoices:
- * `draft`, `pending_approval`, `live`, `rejected`). Both the stored (lowercase) and the GraphQL
- * enum (SCREAMING_SNAKE) casings are represented — TextChoicesField fields serialize as an enum
- * on the wire, but older payloads can carry the raw stored value. */
+ * `draft`, `pending_approval`, `live`, `rejected`, `pending_deletion`). Both the stored (lowercase)
+ * and the GraphQL enum (SCREAMING_SNAKE) casings are represented — TextChoicesField fields serialize
+ * as an enum on the wire, but older payloads can carry the raw stored value. */
 export type CalendarIncidentStatus =
   | "DRAFT"
   | "PENDING_APPROVAL"
   | "LIVE"
   | "REJECTED"
+  | "PENDING_DELETION"
   | "draft"
   | "pending_approval"
   | "live"
-  | "rejected";
+  | "rejected"
+  | "pending_deletion";
 
 /* ---------------------------------------------------------------------- *
  * calendarIncidents — line/vehicle/station-level service disruptions. A genuinely different
  * backend model from the vehicleIncidents already used on the spotting vehicle-detail page (see
  * rosak_backend/incident/schema/scalars.py — CalendarIncidentScalar vs VehicleIncident, no shared
- * identity). No filter args needed: `CalendarIncidentFilter` only supports id/severity/a 60-day-
- * windowed date filter, and the whole dataset is small (280 records, ~290KB, ~5s including
- * details+medias — verified directly against the live backend), so everything is fetched once
- * and filtered/grouped client-side rather than juggling per-view queries like the old app did
- * (separate list/details/medias services, lazy-loaded per interaction).
+ * identity). `CalendarIncidentFilter` (rosak_backend incident/schema/filters.py) narrows a read by
+ * one exact `id`, `severity`, `status`, `ongoing`, `activeNow`, `upcomingWithinDays`, `lines`,
+ * `stations`, and `date` as a `range` of at most 60 days, an `exact` day, a month or a year; there
+ * is no pagination. The field set is split, because details, chronologies, links and photos are
+ * most of an incident's bytes and most of the resolver's time, and a server render waits for
+ * every read:
+ *
+ * - INSIDEN_INCIDENTS_QUERY, FULL: only for the incidents that render as cards. /insiden reads it
+ *   for the unresolved incidents (`ongoing: true`) and for the CLOSED incidents covering the
+ *   selected day (`date.exact` with `ongoing: false`: `date.exact` alone also returns every
+ *   open-ended incident that had started by the day, which the first read already holds); the
+ *   line tab of /spotting/:lineId/details reads it for the ids it shows.
+ * - INSIDEN_MONTH_QUERY, LEAN: /insiden's month window, for the calendar's dots, the filter chips,
+ *   the counts and "Export month".
+ * - LINE_INCIDENT_IDS_QUERY: one line's incidents as ids and dates, to order them and pick the
+ *   page of cards the line tab shows.
  * ---------------------------------------------------------------------- */
 
-export const INSIDEN_INCIDENTS_QUERY = /* GraphQL */ `
+export const INSIDEN_INCIDENTS_QUERY = gql`
   query CalendarIncidents($filters: CalendarIncidentFilter) {
     calendarIncidents(filters: $filters) {
       id
@@ -58,7 +73,6 @@ export const INSIDEN_INCIDENTS_QUERY = /* GraphQL */ `
       # overwrite. DEPLOY ORDER: backend task 1 (version on CalendarIncidentScalar) has
       # landed — this field is additive-only.
       version
-      lastUpdated
       # Author identity (Task 12): 'user' is CalendarIncidentScalar's created_by, exposed as
       # the public UserScalar (shortId is public; firebaseId is admin-gated — never request
       # it). Null for legacy rows. DEPLOY ORDER: backend Task 12 landed first — additive-only.
@@ -209,8 +223,9 @@ export interface CalendarIncidentMedia {
   file: { url: string };
   width: number;
   height: number;
-  /** Public uploader identity (UserScalar.nickname); nullable on old rows that predate
-   * uploader linkage — the viewer map falls back to an empty nickname. */
+  /** Public uploader identity (UserScalar.nickname). Null on old rows that predate uploader
+   * linkage, and on a photo attached to an anonymous spotting for everyone but the uploader and
+   * admins; the viewer then shows the photo without a name. */
   uploader?: { nickname: string } | null;
 }
 
@@ -263,7 +278,6 @@ export interface CalendarIncident {
    * uid used for the author-side of the edit gate (see can-edit.incident.util). Null for legacy
    * rows (created_by is nullable on the model); optional only on older payloads. */
   user?: { shortId: string } | null;
-  lastUpdated: string;
   lines: { id: string; code: string; displayName: string }[];
   vehicles: { id: string; identificationNo: string }[];
   stations: { id: string; displayName: string }[];
@@ -286,6 +300,70 @@ export interface InsidenIncidentsQueryData {
   calendarIncidents: CalendarIncident[];
 }
 
+/** What `INSIDEN_MONTH_QUERY` selects: an incident without its timeline, links, photos and details.
+ * Enough for the calendar's dots, the filter chips, the counts and "Export month" (`brief` is the
+ * iCalendar DESCRIPTION, `stations` a CSV column); never enough for a card. */
+export type CalendarIncidentSummary = Pick<
+  CalendarIncident,
+  | "id"
+  | "startDatetime"
+  | "endDatetime"
+  | "severity"
+  | "title"
+  | "brief"
+  | "longTerm"
+  | "status"
+  | "lines"
+  | "stations"
+>;
+
+/** /insiden's month window, LEAN (see the note at the top of this file). Selects exactly the
+ * fields of `CalendarIncidentSummary`. */
+export const INSIDEN_MONTH_QUERY = gql`
+  query InsidenMonthIncidents($filters: CalendarIncidentFilter) {
+    calendarIncidents(filters: $filters) {
+      id
+      startDatetime
+      endDatetime
+      severity
+      title
+      brief
+      longTerm
+      status
+      lines {
+        id
+        code
+        displayName
+      }
+      stations {
+        id
+        displayName
+      }
+    }
+  }
+`;
+
+export interface InsidenMonthQueryData {
+  calendarIncidents: CalendarIncidentSummary[];
+}
+
+/** One line's incidents as ids and dates (see the note at the top of this file). */
+export const LINE_INCIDENT_IDS_QUERY = gql`
+  query LineIncidentIds($lineId: ID!) {
+    calendarIncidents(filters: { lines: { id: $lineId } }) {
+      id
+      startDatetime
+      endDatetime
+    }
+  }
+`;
+
+export type LineIncidentRef = Pick<CalendarIncident, "id" | "startDatetime" | "endDatetime">;
+
+export interface LineIncidentIdsQueryData {
+  calendarIncidents: LineIncidentRef[];
+}
+
 /* ---------------------------------------------------------------------- *
  * Per-incident history (Task 18): the card's details area shows only the
  * LATEST entry, fetched lazily on expand with `limit: 1` (the backend is
@@ -293,7 +371,7 @@ export interface InsidenIncidentsQueryData {
  * and never fires for collapsed cards.
  * ---------------------------------------------------------------------- */
 
-export const CALENDAR_INCIDENT_HISTORY_QUERY = /* GraphQL */ `
+export const CALENDAR_INCIDENT_HISTORY_QUERY = gql`
   query CalendarIncidentHistory($id: ID!, $limit: Int = 50) {
     calendarIncidentHistory(id: $id, limit: $limit) {
       timestamp
@@ -313,7 +391,7 @@ type CalendarIncidentHistoryChangeType = "created" | "updated" | "deleted";
  * record, ["deleted"] for a deletion, otherwise the field names (e.g. ["title"]).
  * See incident-history-line.util.ts for the field-name → label map. */
 export interface CalendarIncidentHistoryEntry {
-  /** history_date of the record (UTC). */
+  /** history_date of the record: naive Kuala Lumpur wall time, like every backend datetime. */
   timestamp: string;
   /** Display identity of the changing user; null for system/anonymous changes. */
   actor: string | null;
@@ -330,7 +408,7 @@ export interface CalendarIncidentHistoryVars {
   limit?: number;
 }
 
-export const CREATE_CALENDAR_INCIDENT_MUTATION = /* GraphQL */ `
+export const CREATE_CALENDAR_INCIDENT_MUTATION = gql`
   mutation CreateCalendarIncident($data: CalendarIncidentInput!) {
     createCalendarIncident(input: $data) {
       ok
@@ -366,7 +444,7 @@ export interface CreateCalendarIncidentVars {
   };
 }
 
-export const SUBMIT_CALENDAR_INCIDENT_MUTATION = /* GraphQL */ `
+export const SUBMIT_CALENDAR_INCIDENT_MUTATION = gql`
   mutation SubmitCalendarIncident($calendarIncidentId: ID!) {
     submitCalendarIncident(calendarIncidentId: $calendarIncidentId) {
       ok
@@ -395,7 +473,7 @@ export interface SubmitCalendarIncidentVars {
  *  `id` is set ONLY when the update created/resumed a DRAFT revision (non-admin editing a
  *  LIVE incident, incl. same-actor draft resume) — chain submitCalendarIncident(id) in that
  *  case. It is null for all in-place paths (admin edits, author-pending edits, DRAFT edits). */
-export const UPDATE_CALENDAR_INCIDENT_MUTATION = /* GraphQL */ `
+export const UPDATE_CALENDAR_INCIDENT_MUTATION = gql`
   mutation UpdateCalendarIncident($calendarIncidentId: ID!, $input: CalendarIncidentInput!) {
     updateCalendarIncident(calendarIncidentId: $calendarIncidentId, input: $input) {
       ok
@@ -445,7 +523,7 @@ export interface UpdateCalendarIncidentData {
  * vote-state.util.ts's `voteStateFromAcknowledgement`.
  * ---------------------------------------------------------------------- */
 
-export const UPVOTE_MUTATION = /* GraphQL */ `
+export const UPVOTE_MUTATION = gql`
   mutation Upvote($incidentId: ID!) {
     upvote(calendarIncidentId: $incidentId) {
       ok
@@ -457,7 +535,7 @@ export const UPVOTE_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const DOWNVOTE_MUTATION = /* GraphQL */ `
+export const DOWNVOTE_MUTATION = gql`
   mutation Downvote($incidentId: ID!) {
     downvote(calendarIncidentId: $incidentId) {
       ok
@@ -469,7 +547,7 @@ export const DOWNVOTE_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REMOVE_VOTE_MUTATION = /* GraphQL */ `
+export const REMOVE_VOTE_MUTATION = gql`
   mutation RemoveVote($incidentId: ID!) {
     removeVote(calendarIncidentId: $incidentId) {
       ok
@@ -506,7 +584,7 @@ export interface VoteMutationVars {
  * code path in it.
  * ---------------------------------------------------------------------- */
 
-export const UPVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
+export const UPVOTE_CHRONOLOGY_MUTATION = gql`
   mutation UpvoteChronology($chronologyId: ID!) {
     upvoteChronology(chronologyId: $chronologyId) {
       ok
@@ -518,7 +596,7 @@ export const UPVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const DOWNVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
+export const DOWNVOTE_CHRONOLOGY_MUTATION = gql`
   mutation DownvoteChronology($chronologyId: ID!) {
     downvoteChronology(chronologyId: $chronologyId) {
       ok
@@ -530,7 +608,7 @@ export const DOWNVOTE_CHRONOLOGY_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const REMOVE_CHRONOLOGY_VOTE_MUTATION = /* GraphQL */ `
+export const REMOVE_CHRONOLOGY_VOTE_MUTATION = gql`
   mutation RemoveChronologyVote($chronologyId: ID!) {
     removeChronologyVote(chronologyId: $chronologyId) {
       ok
@@ -560,7 +638,7 @@ export interface ChronologyVoteMutationVars {
  * be LIVE. DEPLOY ORDER: backend Task 6 landed first — additive-only.
  * ---------------------------------------------------------------------- */
 
-export const REQUEST_CHRONOLOGY_DELETION_MUTATION = /* GraphQL */ `
+export const REQUEST_CHRONOLOGY_DELETION_MUTATION = gql`
   mutation RequestChronologyDeletion($chronologyId: ID!) {
     requestChronologyDeletion(chronologyId: $chronologyId) {
       ok
@@ -577,12 +655,15 @@ export interface ChronologyDeletionRequestVars {
 }
 
 /* ---------------------------------------------------------------------- *
- * Reference data for the report form / link form: lines (with their vehicle
- * rosters) and stations, so users can tag an incident or a submitted link
- * with the assets it affects. Both fields are public on the backend.
+ * Reference data for the report form, the link form and the two console
+ * queues: lines (with their vehicle rosters), stations and incident
+ * categories, so users can tag an incident or a submitted link with the
+ * assets it affects. All three fields are public on the backend. Read once
+ * per page load through the root `InsidenReferenceStore`, never with a
+ * resource of its own.
  * ---------------------------------------------------------------------- */
 
-export const INSIDEN_REFERENCE_QUERY = /* GraphQL */ `
+export const INSIDEN_REFERENCE_QUERY = gql`
   query InsidenReferenceData {
     lines {
       id
@@ -640,7 +721,7 @@ export interface InsidenReferenceQueryData {
   calendarIncidentCategories: InsidenReferenceCategory[];
 }
 
-export const SUBMIT_SOCIAL_MEDIA_LINK_MUTATION = /* GraphQL */ `
+export const SUBMIT_SOCIAL_MEDIA_LINK_MUTATION = gql`
   mutation SubmitSocialMediaLink($input: SocialMediaLinkInput!) {
     submitSocialMediaLink(input: $input) {
       ok

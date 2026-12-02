@@ -55,6 +55,8 @@ describe("AvatarComponent", () => {
     expect(img?.getAttribute("src")).toBe("https://example.test/ann.png");
     expect(img?.getAttribute("alt")).toBe("");
     expect(img?.getAttribute("width")).toBe("48");
+    // CMS avatars are hot-linked from third-party hosts: send them no referrer.
+    expect(img?.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(root.querySelector('[data-testid="avatar-initials"]')).toBeNull();
   });
 

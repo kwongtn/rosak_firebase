@@ -14,7 +14,6 @@ function makeIncident(overrides: Partial<CalendarIncident> = {}): CalendarIncide
     impactFactor: 0,
     longTerm: false,
     inaccurate: false,
-    lastUpdated: "2026-08-01T08:00:00+08:00",
     lines: [],
     vehicles: [],
     stations: [],

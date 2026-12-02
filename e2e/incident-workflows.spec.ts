@@ -1,11 +1,10 @@
-import { expect, test } from "@playwright/test";
-
 import { loginAs } from "./helpers/auth";
 import {
   configureMock,
+  expect,
   recordedCalls,
-  resetMock,
   routeGraphQLToMock,
+  test,
 } from "./helpers/mock-graphql";
 
 /**
@@ -29,7 +28,6 @@ const INCIDENT = {
   impactFactor: 0,
   longTerm: false,
   inaccurate: false,
-  lastUpdated: "2026-08-01T08:05:00Z",
   lines: [{ id: "1", code: "KJL", displayName: "Kelana Jaya Line" }],
   vehicles: [],
   stations: [],
@@ -48,15 +46,20 @@ const INCIDENT = {
   medias: [],
 };
 
+/** The incident forms' pickers (and the console's edit panel) read this; empty is enough here. */
+const REFERENCE_DATA = { lines: [], stations: [], calendarIncidentCategories: [] };
+
 test.beforeEach(async ({ page }) => {
-  await resetMock();
   await routeGraphQLToMock(page);
 });
 
 test.describe("incident workflows", () => {
   test("USER: submit an incident from the report sheet", async ({ page }) => {
     await configureMock({
+      // The page reads the month (lean) and its cards (full) with two documents.
+      InsidenMonthIncidents: { calendarIncidents: [INCIDENT] },
       CalendarIncidents: { calendarIncidents: [INCIDENT] },
+      InsidenReferenceData: REFERENCE_DATA,
       CreateCalendarIncident: { createCalendarIncident: { ok: true, id: 555 } },
       SubmitCalendarIncident: { submitCalendarIncident: { ok: true } },
     });
@@ -92,6 +95,8 @@ test.describe("incident workflows", () => {
 
   test("USER: upvote an incident from its card", async ({ page }) => {
     await configureMock({
+      // The page reads the month (lean) and its cards (full) with two documents.
+      InsidenMonthIncidents: { calendarIncidents: [INCIDENT] },
       CalendarIncidents: { calendarIncidents: [INCIDENT] },
       Upvote: { upvote: { ok: true } },
     });
@@ -124,6 +129,7 @@ test.describe("incident workflows", () => {
       },
       ApproveIncident: { approveCalendarIncident: { ok: true } },
       ConsoleCategories: { calendarIncidentCategories: [] },
+      InsidenReferenceData: REFERENCE_DATA,
     });
 
     await loginAs(page, { admin: true });
@@ -137,6 +143,91 @@ test.describe("incident workflows", () => {
     await expect
       .poll(async () => (await recordedCalls()).map((c) => c.operationName))
       .toContain("ApproveIncident");
+  });
+
+  test("ADMIN: reject a pending incident with a reason from the console queue", async ({
+    page,
+  }) => {
+    await configureMock({
+      PendingIncidents: {
+        pendingCalendarIncidents: [
+          {
+            ...INCIDENT,
+            id: "901",
+            title: "Duplicate platform report",
+            created: "2026-08-20T03:00:00Z",
+          },
+        ],
+      },
+      RejectIncident: { rejectCalendarIncident: { ok: true } },
+      ConsoleCategories: { calendarIncidentCategories: [] },
+      InsidenReferenceData: REFERENCE_DATA,
+    });
+
+    const token = await loginAs(page, { admin: true });
+    await page.goto("/console/insiden/pending");
+
+    const row = page.locator("tr").filter({ hasText: "Duplicate platform report" });
+    await row.getByRole("button", { name: "Reject" }).click();
+
+    // The reason is required: Submit stays off until the admin has typed one.
+    const confirm = page.getByRole("button", { name: "Reject incident" });
+    await expect(confirm).toBeDisabled();
+    await page.getByLabel(/Rejection reason/).fill("Duplicate of an existing incident");
+    await confirm.click();
+
+    await expect(page.getByText("Incident rejected")).toBeVisible();
+    await expect(row).toHaveCount(0);
+    const rejectCall = (await recordedCalls()).find((c) => c.operationName === "RejectIncident");
+    expect(rejectCall?.variables).toEqual({
+      incidentId: "901",
+      reason: "Duplicate of an existing incident",
+    });
+    expect(rejectCall?.authKey).toBe(token);
+  });
+
+  test("ADMIN: a console session reads the reference data once, and only after a row opens", async ({
+    page,
+  }) => {
+    await configureMock({
+      PendingIncidents: {
+        pendingCalendarIncidents: [
+          { ...INCIDENT, id: "902", title: "Escalator fault", categories: [] },
+          { ...INCIDENT, id: "903", title: "Gate jam", categories: [] },
+        ],
+      },
+      ConsoleSocialMediaLinks: { socialMediaLinks: [] },
+      InsidenReferenceData: REFERENCE_DATA,
+    });
+    const referenceReads = async () =>
+      (await recordedCalls()).filter((call) => call.operationName === "InsidenReferenceData")
+        .length;
+
+    await loginAs(page, { admin: true });
+    await page.goto("/console/insiden/pending");
+
+    const escalator = page.locator("tr").filter({ hasText: "Escalator fault" });
+    await expect(escalator).toBeVisible();
+    // Only the queue is on screen: nothing needs the lines, vehicles and stations yet.
+    await page.waitForLoadState("networkidle");
+    expect(await referenceReads()).toBe(0);
+
+    await escalator.getByText("Escalator fault").click();
+    await expect.poll(referenceReads).toBe(1);
+
+    // Another console page and another row find the read answered: no second request. Escape
+    // closes the sheet, whose backdrop would otherwise cover the console nav.
+    await page.keyboard.press("Escape");
+    const consoleNav = page.getByRole("navigation", { name: "Console sections" });
+    await consoleNav.getByRole("link", { name: "Social Media Links" }).click();
+    await expect(page).toHaveURL(/\/console\/links$/);
+    await expect
+      .poll(async () => (await recordedCalls()).map((c) => c.operationName))
+      .toContain("ConsoleSocialMediaLinks");
+    await consoleNav.getByRole("link", { name: "Incident Approval" }).click();
+    await page.locator("tr").filter({ hasText: "Gate jam" }).getByText("Gate jam").click();
+    await page.waitForLoadState("networkidle");
+    expect(await referenceReads()).toBe(1);
   });
 
   test("ADMIN: mark a social media link completed from the triage page", async ({ page }) => {
@@ -156,6 +247,8 @@ test.describe("incident workflows", () => {
         ],
       },
       MarkLinkCompleted: { markSocialMediaLinkCompleted: { ok: true } },
+      ConsoleCategories: { calendarIncidentCategories: [] },
+      InsidenReferenceData: REFERENCE_DATA,
     });
 
     await loginAs(page, { admin: true });

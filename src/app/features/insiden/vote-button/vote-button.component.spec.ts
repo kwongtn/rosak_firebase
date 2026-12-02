@@ -67,7 +67,7 @@ describe("VoteButtonComponent", () => {
         provideZonelessChangeDetection(),
         {
           provide: AuthService,
-          useValue: { isLoggedIn, isAdmin: () => false, idToken: async () => "token" },
+          useValue: { isLoggedIn, isAdmin: () => false },
         },
         { provide: GraphQLClient, useValue: { request: requestMock } },
         { provide: ToastService, useValue: toastMocks },
@@ -149,6 +149,40 @@ describe("VoteButtonComponent", () => {
       // BrnButton applies disabled via [attr.disabled], not the DOM property.
       expect(button.getAttribute("disabled")).not.toBeNull();
     }
+  });
+
+  it("styles both vote buttons through HlmButton (data-slot=button)", () => {
+    // Without the HlmButton import the hlmBtn attribute is inert: no padding, no focus ring.
+    const buttons = fixture.nativeElement.querySelectorAll("button");
+    expect(buttons.length).toBe(2);
+    for (const button of buttons) {
+      expect(button.getAttribute("data-slot")).toBe("button");
+    }
+  });
+
+  it("keeps the voted colour on hover, where the ghost variant's hover:text-foreground would win", async () => {
+    // ghost's hover:text-foreground ties with a voted button's hover colour on specificity, and a
+    // token such as text-destructive sorts before text-foreground, so the voted colour has to REPLACE
+    // it (HlmButton merges its class input through hlm()) or the button turns foreground under the
+    // pointer.
+    const [upvote, downvote] = fixture.nativeElement.querySelectorAll("button");
+    expect(upvote.classList.contains("hover:text-success")).toBe(false);
+    expect(upvote.classList.contains("hover:text-foreground")).toBe(true);
+
+    await asTestable(fixture).onVoteClick(1);
+    await fixture.whenStable();
+    expect(upvote.classList.contains("text-success")).toBe(true);
+    expect(upvote.classList.contains("hover:text-success")).toBe(true);
+    expect(upvote.classList.contains("hover:text-foreground")).toBe(false);
+    expect(downvote.classList.contains("hover:text-destructive")).toBe(false);
+
+    await asTestable(fixture).onVoteClick(-1);
+    await fixture.whenStable();
+    expect(downvote.classList.contains("text-destructive")).toBe(true);
+    expect(downvote.classList.contains("hover:text-destructive")).toBe(true);
+    expect(downvote.classList.contains("hover:text-foreground")).toBe(false);
+    expect(upvote.classList.contains("hover:text-success")).toBe(false);
+    expect(upvote.classList.contains("hover:text-foreground")).toBe(true);
   });
 
   it("sends the upvoteChronology mutation with the chronology id when targetType is chronology", async () => {

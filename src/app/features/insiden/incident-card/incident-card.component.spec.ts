@@ -1,8 +1,10 @@
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideZonelessChangeDetection, signal } from "@angular/core";
-import { provideMarkdown } from "ngx-markdown";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { provideRouter } from "@angular/router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../testing/graphql-selection";
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { ImageUploadService } from "../../../core/upload/image-upload.service";
@@ -48,9 +50,7 @@ function makeLinkEdge(
 }
 
 /** Field names selected on the node of INSIDEN_INCIDENTS_QUERY's nested `links(first: 10)`
- *  sub-select, read straight out of the document. The scan is brace-matched, so the sibling
- *  `cursor` / `pageInfo` selections cannot leak in, and the bare-identifier regex drops the
- *  explanatory `#` comment lines.
+ *  sub-select, parsed out of the document.
  *
  *  Why bother parsing the document instead of hand-writing a node: a fixture shaped by THIS
  *  list is exactly what the server can send back for page 1, so dropping a field from the
@@ -59,62 +59,16 @@ function makeLinkEdge(
  *  which is precisely how "page 1 labels by submission time, continuation pages by event
  *  time" stayed invisible. */
 function nestedLinksNodeSelection(): string[] {
-  const doc = INSIDEN_INCIDENTS_QUERY;
-  const linksAt = doc.indexOf("links(first: 10)");
-  if (linksAt < 0) {
-    throw new Error("INSIDEN_INCIDENTS_QUERY has no nested links(first: 10) sub-select");
-  }
-  const nodeOpen = doc.indexOf("node {", linksAt);
-  if (nodeOpen < 0) {
-    throw new Error("nested links sub-select has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(INSIDEN_INCIDENTS_QUERY, "calendarIncidents", "links", "edges", "node");
 }
 
 /** The field names selected on the node of the ROOT publicSocialMediaLinks query — the document
  *  this card's continuation pages come from, and the second half of its two-document link list.
- *  Parsed (not substring-matched) because that document explains the flat decision in a `#` comment
- *  that names `sublinks`, so a raw `toContain` would match the explanation. Duplicated from the
- *  flat tabs' specs on purpose: each flat host pins the shared document from its own suite. */
+ *  Parsed (not substring-matched) so a field name in the document's own comments or arguments
+ *  can never pass for a selection. Duplicated from the flat tabs' specs on purpose: each flat
+ *  host pins the shared document from its own suite. */
 function publicLinkNodeSelection(): string[] {
-  const doc = PUBLIC_SOCIAL_MEDIA_LINKS_QUERY;
-  const nodeOpen = doc.indexOf("node {");
-  if (nodeOpen < 0) {
-    throw new Error("PUBLIC_SOCIAL_MEDIA_LINKS_QUERY has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, "publicSocialMediaLinks", "edges", "node");
 }
 
 function makeIncident(overrides: Partial<CalendarIncident> = {}): CalendarIncident {
@@ -132,7 +86,6 @@ function makeIncident(overrides: Partial<CalendarIncident> = {}): CalendarIncide
     longTerm: false,
     inaccurate: false,
     status: "LIVE",
-    lastUpdated: "2026-08-01T09:00:00Z",
     lines: [],
     vehicles: [],
     stations: [],
@@ -364,7 +317,6 @@ describe("IncidentCardComponent chronology deletion request", () => {
             user: signal({ uid: "abcdef12-3456-7890-abcd-ef1234567890" }),
             isLoggedIn,
             isAdmin,
-            idToken: async () => "token",
           },
         },
         { provide: GraphQLClient, useValue: { request: requestMock } },
@@ -579,14 +531,19 @@ describe("IncidentCardComponent incident links", () => {
 
     await asTestableCard(fixture).loadMoreLinks();
 
-    expect(requestMock).toHaveBeenCalledWith(PUBLIC_SOCIAL_MEDIA_LINKS_QUERY, {
-      first: 10,
-      // Forwarded verbatim — the nested connection mints the same (occurredAt, id) keyset as the
-      // root query, so no re-derivation happens here (and `collapseThreads` stays unsent so the
-      // card's list is flat and complete).
-      after: "cursor-live-1",
-      incidentId: "42",
-    });
+    expect(requestMock).toHaveBeenCalledWith(
+      PUBLIC_SOCIAL_MEDIA_LINKS_QUERY,
+      {
+        first: 10,
+        // Forwarded verbatim — the nested connection mints the same (occurredAt, id) keyset as the
+        // root query, so no re-derivation happens here (and `collapseThreads` stays unsent so the
+        // card's list is flat and complete).
+        after: "cursor-live-1",
+        incidentId: "42",
+      },
+      undefined,
+      { anonymous: true },
+    );
     fixture.detectChanges();
     expect(linkLines()).toHaveLength(3);
   });
@@ -678,6 +635,36 @@ describe("IncidentCardComponent incident links", () => {
     );
   });
 
+  it("starts its continuation pages over when a list refresh hands it a new payload", async () => {
+    const withMore = () =>
+      makeIncident({
+        links: { ...linksPayload, pageInfo: { hasNextPage: true, endCursor: "cursor-live-1" } },
+      });
+    fixture.componentRef.setInput("incident", withMore());
+    await fixture.whenStable();
+    requestMock.mockResolvedValueOnce({
+      publicSocialMediaLinks: {
+        edges: [makeLinkEdge("page-2-1")],
+        pageInfo: { hasNextPage: false, endCursor: "cursor-page-2-1" },
+      },
+    });
+    await asTestableCard(fixture).loadMoreLinks();
+    fixture.detectChanges();
+    expect(linkLines()).toHaveLength(3);
+
+    // Same incident, refreshed payload: page 2 was read after the OLD first page, so it goes.
+    fixture.componentRef.setInput("incident", withMore());
+    fixture.detectChanges();
+    expect(linkLines()).toHaveLength(2);
+
+    // And the next page continues from the new payload's cursor, not page 2's.
+    requestMock.mockResolvedValueOnce({
+      publicSocialMediaLinks: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } },
+    });
+    await asTestableCard(fixture).loadMoreLinks();
+    expect(requestMock.mock.calls.at(-1)?.[1]).toMatchObject({ after: "cursor-live-1" });
+  });
+
   it("swaps the sentinel for an inline retry when a continuation page fails", async () => {
     fixture.componentRef.setInput(
       "incident",
@@ -729,8 +716,7 @@ describe("IncidentCardComponent incident links", () => {
     // This list is assembled from two documents, so "flat" has to be true of each of them — the
     // page-1 sub-select AND the root query its continuation pages come from (the same
     // two-document hazard the occurredAt/created pair already documents, one field over).
-    // Read off the documents rather than hand-copied: `PUBLIC_SOCIAL_MEDIA_LINKS_QUERY` discusses
-    // `sublinks` in a `#` comment, so a substring assertion would match the explanation.
+    // Read off the documents rather than hand-copied, so the assertion follows what they select.
     const nested = nestedLinksNodeSelection();
     expect(nested).not.toContain("sublinks");
     // The nested sub-select carries no tree field at all — not even the scalars — so a row that IS
@@ -744,6 +730,8 @@ describe("IncidentCardComponent incident links", () => {
     expect(nested).toContain("occurredAt");
     expect(nested).toContain("created");
 
+    // The continuation document names the tree scalars, but behind `$withTree`, and the card's
+    // continuation request (pinned above) sends no `withTree`, so those pages arrive without them.
     const continuation = publicLinkNodeSelection();
     expect(continuation).not.toContain("sublinks");
     expect(continuation).toContain("sublinkCount");
@@ -844,6 +832,42 @@ describe("IncidentCardComponent photo preview & inline add", () => {
     expect(fixture.nativeElement.querySelector("app-media-viewer")).toBeNull();
   });
 
+  it("closes the viewer when a list refresh replaces the payload", () => {
+    const withPhoto = () =>
+      makeIncident({ medias: [makePhoto("m1", "https://cdn.example.com/m1.jpg")] });
+    fixture.componentRef.setInput("incident", withPhoto());
+    fixture.detectChanges();
+    expandPhotos();
+    thumbnails()[0].click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("app-media-viewer")).not.toBeNull();
+
+    fixture.componentRef.setInput("incident", withPhoto());
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector("app-media-viewer")).toBeNull();
+  });
+
+  it("opens the viewer for a photo whose uploader the backend hides, with no uploader row", () => {
+    fixture.componentRef.setInput(
+      "incident",
+      makeIncident({
+        medias: [{ ...makePhoto("m1", "https://cdn.example.com/m1.jpg"), uploader: null }],
+      }),
+    );
+    fixture.detectChanges();
+    expandPhotos();
+
+    thumbnails()[0].click();
+    fixture.detectChanges();
+
+    const viewer = fixture.nativeElement.querySelector("app-media-viewer") as HTMLElement | null;
+    expect(viewer?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://cdn.example.com/m1.jpg",
+    );
+    expect(viewer?.textContent).not.toContain("Uploaded by");
+  });
+
   it("keeps Add Photo as an inline cell inside the same grid flow, not a separate section", () => {
     fixture.componentRef.setInput(
       "incident",
@@ -916,17 +940,15 @@ describe("IncidentCardComponent history line", () => {
     await TestBed.configureTestingModule({
       imports: [IncidentCardComponent],
       providers: [
+        // No provideMarkdown(): the details area renders <markdown> with the card's own
+        // MarkdownService, which is what keeps ngx-markdown out of the initial bundle.
         provideZonelessChangeDetection(),
-        // The details area renders <markdown> (the history line lives at its top), so the
-        // ngx-markdown service is needed whenever an incident has details.
-        provideMarkdown(),
         {
           provide: AuthService,
           useValue: {
             user: signal({ uid: "abcdef12" }),
             isLoggedIn,
             isAdmin: signal(false),
-            idToken: async () => "token",
           },
         },
         { provide: GraphQLClient, useValue: { request: requestMock } },
@@ -952,7 +974,7 @@ describe("IncidentCardComponent history line", () => {
     );
   }
 
-  it("fetches the latest entry lazily on expand (limit 1, id-token headers) and not before", async () => {
+  it("fetches the latest entry lazily on expand (limit 1) and not before", async () => {
     expect(requestMock).not.toHaveBeenCalled();
     expect(historyLine()).toBeNull();
 
@@ -961,7 +983,8 @@ describe("IncidentCardComponent history line", () => {
     const [query, vars, headers] = requestMock.mock.calls[0];
     expect(query).toBe(CALENDAR_INCIDENT_HISTORY_QUERY);
     expect(vars).toEqual({ id: "42", limit: 1 });
-    expect(headers).toEqual({ "firebase-auth-key": "token" });
+    // The token is the auth interceptor's: the call carries no headers.
+    expect(headers).toBeUndefined();
 
     await vi.waitFor(() => expect(historyLine()).not.toBeNull());
   });
@@ -1038,6 +1061,22 @@ describe("IncidentCardComponent history line", () => {
     expect(requestMock.mock.calls[1][1]).toEqual({ id: "99", limit: 1 });
   });
 
+  it("renders the details as markdown through the card's own MarkdownService", async () => {
+    fixture.componentRef.setInput(
+      "incident",
+      makeIncident({ hasDetails: true, details: "Signal **fault** near KL Sentral" }),
+    );
+    await fixture.whenStable();
+
+    detailsToggle()?.click();
+
+    await vi.waitFor(() =>
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector("markdown strong")?.textContent,
+      ).toBe("fault"),
+    );
+  });
+
   it("keeps the line on a same-id payload refresh (no re-fetch)", async () => {
     detailsToggle()?.click();
     await vi.waitFor(() => expect(historyLine()).not.toBeNull());
@@ -1046,5 +1085,300 @@ describe("IncidentCardComponent history line", () => {
     await fixture.whenStable();
     expect(requestMock).toHaveBeenCalledTimes(1);
     expect(historyLine()).not.toBeNull();
+  });
+});
+
+describe("IncidentCardComponent add to calendar", () => {
+  /** The `download` attribute and Blob of every anchor click, in click order. */
+  const downloads: { filename: string; blob: Blob }[] = [];
+  const urlStatics = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+  const originalStatics = {
+    create: urlStatics.createObjectURL,
+    revoke: urlStatics.revokeObjectURL,
+  };
+  let lastBlob: Blob;
+
+  /** jsdom's `Blob` has no `text()`, so read it through a `FileReader`. */
+  function readBlobText(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+  }
+
+  /** The logical lines of an iCalendar, folded lines rejoined. */
+  function icsLines(ics: string): string[] {
+    return ics
+      .replace(/\r\n[ \t]/g, "")
+      .split("\r\n")
+      .filter((line) => line !== "");
+  }
+
+  function mount(incident: CalendarIncident): ComponentFixture<IncidentCardComponent> {
+    const fixture = TestBed.createComponent(IncidentCardComponent);
+    fixture.componentRef.setInput("incident", incident);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function calendarButton(
+    fixture: ComponentFixture<IncidentCardComponent>,
+  ): HTMLButtonElement | null {
+    return (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[data-testid="add-to-calendar"]',
+    );
+  }
+
+  beforeEach(async () => {
+    downloads.length = 0;
+    urlStatics.createObjectURL = vi.fn((blob: Blob) => {
+      lastBlob = blob;
+      return "blob:fake";
+    });
+    urlStatics.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: {
+      getAttribute(name: string): string | null;
+    }) {
+      downloads.push({ filename: this.getAttribute("download") ?? "", blob: lastBlob });
+    });
+
+    await TestBed.configureTestingModule({
+      imports: [IncidentCardComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: AuthService,
+          useValue: { user: signal(null), isLoggedIn: signal(false), isAdmin: signal(false) },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => {
+    urlStatics.createObjectURL = originalStatics.create;
+    urlStatics.revokeObjectURL = originalStatics.revoke;
+    vi.restoreAllMocks();
+  });
+
+  it("offers the button to a logged-out reader, because adding to a calendar is read-only", () => {
+    const fixture = mount(makeIncident());
+
+    expect(calendarButton(fixture)).not.toBeNull();
+    expect(calendarButton(fixture)?.textContent).toContain("Add to calendar");
+  });
+
+  it("keeps the button on a host that hides the edit affordances (the console queue)", () => {
+    const fixture = TestBed.createComponent(IncidentCardComponent);
+    fixture.componentRef.setInput("incident", makeIncident());
+    fixture.componentRef.setInput("editActionEnabled", false);
+    fixture.detectChanges();
+
+    expect(calendarButton(fixture)).not.toBeNull();
+  });
+
+  it("downloads a single-event .ics named for the incident", async () => {
+    const fixture = mount(
+      makeIncident({
+        id: "42",
+        startDatetime: "2026-08-01T08:00:00",
+        endDatetime: "2026-08-01T10:00:00",
+      }),
+    );
+
+    calendarButton(fixture)?.click();
+
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]?.filename).toBe("insiden-incident-42.ics");
+    expect(downloads[0]?.blob.type).toBe("text/calendar;charset=utf-8");
+    const lines = icsLines(await readBlobText(downloads[0]?.blob as Blob));
+    expect(lines.filter((line) => line === "BEGIN:VEVENT")).toHaveLength(1);
+    expect(lines).toContain("UID:incident-42@community.mlptf.org.my");
+    expect(lines).toContain("DTSTART;TZID=Asia/Kuala_Lumpur:20260801T080000");
+    expect(lines).toContain("DTEND;TZID=Asia/Kuala_Lumpur:20260801T100000");
+    expect(lines).toContain("SUMMARY:LRT line down");
+    expect(lines).toContain("DESCRIPTION:Service suspended");
+    expect(lines).toContain("URL:https://community.mlptf.org.my/insiden/2026-08-01");
+    expect(lines).toContain("STATUS:CONFIRMED");
+  });
+
+  it("writes no end time for an ongoing incident", async () => {
+    const fixture = mount(
+      makeIncident({ startDatetime: "2026-08-01T08:00:00", endDatetime: null }),
+    );
+
+    calendarButton(fixture)?.click();
+
+    const ics = await readBlobText(downloads[0]?.blob as Blob);
+    expect(ics).not.toContain("DTEND");
+    expect(ics).toContain("DTSTART;TZID=Asia/Kuala_Lumpur:20260801T080000");
+  });
+
+  it("marks a report still awaiting approval as tentative", async () => {
+    const fixture = mount(
+      makeIncident({
+        startDatetime: "2026-08-01T08:00:00",
+        endDatetime: "2026-08-01T10:00:00",
+        status: "PENDING_APPROVAL",
+      }),
+    );
+
+    calendarButton(fixture)?.click();
+
+    expect(await readBlobText(downloads[0]?.blob as Blob)).toContain("STATUS:TENTATIVE");
+  });
+
+  it("escapes a title that would otherwise break the calendar", async () => {
+    const fixture = mount(
+      makeIncident({
+        startDatetime: "2026-08-01T08:00:00",
+        endDatetime: "2026-08-01T10:00:00",
+        title: "Kajang, Sri Petaling; delayed",
+      }),
+    );
+
+    calendarButton(fixture)?.click();
+
+    expect(icsLines(await readBlobText(downloads[0]?.blob as Blob))).toContain(
+      "SUMMARY:Kajang\\, Sri Petaling\\; delayed",
+    );
+  });
+});
+
+describe("IncidentCardComponent station badges", () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [IncidentCardComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: { user: signal(null), isLoggedIn: signal(false), isAdmin: signal(false) },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+  });
+
+  it("links each station badge to that station's page, keeping the badge look", () => {
+    const fixture = TestBed.createComponent(IncidentCardComponent);
+    fixture.componentRef.setInput(
+      "incident",
+      makeIncident({
+        stations: [
+          { id: "1", displayName: "KL Sentral" },
+          { id: "65", displayName: "Abdullah Hukum" },
+        ],
+      }),
+    );
+    fixture.detectChanges();
+
+    const badges = [
+      ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>(
+        '[data-testid="incident-station"]',
+      ),
+    ];
+    expect(badges.map((badge) => [badge.textContent?.trim(), badge.getAttribute("href")])).toEqual([
+      ["KL Sentral", "/station/1"],
+      ["Abdullah Hukum", "/station/65"],
+    ]);
+    expect(badges.every((badge) => badge.tagName === "A")).toBe(true);
+    expect(badges.every((badge) => badge.getAttribute("data-slot") === "badge")).toBe(true);
+    expect(badges[0]?.classList.contains("border-border")).toBe(true);
+  });
+});
+
+// An incident's naive start and end are Kuala Lumpur wall time and "now" is a real instant. Parsed
+// in the process zone, the live "Ongoing for" timer was off by that zone's distance from +08:00
+// (7 h too long on UTC for a start an hour ago), and "Lasted" by an hour when the rider's own zone
+// changed its clock between the two times: New York is the zone that does.
+const CARD_ZONES = [...SPEC_ZONES, "America/New_York"] as const;
+const OFFSET_MINUTES: Record<(typeof CARD_ZONES)[number], number> = {
+  UTC: 0,
+  "Asia/Kuala_Lumpur": -480,
+  "America/New_York": 240,
+};
+
+describe.each(CARD_ZONES)("IncidentCardComponent times in %s", (tz) => {
+  let fixture: ComponentFixture<IncidentCardComponent>;
+
+  beforeEach(async () => {
+    vi.stubEnv("TZ", tz);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await TestBed.configureTestingModule({
+      imports: [IncidentCardComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        {
+          provide: AuthService,
+          useValue: { user: signal(null), isLoggedIn: signal(false), isAdmin: signal(false) },
+        },
+        { provide: GraphQLClient, useValue: { request: vi.fn().mockResolvedValue({}) } },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(IncidentCardComponent);
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  /** The text of the first element that starts with `prefix` ("Lasted", "Ongoing for"). */
+  function lineStartingWith(prefix: string): string | undefined {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("div, span"))
+      .map((element) => element.textContent?.trim() ?? "")
+      .find((text) => text.startsWith(prefix));
+  }
+
+  /** Renders an unresolved incident and lets the live timer take its first reading. */
+  async function renderOngoing(startDatetime: string): Promise<void> {
+    fixture.componentRef.setInput("incident", makeIncident({ startDatetime, endDatetime: null }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  it("runs in the zone it names", () => {
+    // Guards the matrix itself: a stubbed TZ that never reached Date would test one zone twice.
+    expect(new Date(Date.UTC(2026, 9, 1)).getTimezoneOffset()).toBe(OFFSET_MINUTES[tz]);
+  });
+
+  it("counts 'Ongoing for' from the Kuala Lumpur start", async () => {
+    // 10:00 MYT on the 24th is 02:00 UTC: read in UTC the 09:00 start is 7 h in the future.
+    vi.setSystemTime(mytInstant("2026-10-24", "10:00:00"));
+
+    await renderOngoing(naiveMyt("2026-10-24", "09:00:00"));
+
+    expect(lineStartingWith("Ongoing for")).toBe("Ongoing for 1 hour");
+  });
+
+  it("counts 'Ongoing for' from a start that carries its own zone", async () => {
+    vi.setSystemTime(mytInstant("2026-10-24", "10:00:00"));
+
+    await renderOngoing("2026-10-24T01:00:00Z");
+
+    expect(lineStartingWith("Ongoing for")).toBe("Ongoing for 1 hour");
+  });
+
+  it("measures 'Lasted' in Kuala Lumpur time, which has no DST", () => {
+    // 14 days in Kuala Lumpur; 14 days and an hour on a New York clock, which fell back on 1 Nov.
+    fixture.componentRef.setInput(
+      "incident",
+      makeIncident({
+        startDatetime: naiveMyt("2026-10-20", "10:00:00"),
+        endDatetime: naiveMyt("2026-11-03", "10:00:00"),
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(lineStartingWith("Lasted")).toBe("Lasted 14 days");
   });
 });

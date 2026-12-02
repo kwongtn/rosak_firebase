@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, output, signal } from "@angular/core";
 import { AuthService } from "../../../core/auth/auth.service";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
+import { HlmButton } from "../../../ui/button/button";
 import { ToastService } from "../../../ui/toast/toast.service";
 import {
   DOWNVOTE_SOCIAL_MEDIA_LINK_MUTATION,
@@ -67,9 +68,11 @@ import {
  */
 @Component({
   selector: "app-vote-button",
-  imports: [],
+  imports: [HlmButton],
   template: `
     <div class="group/vote flex items-center gap-0.5" [attr.aria-label]="ariaLabel()">
+      <!-- [class] feeds HlmButton's class input, which merges through hlm(): the voted colour
+           replaces the ghost variant's hover:text-foreground instead of tying with it. -->
       <button
         hlmBtn
         variant="ghost"
@@ -77,7 +80,7 @@ import {
         type="button"
         aria-label="Upvote"
         [attr.aria-pressed]="state().userVote === 1"
-        [class.text-green-600]="state().userVote === 1"
+        [class]="state().userVote === 1 ? 'text-success hover:text-success' : ''"
         [disabled]="!auth.isLoggedIn() || isVoting()"
         (click)="onVoteClick(1)"
       >
@@ -110,7 +113,7 @@ import {
         type="button"
         aria-label="Downvote"
         [attr.aria-pressed]="state().userVote === -1"
-        [class.text-red-600]="state().userVote === -1"
+        [class]="state().userVote === -1 ? 'text-destructive hover:text-destructive' : ''"
         [disabled]="!auth.isLoggedIn() || isVoting()"
         (click)="onVoteClick(-1)"
       >
@@ -241,8 +244,6 @@ export class VoteButtonComponent {
    * response is read in one place instead of three near-identical `await`s. `as const` is
    * what keeps `field` a literal union instead of widening to `string`. */
   private async requestVote(target: VoteValue): Promise<VoteAcknowledgement | null> {
-    const idToken = await this.auth.idToken();
-    const headers: Record<string, string> = idToken ? { "firebase-auth-key": idToken } : {};
     if (this.targetType() === "chronology") {
       const [mutation, field] =
         target === 1
@@ -253,7 +254,7 @@ export class VoteButtonComponent {
       const data = await this.graphql.request<
         ChronologyVoteMutationData,
         ChronologyVoteMutationVars
-      >(mutation, { chronologyId: this.incidentId() }, headers);
+      >(mutation, { chronologyId: this.incidentId() });
       return data[field] ?? null;
     }
     if (this.targetType() === "link") {
@@ -266,7 +267,6 @@ export class VoteButtonComponent {
       const data = await this.graphql.request<SocialMediaLinkVoteData, SocialMediaLinkVoteVars>(
         mutation,
         { id: this.incidentId() },
-        headers,
       );
       return data[field] ?? null;
     }
@@ -276,11 +276,9 @@ export class VoteButtonComponent {
         : target === -1
           ? ([DOWNVOTE_MUTATION, "downvote"] as const)
           : ([REMOVE_VOTE_MUTATION, "removeVote"] as const);
-    const data = await this.graphql.request<VoteMutationData, VoteMutationVars>(
-      mutation,
-      { incidentId: this.incidentId() },
-      headers,
-    );
+    const data = await this.graphql.request<VoteMutationData, VoteMutationVars>(mutation, {
+      incidentId: this.incidentId(),
+    });
     return data[field] ?? null;
   }
 }

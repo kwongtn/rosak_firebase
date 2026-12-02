@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
+import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
@@ -55,7 +56,7 @@ describe("LineStatusReportsComponent", () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [LineStatusReportsComponent],
-      providers: [provideZonelessChangeDetection(), provideHttpClientTesting()],
+      providers: [provideZonelessChangeDetection(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
@@ -292,29 +293,41 @@ describe("LineStatusReportsComponent", () => {
     const chips = [...(strip as HTMLElement).querySelectorAll('[data-slot="badge"]')].map(
       (chip) => chip.textContent?.replace(/\s+/g, " ").trim() ?? "",
     );
-    // KLCC 3, then the single-report stations by name so the strip is stable between reads.
-    expect(chips).toEqual(["KLCC 3", "Bukit Jalil 1", "Masjid Jamek 1", "Sri Petaling 1"]);
+    // KLCC 3, then the single-report stations by name so the strip is stable between reads. The
+    // hidden word after the count is part of each link's name, so a screen reader hears a count of
+    // reports, in the singular for one.
+    expect(chips).toEqual([
+      "KLCC 3 reports",
+      "Bukit Jalil 1 report",
+      "Masjid Jamek 1 report",
+      "Sri Petaling 1 report",
+    ]);
+    expect(
+      [...(strip as HTMLElement).querySelectorAll('[data-testid="station-strip-count"]')].map(
+        (count) => count.textContent?.trim(),
+      ),
+    ).toEqual(["3", "1", "1", "1"]);
+    expect(
+      [...(strip as HTMLElement).querySelectorAll(".sr-only")].map((word) => word.textContent),
+    ).toEqual([" reports", " report", " report", " report"]);
+    // Each chip opens its station's page. Display names are unique in the backend (a DB
+    // constraint), so the three KLCC reports are one station and its chip links to s1.
+    expect(
+      [...(strip as HTMLElement).querySelectorAll('[data-testid="station-strip-link"]')].map(
+        (chip) => [chip.tagName, chip.getAttribute("href")],
+      ),
+    ).toEqual([
+      ["A", "/station/s1"],
+      ["A", "/station/s3"],
+      ["A", "/station/s2"],
+      ["A", "/station/s4"],
+    ]);
     // It answers WHERE, which the list itself cannot at a glance — so it sits above the list.
     expect(
       (strip as HTMLElement).compareDocumentPosition(
         root.querySelector('[data-testid="line-status-reports-scroll"]') as Node,
       ),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-
-  it("groups two station rows sharing a display name into one chip", async () => {
-    const fixture = render(true);
-    await flushReports(fixture, [
-      report("r1", [{ id: "s1", displayName: "KLCC" }]),
-      report("r2", [{ id: "s2", displayName: "KLCC" }]),
-    ]);
-
-    const root = fixture.nativeElement as HTMLElement;
-    // Display name is what the reader sees in the rows and what the chip prints, so two rows with
-    // the same name are one place as far as this surface is concerned.
-    const chips = [...root.querySelectorAll('[data-testid="station-strip"] [data-slot="badge"]')];
-    expect(chips).toHaveLength(1);
-    expect(chips[0]?.textContent?.replace(/\s+/g, " ").trim()).toBe("KLCC 2");
   });
 
   it("hides the strip entirely when no loaded report names a station", async () => {

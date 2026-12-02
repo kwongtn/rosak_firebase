@@ -1,43 +1,23 @@
-import { provideZonelessChangeDetection } from "@angular/core";
+import { ApplicationRef, provideZonelessChangeDetection } from "@angular/core";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Router, provideRouter } from "@angular/router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { selectedUnder } from "../../../../../testing/graphql-selection";
 import { AuthService } from "../../../../core/auth/auth.service";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import { PublicSocialMediaLinksQueryData } from "../../../insiden/data/social-links.queries";
 import { LinkCardComponent } from "../../../insiden/link-card/link-card.component";
 import { SituasiSectionComponent } from "./situasi-section.component";
 
-/** The field names selected on the `node { … }` block of the links document this panel sends, read
- *  out of that document rather than hand-copied or imported: its `#` comment block discusses
- *  `sublinks` in prose, so a substring assertion could not tell a comment from a selection.
- *  Brace-matching the node block and keeping only bare identifiers drops the comments and the
- *  sibling `cursor`/`pageInfo` selections. Duplicated from the /insiden tab's spec on purpose —
- *  each flat host pins the same shared document from its own suite. */
+/** The field names selected on the `node { … }` block of the links document this panel sends,
+ *  parsed out of that document rather than hand-copied or imported, so a field named in its own
+ *  comments or arguments cannot pass for a selection. Duplicated from the /insiden tab's spec on
+ *  purpose — each flat host pins the same shared document from its own suite. */
 function nodeSelectionOf(doc: string): string[] {
-  const nodeOpen = doc.indexOf("node {");
-  if (nodeOpen < 0) {
-    throw new Error("the links query has no node selection");
-  }
-  const bodyStart = nodeOpen + "node {".length;
-  let depth = 1;
-  let cursor = bodyStart;
-  while (cursor < doc.length && depth > 0) {
-    const ch = doc[cursor];
-    if (ch === "{") {
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-    }
-    cursor++;
-  }
-  return doc
-    .slice(bodyStart, cursor - 1)
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(line));
+  return selectedUnder(doc, "publicSocialMediaLinks", "edges", "node");
 }
 
 interface TestableSituasiSection {
@@ -95,14 +75,10 @@ describe("SituasiSectionComponent vote overlay", () => {
     fixture = TestBed.createComponent(SituasiSectionComponent);
     fixture.componentRef.setInput("lineId", "L1");
     fixture.detectChanges();
+    // The hosted link sheet stays closed, and its form (with the reference read it starts) waits
+    // behind `@defer` until it opens — so only the section's own links read is in flight, and
+    // `afterEach`'s `verify()` fails if a closed sheet starts another.
     TestBed.tick();
-    // The hosted link sheet's form loads the reference (line/station/category) options even while
-    // the sheet is closed — flush it alongside the section's own links read.
-    httpMock
-      .match((r) => r.method === "POST" && r.body.query.includes("InsidenReferenceData"))
-      .forEach((request) =>
-        request.flush({ data: { lines: [], stations: [], calendarIncidentCategories: [] } }),
-      );
   });
 
   afterEach(() => {
@@ -197,22 +173,129 @@ describe("SituasiSectionComponent vote overlay", () => {
     expect(root.querySelectorAll("app-link-card")).toHaveLength(1);
   });
 
-  it("does not select sublinks: a flat per-line list must not offer an expansion", async () => {
+  it("does not select sublinks or ask for the tree: a flat per-line list must not offer an expansion", async () => {
     // Read off the document this panel actually SENDS, so adding the nested selection to the
-    // shared query turns this red before a chip could ever render. The scalar tree fields stay
-    // selected as plain facts on a row; the LIST, and with it every expansion affordance, must not
-    // follow them in.
+    // shared query turns this red before a chip could ever render. The scalar tree fields are named
+    // in that document behind `$withTree`, which only My Links passes: this panel leaves it out, so
+    // its rows arrive without them, and the LIST, and with it every expansion affordance, must not
+    // follow.
     const req = httpMock.expectOne(
       (r) => r.method === "POST" && r.body.query.includes("PublicSocialMediaLinks"),
     );
     const selected = nodeSelectionOf(req.request.body.query);
 
     expect(selected).not.toContain("sublinks");
-    expect(selected).toContain("parentId");
-    expect(selected).toContain("isThreadRoot");
-    expect(selected).toContain("sublinkCount");
+    expect(req.request.body.variables.withTree).toBeUndefined();
 
     req.flush({ data: linksData([]) });
     await fixture.whenStable();
+  });
+});
+
+describe("SituasiSectionComponent polling", () => {
+  let httpMock: HttpTestingController;
+  let routerUrl: string;
+
+  const isLinksRequest = (r: { method: string; body: { query: string } | null }): boolean =>
+    r.method === "POST" && !!r.body?.query.includes("PublicSocialMediaLinks");
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await TestBed.configureTestingModule({
+      imports: [SituasiSectionComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        {
+          provide: AuthService,
+          useValue: { isLoggedIn: () => false, isAdmin: () => false, user: () => null },
+        },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+    httpMock = TestBed.inject(HttpTestingController);
+    routerUrl = "/spotting/4/details/situasi";
+    vi.spyOn(TestBed.inject(Router), "url", "get").mockImplementation(() => routerUrl);
+    const fixture = TestBed.createComponent(SituasiSectionComponent);
+    fixture.componentRef.setInput("lineId", "4");
+    fixture.detectChanges();
+    TestBed.tick();
+    httpMock.expectOne(isLinksRequest).flush({ data: linksData([]) });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    httpMock.verify();
+  });
+
+  it("skips the beat while another line's details page is on screen, and polls again on its own", () => {
+    // A kept-alive details page for line 4 still has this timer while line 6 is shown.
+    routerUrl = "/spotting/6/details/situasi";
+    vi.advanceTimersByTime(30_000);
+    TestBed.tick();
+    httpMock.expectNone(isLinksRequest);
+
+    routerUrl = "/spotting/4/details/situasi";
+    vi.advanceTimersByTime(30_000);
+    TestBed.tick();
+    httpMock.expectOne(isLinksRequest).flush({ data: linksData([]) });
+  });
+});
+
+describe("SituasiSectionComponent (kept alive behind other pages)", () => {
+  it("reads again only for the line whose details page is shown again", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SituasiSectionComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: "**", children: [] }]),
+        {
+          provide: AuthService,
+          useValue: { isLoggedIn: () => false, isAdmin: () => false, user: () => null },
+        },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
+      ],
+    }).compileComponents();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
+    const linksReads = (lineId: string) =>
+      httpMock.match(
+        (r) =>
+          r.method === "POST" &&
+          r.body.query.includes("PublicSocialMediaLinks") &&
+          r.body.variables.lineId === lineId,
+      );
+
+    // Two details pages that the router keeps after navigation: both hear every navigation.
+    for (const lineId of ["4", "6"]) {
+      const fixture = TestBed.createComponent(SituasiSectionComponent);
+      fixture.componentRef.setInput("lineId", lineId);
+      fixture.detectChanges();
+    }
+    TestBed.tick();
+    for (const lineId of ["4", "6"]) {
+      linksReads(lineId)[0].flush({ data: linksData([]) });
+    }
+    await TestBed.inject(ApplicationRef).whenStable();
+    // The first navigation each page sees is its own creation.
+    await router.navigateByUrl("/spotting/4/details/situasi");
+    await router.navigateByUrl("/elsewhere");
+
+    await router.navigateByUrl("/spotting/6/details/situasi");
+    TestBed.tick();
+    expect(linksReads("4")).toHaveLength(0);
+    linksReads("6")[0].flush({ data: linksData([]) });
+
+    // Line 6's details are another line's, not this one's own route, so this is a return for line 4.
+    await router.navigateByUrl("/spotting/4/details/situasi");
+    TestBed.tick();
+    expect(linksReads("6")).toHaveLength(0);
+    const returned = linksReads("4");
+    expect(returned).toHaveLength(1);
+    returned[0].flush({ data: linksData([]) });
+    await TestBed.inject(ApplicationRef).whenStable();
+    httpMock.verify();
   });
 });

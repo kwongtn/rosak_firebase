@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { downloadCsv, toCsv } from "./csv.util";
+import {
+  downloadCsv,
+  downloadIcs,
+  downloadText,
+  neutralizeSpreadsheetFormula,
+  toCsv,
+} from "./csv.util";
 
 /**
  * The exact bytes a spreadsheet receives, with every line break spelled out.
@@ -68,6 +74,12 @@ describe("csv.util: toCsv", () => {
     expect(visible(csv)).toBe('title<CRLF>"carriage<CRLF>return"<CRLF>');
   });
 
+  it("quotes a value containing a bare CR, which some readers treat as a row break", () => {
+    const csv = toCsv(["title"], [{ title: "old\rmac" }]);
+
+    expect(visible(csv)).toBe('title<CRLF>"old<CR>mac"<CRLF>');
+  });
+
   it("leaves an ordinary value unquoted", () => {
     // Quoting everything is valid CSV and unreadable in a diff; the escaping must be minimal.
     expect(toCsv(["code"], [{ code: "K10" }])).toBe("code\r\nK10\r\n");
@@ -99,6 +111,44 @@ describe("csv.util: toCsv", () => {
 
   it("keeps a negative number's sign intact (no quoting, no abs)", () => {
     expect(toCsv(["delta"], [{ delta: -12 }])).toBe("delta\r\n-12\r\n");
+  });
+});
+
+describe("csv.util: neutralizeSpreadsheetFormula", () => {
+  it.each([
+    ['=HYPERLINK("http://evil.test","click")'],
+    ["+1+1"],
+    ["-2+3"],
+    ["@SUM(A1:A9)"],
+    ["  =1+1"],
+    ["\t=1+1"],
+    ["\r=1+1"],
+  ])("defuses text that a spreadsheet would run as a formula: %j", (text) => {
+    expect(neutralizeSpreadsheetFormula(text)).toBe(`'${text}`);
+  });
+
+  it("leaves ordinary text untouched", () => {
+    expect(neutralizeSpreadsheetFormula("Signal failure")).toBe("Signal failure");
+    expect(neutralizeSpreadsheetFormula("")).toBe("");
+    // A trigger character in the MIDDLE of a value is inert.
+    expect(neutralizeSpreadsheetFormula("Delay - KJL = slow @ 8am")).toBe(
+      "Delay - KJL = slow @ 8am",
+    );
+  });
+
+  it("survives toCsv as one quoted-if-needed cell, so the apostrophe is the only change", () => {
+    const csv = toCsv(["title"], [{ title: neutralizeSpreadsheetFormula('=SUM(1,2) "x"') }]);
+
+    expect(visibleRows(csv)).toEqual(["title", `"'=SUM(1,2) ""x"""`, ""]);
+  });
+
+  it("is opt-in: toCsv alone does not rewrite a cell, so a negative number stays a number", () => {
+    expect(visibleRows(toCsv(["delta"], [{ delta: -5 }, { delta: "-5" }]))).toEqual([
+      "delta",
+      "-5",
+      "-5",
+      "",
+    ]);
   });
 });
 
@@ -148,6 +198,78 @@ describe("csv.util: downloadCsv", () => {
 
   it("is a no-op on the server, where there is no document to click", () => {
     downloadCsv("lines.csv", "a\r\n", false);
+
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(clicked).toEqual([]);
+  });
+});
+
+/** The text a Blob holds. jsdom's `Blob` has no `text()`, so read it through a `FileReader`. */
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
+describe("csv.util: downloadText / downloadIcs", () => {
+  /** The `download` attribute of every anchor that was clicked, in click order. */
+  const clicked: string[] = [];
+  let createObjectURL: ReturnType<typeof vi.fn>;
+  let revokeObjectURL: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    clicked.length = 0;
+    createObjectURL = vi.fn(() => "blob:fake");
+    revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: {
+      getAttribute(name: string): string | null;
+    }) {
+      clicked.push(this.getAttribute("download") ?? "");
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("downloadText downloads the text under the given filename and media type", async () => {
+    downloadText("notes.txt", "hello\r\nworld", "text/plain;charset=utf-8", true);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const [blobArg] = createObjectURL.mock.calls[0];
+    expect((blobArg as Blob).type).toBe("text/plain;charset=utf-8");
+    expect(await readBlobText(blobArg as Blob)).toBe("hello\r\nworld");
+    expect(clicked).toEqual(["notes.txt"]);
+    expect(document.querySelectorAll("a[download]")).toHaveLength(0);
+  });
+
+  it("downloadIcs sends the calendar as text/calendar, byte for byte", async () => {
+    const ics = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+
+    downloadIcs("insiden-2026-10.ics", ics, true);
+
+    const [blobArg] = createObjectURL.mock.calls[0];
+    expect((blobArg as Blob).type).toBe("text/calendar;charset=utf-8");
+    expect(await readBlobText(blobArg as Blob)).toBe(ics);
+    expect(clicked).toEqual(["insiden-2026-10.ics"]);
+  });
+
+  it("revokes the object URL on the NEXT tick, as downloadCsv does", async () => {
+    downloadIcs("a.ics", "x", true);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake");
+  });
+
+  it("is a no-op on the server for both helpers", () => {
+    downloadText("a.txt", "x", "text/plain", false);
+    downloadIcs("a.ics", "x", false);
 
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(clicked).toEqual([]);

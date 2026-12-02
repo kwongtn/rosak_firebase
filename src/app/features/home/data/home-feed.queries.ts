@@ -1,10 +1,12 @@
 /**
- * GraphQL document + hand-written types for the public feed connection (keyset paginated).
- * Field names are copied verbatim from the deployed Strawberry schema. Split out of the
- * former monolithic `home.queries.ts`; the node/tree types it returns live in
- * `home-feed-items.ts` because FEED_QUERY's document is itself the bulk of the selection.
+ * GraphQL documents + hand-written types for the public feed connection (keyset paginated): the
+ * feed's own `FEED_QUERY` and the Pro dashboard's slim `OFFICIAL_NOTICES_QUERY`. Field names are
+ * copied verbatim from the deployed Strawberry schema. Split out of the former monolithic
+ * `home.queries.ts`; the node/tree types `FEED_QUERY` returns live in `home-feed-items.ts` because
+ * its document is itself the bulk of the selection.
  */
 
+import { gql } from "../../../core/graphql/gql";
 import type { FeedLinkEdge, FeedLinkPageInfo } from "./home-feed-items";
 import type { SocialMediaLinkStatus } from "./home.queries";
 
@@ -12,7 +14,7 @@ import type { SocialMediaLinkStatus } from "./home.queries";
  * publicSocialMediaLinks — the public feed (keyset paginated)
  * ---------------------------------------------------------------------- */
 
-export const FEED_QUERY = /* GraphQL */ `
+export const FEED_QUERY = gql`
   query Feed(
     $first: Int!
     $after: String
@@ -41,7 +43,6 @@ export const FEED_QUERY = /* GraphQL */ `
         node {
           id
           url
-          normalizedUrl
           title
           created
           # When the linked event HAPPENED, as opposed to created above ("when
@@ -75,8 +76,7 @@ export const FEED_QUERY = /* GraphQL */ `
           # braces.
           #
           # Every level selects what the card renders for a CHILD: the same fields
-          # the root node selects minus normalizedUrl (nothing renders it — see
-          # FeedLinkSublink), and that includes the three scalar tree fields. The
+          # the root node selects, and that includes the three scalar tree fields. The
           # tree scalars are NOT optional-at-depth: a child that has children of its
           # own is itself the head of a nested conversation, and the in-card
           # affordance reads sublinkCount, so a level that omitted it could not be
@@ -388,4 +388,80 @@ interface FeedLinkConnection {
   edges: FeedLinkEdge[];
   pageInfo: FeedLinkPageInfo;
   totalCount: number;
+}
+
+/* ---------------------------------------------------------------------- *
+ * publicSocialMediaLinks — the Pro dashboard's official-notices archive
+ * ---------------------------------------------------------------------- */
+
+/**
+ * The official-notices widget's own document: the operator's posts and nothing else.
+ *
+ * 🔴 **The backend narrows it** (`automatedOnly: true`, i.e. `is_automated`, applied after the
+ * moderation gates and before the collapse, the count and the cursor), so a busy week of community
+ * links cannot push the official posts out of a newest-N window that the browser then filtered, and
+ * the page carries only rows the widget draws. The browser-side `isAutomated === true` filter this
+ * replaces read 50 full conversation trees to keep four.
+ *
+ * The selection is what the widget renders, field for field: the headline, the link out, the event
+ * time and the line chips. No conversation tree, votes or edit tags, and no `pageInfo` /
+ * `totalCount` either, because the widget has no pager. It is a document of its own rather than
+ * `FEED_QUERY` with different variables, so it carries none of the feed's selection obligations
+ * (the vote overlay's id set, the edit sheet's round-trip tags): the panel draws no votes and no
+ * edit affordance.
+ *
+ * `$automatedOnly` is a nullable variable into a `Boolean! = false` argument, like the feed's own
+ * flags: legal because the argument has a default, and `OFFICIAL_NOTICES_VARS` always sends a value.
+ */
+export const OFFICIAL_NOTICES_QUERY = gql`
+  query OfficialNotices(
+    $first: Int!
+    $status: SocialMediaLinkStatus
+    $collapseThreads: Boolean
+    $automatedOnly: Boolean
+  ) {
+    publicSocialMediaLinks(
+      first: $first
+      status: $status
+      collapseThreads: $collapseThreads
+      automatedOnly: $automatedOnly
+    ) {
+      edges {
+        node {
+          id
+          url
+          title
+          occurredAt
+          lines {
+            id
+            code
+          }
+        }
+      }
+    }
+  }
+`;
+
+/** The variables `OFFICIAL_NOTICES_QUERY` is sent with. All four are required: there is exactly one
+ * variables object (`OFFICIAL_NOTICES_VARS`), and the argument is non-null on the backend, so an
+ * explicit `null` would fail the whole operation. */
+export interface OfficialNoticesQueryVars {
+  first: number;
+  status: SocialMediaLinkStatus;
+  collapseThreads: boolean;
+  automatedOnly: boolean;
+}
+
+/** One official post, as selected by `OFFICIAL_NOTICES_QUERY`: exactly what the widget draws. */
+export interface OfficialNotice {
+  id: string;
+  url: string;
+  title: string;
+  /** When the post HAPPENED (naive Kuala Lumpur wall time), never `created`. */
+  occurredAt: string;
+  lines: Array<{ id: string; code: string }>;
+}
+
+export interface OfficialNoticesQueryData {
+  publicSocialMediaLinks: { edges: Array<{ node: OfficialNotice }> };
 }

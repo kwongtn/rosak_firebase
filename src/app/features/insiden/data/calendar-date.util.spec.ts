@@ -1,5 +1,14 @@
-import { calendarMonthRange, dateKeyOf, incidentCoversDate } from "./calendar-date.util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { klDateKey } from "../../../core/time/kl-date";
+import {
+  CALENDAR_WINDOW_PAD_DAYS,
+  calendarMonthRange,
+  dateKeyOf,
+  incidentCoversDate,
+} from "./calendar-date.util";
 import { CalendarIncident } from "./insiden.queries";
+import { mytInstant, naiveMyt, SPEC_ZONES } from "../../../../testing/naive-myt";
 
 function createMockIncident(
   startDatetime: string,
@@ -17,7 +26,6 @@ function createMockIncident(
     impactFactor: 1,
     longTerm: false,
     inaccurate: false,
-    lastUpdated: "2026-03-01T00:00:00Z",
     lines: [],
     vehicles: [],
     stations: [],
@@ -38,6 +46,14 @@ describe("calendarMonthRange", () => {
     ["2025-02", "2025-01-18", "2025-03-14"],
   ])("pads %s by exactly fourteen days on either side", (month, start, end) => {
     expect(calendarMonthRange(month)).toEqual({ start, end });
+  });
+
+  it("pads by CALENDAR_WINDOW_PAD_DAYS, the figure the page's scope note quotes", () => {
+    expect(CALENDAR_WINDOW_PAD_DAYS).toBe(14);
+    // 2026-09: the 1st minus the pad, and the day after the last day plus the pad.
+    const { start, end } = calendarMonthRange("2026-09");
+    expect(start).toBe(dateKeyOf(new Date(Date.UTC(2026, 8, 1 - CALENDAR_WINDOW_PAD_DAYS))));
+    expect(end).toBe(dateKeyOf(new Date(Date.UTC(2026, 9, CALENDAR_WINDOW_PAD_DAYS))));
   });
 });
 
@@ -116,5 +132,48 @@ describe("incidentCoversDate", () => {
       expect(incidentCoversDate(incident, "2026-06-01")).toBe(true);
       expect(incidentCoversDate(incident, "2026-06-02")).toBe(false);
     });
+  });
+});
+
+describe.each(SPEC_ZONES)("the API's naive times across 00:00-08:00 Kuala Lumpur, in %s", (tz) => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", tz);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 05:23 MYT on 1 October, which is still 30 September (21:23) in UTC.
+    vi.setSystemTime(mytInstant("2026-10-01", "05:23:15"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it("puts an incident on the Malaysian day of its naive start and end", () => {
+    const lastSecond = createMockIncident(
+      naiveMyt("2026-09-30", "23:59:59"),
+      naiveMyt("2026-10-01", "00:00:00"),
+    );
+    const earlyMorning = createMockIncident(naiveMyt("2026-10-01", "05:23:15", 833490), null);
+
+    expect(incidentCoversDate(lastSecond, "2026-09-30")).toBe(true);
+    expect(incidentCoversDate(lastSecond, "2026-10-01")).toBe(true);
+    expect(incidentCoversDate(lastSecond, "2026-10-02")).toBe(false);
+    expect(incidentCoversDate(earlyMorning, "2026-09-30")).toBe(false);
+    expect(incidentCoversDate(earlyMorning, "2026-10-01")).toBe(true);
+  });
+
+  it("finds an incident from 05:23 on Today, the Kuala Lumpur day, and its month's window", () => {
+    const today = klDateKey();
+    const earlyMorning = createMockIncident(naiveMyt("2026-10-01", "05:23:15", 833490), null);
+
+    expect(today).toBe("2026-10-01");
+    expect(incidentCoversDate(earlyMorning, today)).toBe(true);
+    expect(calendarMonthRange(today.slice(0, 7))).toEqual({
+      start: "2026-09-17",
+      end: "2026-11-14",
+    });
+    // Why dateKeyOf must never be handed the clock: it is still the 30th in UTC, which would open
+    // September and miss the incident.
+    expect(dateKeyOf(new Date())).toBe("2026-09-30");
+    expect(incidentCoversDate(earlyMorning, dateKeyOf(new Date()))).toBe(false);
   });
 });

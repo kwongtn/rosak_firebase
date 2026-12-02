@@ -3,8 +3,10 @@ import { LineDetailsPage } from "./line-details.page";
 import { provideRouter } from "@angular/router";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SpottingFleetStore } from "../data/spotting-fleet.store";
 import { SpottingLinesStore } from "../data/spotting-lines.store";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
+import { mytInstant, SPEC_ZONES } from "../../../../testing/naive-myt";
 
 const LINE = { id: "1", code: "L1", displayName: "Line 1", status: "ACTIVE" as const };
 const VEHICLE_TYPE = {
@@ -70,6 +72,11 @@ describe("LineDetailsPage (mobile activity bar)", () => {
   let fixture: ComponentFixture<LineDetailsPage>;
   let component: LineDetailsPage;
   let httpMock: HttpTestingController;
+  /** What the yearly `LineSpottingBounds` read answers, and the query text it was asked with. */
+  let boundsRows: Array<{ dateKey: string }> = [];
+  let boundsQueries: string[] = [];
+  /** How many fleet reads the page's own requests added, which `drain` answers. */
+  let fleetRequestsAnswered: number;
 
   async function drain(): Promise<void> {
     for (let i = 0; i < 10; i++) {
@@ -83,11 +90,13 @@ describe("LineDetailsPage (mobile activity bar)", () => {
           return;
         }
         if (q.includes("VehicleTypesByLine")) {
+          fleetRequestsAnswered++;
           r.flush({ data: { vehicleTypes: [VEHICLE_TYPE] } });
           return;
         }
         if (q.includes("LineSpottingBounds")) {
-          r.flush({ data: { lines: [{ id: "1", vehicleSpottingTrends: [] }] } });
+          boundsQueries.push(q);
+          r.flush({ data: { lines: [{ id: "1", vehicleSpottingTrends: boundsRows }] } });
           return;
         }
         if (q.includes("LineSpottingGrid")) {
@@ -101,7 +110,9 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     }
   }
 
-  async function render(mobile: boolean): Promise<void> {
+  /** `fleetLoaded` has another page (the overview) load line 1's fleet read before this one opens. */
+  async function render(mobile: boolean, fleetLoaded = false): Promise<void> {
+    fleetRequestsAnswered = 0;
     FakeIntersectionObserver.instances = [];
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     stubMatchMedia(!mobile);
@@ -117,6 +128,15 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
+    if (fleetLoaded) {
+      TestBed.inject(SpottingFleetStore).forLine("1");
+      TestBed.tick();
+      httpMock
+        .expectOne((r) => String(r.body?.query).includes("VehicleTypesByLine"))
+        .flush({ data: { vehicleTypes: [VEHICLE_TYPE] } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    }
     fixture = TestBed.createComponent(LineDetailsPage);
     component = fixture.componentInstance;
     fixture.componentRef.setInput("lineId", "1");
@@ -135,7 +155,49 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     httpMock.verify();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
     FakeIntersectionObserver.instances = [];
+    boundsRows = [];
+    boundsQueries = [];
+  });
+
+  describe("month navigation bounds", () => {
+    /** «« 3mo, « 1mo, 1mo », 3mo »» in display order. */
+    function monthButtons(): HTMLButtonElement[] {
+      const host = fixture.nativeElement as HTMLElement;
+      return Array.from(
+        host.querySelectorAll<HTMLButtonElement>('[data-testid="details-month-nav"] button'),
+      );
+    }
+
+    beforeEach(() => {
+      // Only Date: the window ends at "today", March 2026, so it shows January to March.
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 2, 15)) });
+    });
+
+    it("asks for the line's history by year, not one row per vehicle per month", async () => {
+      await render(false);
+
+      expect(boundsQueries).toHaveLength(1);
+      expect(boundsQueries[0]).toContain("dateGroup: YEAR");
+    });
+
+    it("stops going back at January of the earliest year with data", async () => {
+      // The window shows February to April 2025: one month back reaches January 2025, three do not.
+      // A later boundary month (say June) would disable the one-month button too.
+      vi.setSystemTime(new Date(Date.UTC(2025, 3, 15)));
+      boundsRows = [{ dateKey: "2025" }];
+      await render(false);
+
+      expect(monthButtons().map((b) => b.disabled)).toEqual([true, false, true, true]);
+    });
+
+    it("reads the minimum year whatever the row order", async () => {
+      boundsRows = [{ dateKey: "2026" }, { dateKey: "2025" }, { dateKey: "2026" }];
+      await render(false);
+
+      expect(monthButtons().map((b) => b.disabled)).toEqual([false, false, true, true]);
+    });
   });
 
   it("hides enriched content when not pinned, shows when pinned", async () => {
@@ -177,6 +239,21 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     expect(backChevron.classList.contains("opacity-0")).toBe(true);
   });
 
+  it("asks for the line's fleet once when nothing has loaded it", async () => {
+    await render(true);
+
+    expect(fleetRequestsAnswered).toBe(1);
+  });
+
+  it("shows the fleet another page already loaded at once, without a skeleton or a request", async () => {
+    await render(true, true);
+
+    expect(fleetRequestsAnswered).toBe(0);
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector("app-fleet-summary")).not.toBeNull();
+    expect(host.querySelector("app-retry-banner")).toBeNull();
+  });
+
   it("shows chip text when pinned", async () => {
     await render(true);
 
@@ -200,5 +277,54 @@ describe("LineDetailsPage (mobile activity bar)", () => {
     expect(plain?.textContent).toContain("Spotting Activity");
     const backChevron = host.querySelector('[data-testid="details-back-chevron"]') as HTMLElement;
     expect(backChevron?.classList.contains("opacity-0")).toBe(true);
+  });
+
+  // The default window ends at the current month, which is a Kuala Lumpur month: the SSR server
+  // (UTC) and a Malaysian browser must open the same window.
+  describe.each(SPEC_ZONES)("the window's last month in TZ=%s", (zone) => {
+    beforeEach(() => {
+      vi.stubEnv("TZ", zone);
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    function windowLabel(): string | undefined {
+      const nav = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="details-month-nav"]',
+      );
+      return nav?.querySelector("span")?.textContent?.trim();
+    }
+
+    it("ends in the Kuala Lumpur month at 03:00 on the 1st, when UTC is still the month before", async () => {
+      vi.setSystemTime(mytInstant("2026-11-01", "03:00:00"));
+      await render(false);
+
+      expect(windowLabel()).toBe("September – November 2026");
+    });
+
+    it("turns the month over at 00:00 Kuala Lumpur, not at 08:00", async () => {
+      vi.setSystemTime(mytInstant("2026-11-01", "00:00:00"));
+      await render(false);
+
+      expect(windowLabel()).toBe("September – November 2026");
+    });
+
+    it("keeps the month until its last second in Kuala Lumpur", async () => {
+      vi.setSystemTime(mytInstant("2026-10-31", "23:59:59"));
+      await render(false);
+
+      expect(windowLabel()).toBe("August – October 2026");
+    });
+
+    it("turns the year over with Kuala Lumpur", async () => {
+      vi.setSystemTime(mytInstant("2027-01-01", "03:00:00"));
+      await render(false);
+
+      expect(windowLabel()).toBe("November 2026 – January 2027");
+    });
   });
 });
