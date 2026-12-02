@@ -59,7 +59,7 @@
     "@ng-icons/core": "^34.0.0",
     "@ng-icons/lucide": "^34.0.0",
     "@sentry/angular": "^10.69.0",
-    "@sentry/node": "^10.69.0",
+    "@sentry/node": "^11.20.0",
     "@spartan-ng/brain": "^1.8.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
