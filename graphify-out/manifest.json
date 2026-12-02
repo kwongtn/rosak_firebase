@@ -1914,9 +1914,9 @@
     "semantic_hash": ""
   },
   "src/app/shell/app-nav/nav-icon-hover-group.service.ts": {
-    "mtime": 1789436676.207198,
-    "seen": 1794604739.6060014,
-    "ast_hash": "03f382e1af6d9f1cae2d63bf4c92503f",
+    "mtime": 1796181195.896958,
+    "seen": 1796181400.0204375,
+    "ast_hash": "8010148afcb61729f70e7c519e753649",
     "semantic_hash": ""
   },
   "src/app/shell/compact-nav/compact-nav.component.spec.ts": {
@@ -3228,9 +3228,9 @@
     "semantic_hash": ""
   },
   "src/app/shell/app-nav/app-nav-icon-tray.component.ts": {
-    "mtime": 1792678160.1621659,
-    "seen": 1794604739.6059926,
-    "ast_hash": "af0a5868fdfeeb4f35d26e26df16876c",
+    "mtime": 1796181246.1619549,
+    "seen": 1796181400.0204272,
+    "ast_hash": "8c36a23184b98e25f0fe3e6edceb80c4",
     "semantic_hash": ""
   },
   "src/app/shell/app-nav/app-nav-menu-state.spec.ts": {
@@ -3252,15 +3252,15 @@
     "semantic_hash": ""
   },
   "src/app/shell/app-nav/app-nav.util.spec.ts": {
-    "mtime": 1794596829.92994,
-    "seen": 1794604739.6059995,
-    "ast_hash": "d329329b178945aace631227f1fb9c3e",
+    "mtime": 1796181238.183826,
+    "seen": 1796181400.0204356,
+    "ast_hash": "1d4656981c1712cf47bba4f3c18f5a08",
     "semantic_hash": ""
   },
   "src/app/shell/app-nav/app-nav.util.ts": {
-    "mtime": 1794596829.9310555,
-    "seen": 1794604739.6060004,
-    "ast_hash": "a8ad5c15bc59883d437c053c67a97f8a",
+    "mtime": 1796181196.8209114,
+    "seen": 1796181400.0204368,
+    "ast_hash": "f17e3024a10bb4a6bd37a82257487b72",
     "semantic_hash": ""
   },
   "src/app/features/console/insiden/pending/pending-chronology-editor.component.ts": {
@@ -3306,9 +3306,9 @@
     "semantic_hash": ""
   },
   "src/app/shell/app-nav/app-nav-icon-tray.component.spec.ts": {
-    "mtime": 1792595816.784016,
-    "seen": 1794604739.6059914,
-    "ast_hash": "bd9538777ebd93405bda2f90074f65a2",
+    "mtime": 1796181236.5241814,
+    "seen": 1796181400.0204253,
+    "ast_hash": "9835b4961a69b6462aef24269a50a303",
     "semantic_hash": ""
   },
   "src/app/features/about/about.page.spec.ts": {
@@ -3630,9 +3630,9 @@
     "semantic_hash": ""
   },
   "docs/audit/2026-10-21.md": {
-    "mtime": 1794604702.2214532,
-    "seen": 1794604739.6061409,
-    "ast_hash": "4a7dc33d8d4fa3bcc483e60fefcf95cd",
+    "mtime": 1795617068.3859382,
+    "seen": 1796181400.0205808,
+    "ast_hash": "fb746e2cb1196f6b5eae84f775d8c5a0",
     "semantic_hash": ""
   },
   "docs/audit/2026-10-21/accessibility-and-keyboard-access.md": {
@@ -5073,6 +5073,12 @@
     "mtime": 1794535429.7033978,
     "seen": 1794604739.606275,
     "ast_hash": "f580629dc9176790df028e861b31344c",
+    "semantic_hash": ""
+  },
+  "docs/audit/2026-11-26-resolve-plan.md": {
+    "mtime": 1795625264.0931807,
+    "seen": 1796181400.0205946,
+    "ast_hash": "841338d9f9305d911b473d17ac80a30e",
     "semantic_hash": ""
   }
 }
