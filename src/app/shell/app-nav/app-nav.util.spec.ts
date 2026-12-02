@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NAV_LINKS } from "../nav-config";
 import {
   avatarButtonClassFor,
+  avatarCueFor,
   avatarLabelText,
   moduleLabelFor,
   newVersionButtonClassFor,
@@ -64,6 +65,16 @@ describe("class helpers", () => {
 describe("avatar labels", () => {
   it("welcomeLabelText wraps the name", () => {
     expect(welcomeLabelText("Aisyah")).toBe("Welcome back, Aisyah");
+  });
+
+  it("avatarCueFor expands the pill only when the tray is not hovered", () => {
+    expect(avatarCueFor({ anyHovered: false, isLoggedIn: false })).toBe("expand");
+    expect(avatarCueFor({ anyHovered: false, isLoggedIn: true })).toBe("expand");
+  });
+
+  it("avatarCueFor keeps the cue inside the icon while hovered", () => {
+    expect(avatarCueFor({ anyHovered: true, isLoggedIn: false })).toBe("pulse");
+    expect(avatarCueFor({ anyHovered: true, isLoggedIn: true })).toBe("none");
   });
 
   it("avatarLabelText is Log In logged out", () => {

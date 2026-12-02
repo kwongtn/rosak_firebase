@@ -110,6 +110,45 @@
       stroke-dashoffset: 0;
     }
   }
+
+  /* The nav avatar's in-icon cues (see app-nav-icon-tray.component.ts), used instead of growing the
+     pill while the pointer is on the icon tray, so the icons never move under the cursor.
+     `avatar-pulse` is finite (3 beats) so it stops by itself; the push pair slides the account photo
+     in over the empty user glyph, which leaves the other way. Global for the same reason as the
+     tokens above (emulated encapsulation renames component-scoped @keyframes). */
+  --animate-avatar-pulse: avatar-pulse 900ms ease-in-out 3;
+  --animate-avatar-push-in: avatar-push-in 300ms ease-out;
+  --animate-avatar-push-out: avatar-push-out 300ms ease-out forwards;
+
+  @keyframes avatar-pulse {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.55;
+      transform: scale(1.3);
+    }
+  }
+
+  @keyframes avatar-push-in {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes avatar-push-out {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-100%);
+    }
+  }
 }
 
 /* Brand orange. The site's accent hue for the network board's hero ribbon and small highlights —

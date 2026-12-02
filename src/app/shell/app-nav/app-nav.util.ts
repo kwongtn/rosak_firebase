@@ -36,6 +36,19 @@ export function welcomeLabelText(name: string): string {
   return `Welcome back, ${name}`;
 }
 
+/** What the one-shot on-load cue does to the avatar. A pill growing under a pointer that is on the
+ * tray would shove the icons away from it, so then the cue stays inside the icon: logged out
+ * pulses it, logged in does nothing extra (the photo's own push-in is the cue). */
+export function avatarCueFor(args: {
+  anyHovered: boolean;
+  isLoggedIn: boolean;
+}): "expand" | "pulse" | "none" {
+  if (!args.anyHovered) {
+    return "expand";
+  }
+  return args.isLoggedIn ? "none" : "pulse";
+}
+
 /** The avatar pill's visible label: "Log In" logged out, the greeting while the one-shot hint is
  * showing, otherwise just the name. */
 export function avatarLabelText(args: {

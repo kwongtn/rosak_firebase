@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   inject,
+  linkedSignal,
   output,
   signal,
 } from "@angular/core";
@@ -15,6 +16,7 @@ import { ReportBugButtonComponent } from "../report-bug-button/report-bug-button
 import { NavIconHoverGroupService } from "./nav-icon-hover-group.service";
 import {
   avatarButtonClassFor,
+  avatarCueFor,
   avatarLabelText,
   newVersionButtonClassFor,
   welcomeLabelText,
@@ -133,17 +135,18 @@ let hasShownAvatarHintThisPageLoad = false;
       (mouseenter)="iconHoverGroup.onEnter('avatar')"
       (mouseleave)="iconHoverGroup.onLeave('avatar')"
     >
-      @if (auth.isLoggedIn() && avatarUrl() && !avatarErrored()) {
-        <img
-          [src]="avatarUrl()"
-          alt=""
-          class="size-5 shrink-0 rounded-full object-cover"
-          (error)="avatarErrored.set(true)"
-        />
-      } @else {
+      <!-- Both glyphs sit stacked in a fixed 20px box, so a login's photo can slide in and push
+                     the empty glyph out without the button's width (and so the row) ever changing. The
+                     pulse (logged out, tray already hovered) also lives on this box. -->
+      <span
+        class="relative size-5 shrink-0 overflow-hidden rounded-full"
+        [class]="avatarPulse() && !auth.isLoggedIn() ? 'motion-safe:animate-avatar-pulse' : ''"
+        (animationend)="$event.target === $event.currentTarget && avatarPulse.set(false)"
+      >
         <svg
           viewBox="0 0 24 24"
-          class="size-5 shrink-0"
+          class="absolute inset-0 size-5"
+          [class]="emptyGlyphClass()"
           fill="none"
           stroke="currentColor"
           stroke-width="1.5"
@@ -155,7 +158,16 @@ let hasShownAvatarHintThisPageLoad = false;
             d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 0c-4.418 0-8 2.239-8 5v1h16v-1c0-2.761-3.582-5-8-5Z"
           />
         </svg>
-      }
+        @if (showPhoto()) {
+          <img
+            [src]="avatarUrl()"
+            alt=""
+            class="absolute inset-0 size-5 rounded-full object-cover"
+            [class]="photoPushed() ? 'motion-safe:animate-avatar-push-in' : ''"
+            (error)="avatarErrored.set(true)"
+          />
+        }
+      </span>
       <!-- The label lives in its own grid track that animates 0fr to 1fr (not the
                      button's own width/max-width): a grid track's size is a plain
                      numeric-ish value the browser can interpolate smoothly at every frame,
@@ -190,6 +202,26 @@ export class AppNavIconTrayComponent {
    * icon instead of a broken-image glyph — same pattern as the account panel's own avatar. */
   protected readonly avatarUrl = computed(() => this.auth.user()?.photoURL ?? null);
   protected readonly avatarErrored = signal(false);
+  protected readonly showPhoto = computed(
+    () => this.auth.isLoggedIn() && !!this.avatarUrl() && !this.avatarErrored(),
+  );
+  /** True only when the viewer signs in while this tray is mounted. The tray is rebuilt on every
+   * top-level navigation and starts already signed in then, so the push must not replay each time. */
+  protected readonly photoPushed = linkedSignal<boolean, boolean>({
+    source: () => this.auth.isLoggedIn(),
+    computation: (loggedIn, previous) => loggedIn && previous?.source === false,
+  });
+  /** Logged out, tray already hovered at cue time: pulse the icon 3 beats (CSS-finite), then stop. */
+  protected readonly avatarPulse = signal(false);
+  /** The empty glyph: hidden once the photo is up, pushed out by it on a fresh sign-in. */
+  protected readonly emptyGlyphClass = computed(() => {
+    if (!this.showPhoto()) {
+      return "";
+    }
+    return this.photoPushed()
+      ? "motion-safe:animate-avatar-push-out motion-reduce:hidden"
+      : "hidden";
+  });
 
   /** The real first name (Google's own `given_name`, which can be more than one word) rather
    * than just `displayName`'s first *word* — falls back to the full display name/email only
@@ -252,7 +284,7 @@ export class AppNavIconTrayComponent {
           return;
         }
         hasShownAvatarHintThisPageLoad = true;
-        const showTimer = setTimeout(() => this.showAvatarHint.set(true), AVATAR_HINT_DELAY_MS);
+        const showTimer = setTimeout(() => this.cueAvatar(), AVATAR_HINT_DELAY_MS);
         const hideTimer = setTimeout(
           () => this.showAvatarHint.set(false),
           AVATAR_HINT_DELAY_MS + AVATAR_HINT_DURATION_MS,
@@ -263,6 +295,20 @@ export class AppNavIconTrayComponent {
         });
       });
     });
+  }
+
+  /** The one-shot cue: expand the pill, unless the pointer is on the tray — growing then would push
+   * the icons out from under it, so the cue stays inside the icon (see `avatarCueFor`). */
+  private cueAvatar(): void {
+    const cue = avatarCueFor({
+      anyHovered: this.iconHoverGroup.anyHovered(),
+      isLoggedIn: this.auth.isLoggedIn(),
+    });
+    if (cue === "expand") {
+      this.showAvatarHint.set(true);
+    } else if (cue === "pulse") {
+      this.avatarPulse.set(true);
+    }
   }
 
   /** Logged out, there's nothing an account panel could show yet — the click should do what
