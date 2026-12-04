@@ -1,23 +1,34 @@
 import { TestBed } from "@angular/core/testing";
-import { HttpClient, HttpErrorResponse, HttpResponse } from "@angular/common/http";
+import {
+  HttpClient,
+  HttpErrorResponse,
+  HttpResponse,
+  provideHttpClient,
+} from "@angular/common/http";
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from "@angular/common/http/testing";
 import { PLATFORM_ID } from "@angular/core";
 import { Observable, of, throwError } from "rxjs";
 import { ImageUploadService, UPLOAD_ERROR_REPORTER } from "./image-upload.service";
 import { ImageFile } from "./image-file";
-import { savePendingUpload } from "./upload-queue-db";
+import { loadAllPendingUploads, savePendingUpload } from "./upload-queue-db";
 import { environment } from "../../../environments/environment";
 import { ToastService } from "../../ui/toast/toast.service";
 
 /**
  * jsdom has no IndexedDB, so the real `deletePendingUpload` rejects when its
  * transaction errors. The fake below lets `loadAllPendingUploads` (readonly)
- * succeed but makes `deletePendingUpload` (readwrite) fail. A relative `vi.mock`
+ * succeed but, by default, makes `deletePendingUpload` (readwrite) fail; with
+ * `failDelete: false` a delete removes the record. A relative `vi.mock`
  * cannot be used here — the Angular unit-test builder throws on relative mocks.
  *
  * `deleteDatabase` is stubbed too: other specs in the same bundle import
  * firebase/app+auth, whose persistence calls it on the shared globalThis mock.
  */
-function installIndexedDbMock(): void {
+function installIndexedDbMock({ failDelete = true } = {}): void {
   let nextId = 1;
   const store = new Map<number, unknown>();
 
@@ -41,7 +52,10 @@ function installIndexedDbMock(): void {
     getAll(): FakeRequest {
       return new FakeRequest([...store.values()]);
     }
-    delete(): FakeRequest {
+    delete(id: number): FakeRequest {
+      if (!this.failDelete) {
+        store.delete(id);
+      }
       return new FakeRequest(undefined, this.failDelete);
     }
   }
@@ -64,7 +78,7 @@ function installIndexedDbMock(): void {
       return new FakeObjectStore(false);
     }
     transaction(_name: string, mode: string): FakeTransaction {
-      return new FakeTransaction(mode === "readwrite");
+      return new FakeTransaction(failDelete && mode === "readwrite");
     }
     close(): void {}
   }
@@ -517,5 +531,124 @@ describe("ImageUploadService", () => {
       expect(reportError).toHaveBeenCalledWith(failure);
       expect(post()).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+/**
+ * The same queue over Angular's own HttpClient and its testing backend, so each answer reaches the
+ * service in the shape the browser hands it over: an empty 201 body as `null`, an error status as
+ * an `HttpErrorResponse`. The specs above mock `HttpClient.post` and would pass a misread answer.
+ */
+describe("ImageUploadService over HTTP", () => {
+  const URL = `${environment.backendUrl}upload/`;
+  let http: HttpTestingController;
+  let reportError: ReturnType<typeof vi.fn>;
+  let toast: { info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    // The queue ticks once a second: fake time makes a tick exact.
+    vi.useFakeTimers();
+    installIndexedDbMock({ failDelete: false });
+    reportError = vi.fn();
+    toast = { info: vi.fn(), error: vi.fn() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PLATFORM_ID, useValue: "browser" },
+        { provide: UPLOAD_ERROR_REPORTER, useValue: reportError },
+        { provide: ToastService, useValue: toast },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+  });
+
+  const uploads = () => TestBed.inject(ImageUploadService);
+
+  /** Queues ready photos the way the pickers do, and lets the queue's next tick send them. */
+  async function send(...names: string[]): Promise<TestRequest[]> {
+    for (const name of names) {
+      const file = new File(["bytes"], name, { type: "image/jpeg" });
+      uploads().addToQueue(
+        7,
+        { file, toCompress: false, isCompressed: true },
+        "INCIDENT_CALENDAR_INCIDENT",
+      );
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    const requests = http.match(URL);
+    expect(requests).toHaveLength(names.length);
+    return requests;
+  }
+
+  /** Lets the batch finish once its answers are in. */
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const created = { status: 201, statusText: "Created" };
+
+  it("posts the photo as multipart form data to the upload endpoint", async () => {
+    const [request] = await send("train.jpg");
+
+    expect(request.request.method).toBe("POST");
+    const body = request.request.body as FormData;
+    expect(body.get("related_id")).toBe("7");
+    expect(body.get("upload_type")).toBe("INCIDENT_CALENDAR_INCIDENT");
+    expect((body.get("image") as File).name).toBe("train.jpg");
+    request.flush(null, created);
+    await settle();
+  });
+
+  it("takes a 201 with an empty body as sent: no toast, its record deleted, the queue stopped", async () => {
+    const [request] = await send("train.jpg");
+
+    request.flush(null, created);
+    await settle();
+
+    expect(uploads().pendingCount()).toBe(0);
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(await loadAllPendingUploads()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("takes a 201 with AWAITING_REVIEW as held for review, and says so once", async () => {
+    const [request] = await send("train.jpg");
+
+    request.flush({ status: "AWAITING_REVIEW" }, created);
+    await settle();
+
+    expect(uploads().pendingCount()).toBe(0);
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+      "Photo sent",
+      "It will show after a moderator checks it.",
+    );
+    expect(await loadAllPendingUploads()).toEqual([]);
+  });
+
+  it.each<[string, (request: TestRequest) => void]>([
+    ["a 500", (r) => r.flush("Server Error", { status: 500, statusText: "Internal Server Error" })],
+    ["a 401", (r) => r.flush("", { status: 401, statusText: "Unauthorized" })],
+    ["a 403", (r) => r.flush("", { status: 403, statusText: "Forbidden" })],
+    ["a lost connection", (r) => r.error(new ProgressEvent("error"))],
+  ])("keeps a photo after %s and sends it again on the next tick", async (_label, fail) => {
+    const [first] = await send("train.jpg");
+
+    fail(first);
+    await settle();
+
+    expect(uploads().pendingCount()).toBe(1);
+    expect(await loadAllPendingUploads()).toHaveLength(1);
+    expect(toast.error).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    http.expectOne(URL).flush(null, created);
+    await settle();
+
+    expect(uploads().pendingCount()).toBe(0);
+    expect(await loadAllPendingUploads()).toEqual([]);
   });
 });
