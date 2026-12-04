@@ -103,7 +103,6 @@
       <div class="flex flex-col gap-2">
         <select
           hlmSelect
-          class="text-sm"
           [disabled]="isExtracting(chronology.key)"
           [value]="chronology.indicator"
           (change)="
@@ -118,7 +117,6 @@
           <input
             hlmInput
             type="datetime-local"
-            class="text-sm"
             [disabled]="isExtracting(chronology.key)"
             [value]="chronology.datetime"
             (change)="
@@ -133,7 +131,7 @@
           <input
             hlmInput
             type="url"
-            class="min-w-0 flex-1 text-sm"
+            class="min-w-0 flex-1"
             [disabled]="isExtracting(chronology.key)"
             placeholder="Source URL (optional)"
             [value]="chronology.sourceUrl"
@@ -185,7 +183,6 @@
         <textarea
           hlmInput
           rows="3"
-          class="text-sm"
           [disabled]="isExtracting(chronology.key)"
           placeholder="What happened at this point"
           [value]="chronology.content"

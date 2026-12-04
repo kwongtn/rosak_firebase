@@ -48,7 +48,6 @@ export function parentCodeChipText(code: string): string {
       <input
         hlmInput
         type="text"
-        class="h-7 text-xs"
         [placeholder]="searchPlaceholder()"
         [attr.aria-label]="heading()"
         [value]="searchText()"

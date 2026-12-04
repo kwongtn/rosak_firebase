@@ -172,7 +172,7 @@ const TILES: readonly ChooserTile[] = [
                 <input
                   hlmInput
                   type="search"
-                  class="h-11 text-base"
+                  class="h-11"
                   placeholder="Search by code or name"
                   data-testid="chooser-line-filter"
                   [value]="query()"

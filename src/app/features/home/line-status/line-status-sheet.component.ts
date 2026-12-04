@@ -238,7 +238,7 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
                 type="number"
                 inputmode="numeric"
                 min="0"
-                class="h-11 text-base"
+                class="h-11"
                 [value]="delayMinutes()"
                 (input)="_onDelayInput($event)"
               />
@@ -249,7 +249,6 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
               <textarea
                 hlmInput
                 rows="3"
-                class="text-base"
                 placeholder="Line holdup, delays, crowding…"
                 [value]="notes()"
                 (input)="_onNotesInput($event)"
