@@ -186,8 +186,9 @@ export class FaultActionsService {
       clearInterval(tick);
       document.removeEventListener("visibilitychange", onVisible);
     });
-    // The account's unsent taps at this station come back as "Not sent" after a reload. A kept
-    // tap belongs to the account that made it: another account (or none) never sees or sends it.
+    // The account's unsent taps at this station come back as "Not sent" after a reload, on rows
+    // that never collapse (acceptance 14: visible until sent or discarded). A kept tap belongs to
+    // the account that made it: another account (or none) never sees or sends it.
     let shownFor: string | null = null;
     effect(() => {
       const uid = this.auth.user()?.uid ?? null;
@@ -205,6 +206,7 @@ export class FaultActionsService {
       untracked(() =>
         kept.forEach((pending) => {
           if (!this._rows().has(pending.unitKey)) {
+            this.markActed(pending.unitKey);
             this.setRow(pending.unitKey, { kind: "not-sent", pending });
           }
         }),

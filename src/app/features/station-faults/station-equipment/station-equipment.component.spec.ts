@@ -12,7 +12,7 @@ import {
   type Harness,
 } from "../../../../testing/fault-harness";
 import type { UnitStatus } from "../data/fault.queries";
-import { PENDING_SEND_KEY } from "../data/pending-send.util";
+import { PENDING_SEND_KEY, type PendingSend } from "../data/pending-send.util";
 
 /** 19:00 in Kuala Lumpur on 4 Dec 2026: the fixtures' issue was last reported an hour ago. */
 const NOW = new Date("2026-12-04T19:00:00+08:00");
@@ -87,6 +87,15 @@ function row(id: string): HTMLElement {
 
 function inRow(id: string, testId: string): HTMLElement | null {
   return row(id).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+}
+
+/** A send kept by account u1 at station 7, as a reload finds it; tapped ten minutes ago. */
+function keep(send: Omit<PendingSend, "stationId" | "tappedAt"> & { tappedAt?: number }): void {
+  const pending: PendingSend = { stationId: "7", tappedAt: NOW.getTime() - 600_000, ...send };
+  localStorage.setItem(
+    PENDING_SEND_KEY,
+    JSON.stringify({ u1: { [`7/${pending.unitKey}`]: pending } }),
+  );
 }
 
 describe("StationEquipmentComponent: before the board arrives", () => {
@@ -516,6 +525,23 @@ describe("StationEquipmentComponent: a unit's row", () => {
     await h.settle();
     h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
     await h.settle();
+  });
+
+  it("never folds away a quiet escalator whose kept send comes back after a reload", async () => {
+    keep({
+      kind: "BROKEN",
+      unitKey: "e1",
+      unitText: "escalator Street to ticket level",
+      assetType: "ESCALATOR",
+      input: { assetId: "e1", problem: "STOPPED", clientKey: "k-e1" },
+    });
+    await open([quietLift, quietEscalator]);
+
+    expect(h.byTestId("escalators-toggle")).toBeNull();
+    expect(textOf(inRow("e1", "unit-status-line"))).toBe(
+      "Not sent: 'Broken' for escalator Street to ticket level.",
+    );
+    expect(inRow("e1", "retry")).not.toBeNull();
   });
 
   it("signs a signed-out rider in from the tap, then sends", async () => {
