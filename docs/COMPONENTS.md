@@ -797,22 +797,25 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
     `incidentLinkLine`, `incidentToForm`, `chronologyStatusLabel`, `linkDisplayInstant`,
     `isoToOccurredAtInput`/`occurredAtInputToIso`, `link-thread-selection` helpers);
     `app-link-thread` is the named extension point for any grouped link row.
-- **station** (`features/station/` — single page + `data/` query module and one pure util;
-  [doc](components/station.md)) — Public, server-rendered `/station/:id`: the lines that serve a
-  station with their current status, the approved incidents tagged with it (in effect now, then the
-  newest 10 others, each linking to its day on `/insiden`), the rider reports that name it among each
-  serving line's newest 10 (a browser-only read), and its lifts and escalators with their status.
-  The tab and the share tags are titled after the station, and an unknown id renders the 404 page.
-  Station names in incident cards, the report station strip of an expanded line on the front page,
-  spotting history origins and destinations, and the line page's assets tab link here (the station
-  names inside a line card's report rows are still plain text).
-  - Deps: `graphqlResource`, `Title`/`Meta`, `RouterLink`, domain-ui `line-status-badge` and
-    `asset-status-badge`, `NotFoundPage`, home's incident and passenger-status utils, spotting's
-    `humanizeSince` and `ASSET_TYPE_LABEL`, the methodology registry (`incidents.station`,
-    `station.reports`).
+- **station** (`features/station/` — single page + `data/` query module and one pure util, plus
+  `features/station-faults/` for its lifts and escalators; [doc](components/station.md)) — Public,
+  server-rendered `/station/:id`: the lines that serve a station with their current status, its lifts
+  and escalators with what riders report about them (read in the browser; riders report, vote and
+  undo there), the approved incidents tagged with it (in effect now, then the newest 10 others, each
+  linking to its day on `/insiden`), and the rider reports that name it among each serving line's
+  newest 10 (a browser-only read). The tab and the share tags are titled after the station, and an
+  unknown id renders the 404 page. Station names in incident cards, the report station strip of an
+  expanded line on the front page, spotting history origins and destinations, and the line page's
+  assets tab link here (the station names inside a line card's report rows are still plain text).
+  - Deps: `graphqlResource`, `Title`/`Meta`, `RouterLink`, domain-ui `line-status-badge`,
+    `NotFoundPage`, home's incident and passenger-status utils, spotting's `humanizeSince`, the
+    methodology registry (`incidents.station`, `station.reports`). `station-faults` adds
+    `GraphQLClient`, `AuthService`, `core/time` and the `ui` sheet.
   - Extend: `data/station.queries.ts` (one server read whose only variable is the route's id;
     `stationReportsRequest` for the per-line reports), `data/station-reports.util.ts`
-    (`stationTaggedReports`, the swap point for a backend station filter on reports).
+    (`stationTaggedReports`, the swap point for a backend station filter on reports);
+    `station-faults/data/` (`fault.queries.ts` contract seam, `status-labels.util.ts` wording,
+    `operator-contacts.ts` operator table).
 - **tracker** (`features/tracker/` — shell + map + status-card + info-panel, 4 root-provided
   services; [doc](components/tracker.md)) — Full-bleed live WebGL map of GTFS-realtime vehicles +
   GTFS-static stops + railway overlay, with opt-in layers via a draft/Apply flow.
