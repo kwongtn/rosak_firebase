@@ -38,7 +38,7 @@ const HOME_STUBS = {
   HomeRecentIncidents: { calendarIncidents: [] },
   NetworkStatusHistory: { networkStatusHistory: [] },
   LinesStatusHistory: { linesStatusHistory: [] },
-  StationLinesByLine: { stationLines: [] },
+  LineStatusStations: { stations: [] },
 };
 
 /** Whether keyboard focus is inside the open dialog. */
