@@ -64,7 +64,10 @@ unlocks only when the last open sheet lets go, whatever order they open and clos
 `HlmButton` defaults a `<button>` to `type="button"` (an `<a>` gets no `type`); a submit button says
 `type="submit"`. `size="xl"` (`h-11`, 44px) is the main action on touch screens; the icon sizes
 (`icon` 32px, `icon-sm` 28px) stay at least 24px, the floor for flag and info buttons. The
-`app-info-popover` trigger centres a transparent 24px hit area on its 16px glyph. `HlmIconButton` (`<button hlmIconBtn aria-label="…">`, `ui/icon-button/icon-button.ts`) is the bare
+`app-info-popover` trigger centres a transparent 24px hit area on its 16px glyph. Its button is named
+"What is <label>?" unless `ariaLabel` gives another name, and `aria-describedby` points at a `hidden`
+copy of the definition, so the description is there before the panel opens (a spec reading a host's
+`textContent` sees that copy too). `HlmIconButton` (`<button hlmIconBtn aria-label="…">`, `ui/icon-button/icon-button.ts`) is the bare
 round icon-only button (`size-8`, hover tint, focus ring, always `type="button"`) behind every sheet's "Close"
 button (`hlmSheetHeader`) and `<button app-report-bug-button>` (a host directive there); a consumer `class` (`size-7`, `-mr-1.5`)
 overrides its defaults through `hlm()`. It needs `aria-label` or `aria-labelledby` and logs a dev-mode

@@ -31,6 +31,7 @@ function stubMatchMedia(matches: boolean): void {
   template: `
     <app-info-popover
       [label]="label()"
+      [ariaLabel]="ariaLabel()"
       [content]="content()"
       [link]="link()"
       [align]="align()"
@@ -50,6 +51,7 @@ function stubMatchMedia(matches: boolean): void {
 })
 class InfoPopoverHost {
   readonly label = signal("Reliability");
+  readonly ariaLabel = signal<string | null>(null);
   readonly content = signal("Share of scheduled trips that actually ran.");
   readonly link = signal<InfoPopoverLink | null>(null);
   readonly align = signal<"start" | "end" | "center">("start");
@@ -190,6 +192,27 @@ describe("InfoPopover", () => {
     expect(trigger().getAttribute("aria-label")).toBe("What is Reliability?");
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(panel()).toBeNull();
+  });
+
+  it("takes a custom accessible name for the trigger, keeping the panel's heading", async () => {
+    await render();
+    fixture.componentInstance.ariaLabel.set("About these notes");
+    fixture.detectChanges();
+
+    expect(trigger().getAttribute("aria-label")).toBe("About these notes");
+    openByTap();
+    expect(panel()?.querySelector("p")?.textContent?.trim()).toBe("Reliability");
+  });
+
+  it("describes the trigger with the definition, even while the panel is closed", async () => {
+    await render();
+
+    const id = trigger().getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(panel()).toBeNull();
+    expect(host().querySelector(`[id="${id}"]`)?.textContent?.trim()).toBe(
+      "Share of scheduled trips that actually ran.",
+    );
   });
 
   // WCAG 2.5.8: the "i" glyph is 16px, so a 24px hit area is centred on the trigger without moving

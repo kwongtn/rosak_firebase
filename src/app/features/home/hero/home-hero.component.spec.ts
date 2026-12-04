@@ -89,7 +89,15 @@ function textOf(root: HTMLElement, testId: string): string {
  */
 function tile(root: HTMLElement, testId: string): [string, string] {
   const spans = [...(root.querySelector(`[data-testid="${testId}"]`)?.children ?? [])];
-  return [(spans[0]?.textContent ?? "").trim(), (spans[1]?.textContent ?? "").trim()];
+  return [visibleText(spans[0]), visibleText(spans[1])];
+}
+
+/** On-screen text only: an info popover keeps its definition in a `hidden` node, as the
+ * trigger's description. */
+function visibleText(element: Element | undefined): string {
+  const copy = element?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll("[hidden]").forEach((node) => node.remove());
+  return (copy?.textContent ?? "").trim();
 }
 
 describe("HomeHeroComponent", () => {

@@ -159,7 +159,8 @@ export class InfoPopoverRegistry {
         type="button"
         class="focus-visible:ring-ring relative inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-3 before:absolute before:top-1/2 before:left-1/2 before:size-6 before:-translate-x-1/2 before:-translate-y-1/2"
         [class]="triggerClasses()"
-        [attr.aria-label]="'What is ' + label() + '?'"
+        [attr.aria-label]="ariaLabel() ?? 'What is ' + label() + '?'"
+        [attr.aria-describedby]="_descriptionId()"
         [attr.aria-expanded]="_open()"
         [attr.aria-controls]="_panelId() || null"
         (focus)="onFocus()"
@@ -174,6 +175,9 @@ export class InfoPopoverRegistry {
           <span [class]="glyphClasses" aria-hidden="true">i</span>
         }
       </button>
+      <!-- The definition as the trigger's description, there while the panel is closed too: a
+           screen reader hears it on focus without opening anything. -->
+      <span hidden [attr.id]="_descriptionId()">{{ content() }}</span>
     }
     @if (_open()) {
       <div
@@ -204,8 +208,13 @@ export class InfoPopoverRegistry {
   `,
 })
 export class InfoPopover {
-  /** Accessible name of the info button and heading of the panel, e.g. "Reliability". */
+  /** Heading of the panel, e.g. "Reliability"; the button is named "What is <label>?" from it. */
   readonly label = input.required<string>();
+  /**
+   * The info button's accessible name when "What is <label>?" does not fit, e.g. a ⓘ beside a
+   * disclaimer. Either way the definition (`content`) is the button's description.
+   */
+  readonly ariaLabel = input<string | null>(null);
   /** Already-rendered definition text — one precise paragraph; longer copy belongs on /methodology. */
   readonly content = input.required<string>();
   /** Optional "read the full method" link, rendered as the last block of the panel. */
@@ -280,6 +289,10 @@ export class InfoPopover {
    * ever rendered after an interaction, so it always has its id by the time it exists.
    */
   protected readonly _panelId = signal("");
+  /** The hidden definition's id, empty until `_panelId` is (so server and first client render agree). */
+  protected readonly _descriptionId = computed(() =>
+    this._panelId() ? `${this._panelId()}-description` : null,
+  );
   /**
    * Horizontal correction in px written by the measure-on-open effect below: `0` when the panel
    * already fits, positive means "move right", negative "move left". Kept align-independent; the

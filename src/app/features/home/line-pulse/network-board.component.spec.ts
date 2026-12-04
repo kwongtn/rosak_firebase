@@ -695,9 +695,15 @@ describe("NetworkBoardComponent", () => {
     expect(root.querySelectorAll('[data-testid="line-notice"]')).toHaveLength(4);
     const ids = [...root.querySelectorAll("[id]")].map((element) => element.id);
     expect(ids.filter((id) => id.startsWith("line-notice"))).toEqual([]);
-    expect(root.querySelectorAll('[data-testid="line-notices"] [aria-describedby]')).toHaveLength(
-      0,
-    );
+    // The only descriptions left are the info popovers' own definitions, inside each popover.
+    const described = [...root.querySelectorAll('[data-testid="line-notices"] [aria-describedby]')];
+    expect(
+      described.filter((element) => {
+        const popover = element.closest("app-info-popover");
+        const target = popover?.querySelector(`[id="${element.getAttribute("aria-describedby")}"]`);
+        return !target;
+      }),
+    ).toEqual([]);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
