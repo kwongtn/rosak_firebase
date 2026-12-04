@@ -2,7 +2,7 @@ import { Component, provideZonelessChangeDetection, signal } from "@angular/core
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { HlmButton } from "./button";
+import { HlmButton, buttonVariants } from "./button";
 
 @Component({
   imports: [HlmButton],
@@ -60,5 +60,24 @@ describe("HlmButton type", () => {
 
   it("leaves an anchor without a type attribute", () => {
     expect(el("anchor").hasAttribute("type")).toBe(false);
+  });
+});
+
+/** A Tailwind length class in px (one spacing step is 4px): `h-11` is 44. */
+function lengthPx(classes: string, utility: "h" | "size"): number {
+  const steps = new RegExp(`(?:^|\\s)${utility}-(\\d+)(?=\\s|$)`).exec(classes)?.[1];
+  if (steps === undefined) throw new Error(`no ${utility}-N in "${classes}"`);
+  return Number(steps) * 4;
+}
+
+describe("HlmButton sizes", () => {
+  it("offers a 44px main button for touch (WCAG 2.5.5, product spec 9.4)", () => {
+    expect(lengthPx(buttonVariants({ size: "xl" }), "h")).toBe(44);
+  });
+
+  it("keeps every icon size, the ones flag buttons use, at least 24px (WCAG 2.5.8)", () => {
+    for (const size of ["icon", "icon-sm"] as const) {
+      expect(lengthPx(buttonVariants({ size }), "size"), size).toBeGreaterThanOrEqual(24);
+    }
   });
 });

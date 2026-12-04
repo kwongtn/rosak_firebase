@@ -20,6 +20,8 @@ export const buttonVariants = cva(
         xs: "h-6 px-2 text-xs",
         sm: "h-7 px-2.5",
         lg: "h-9 px-3",
+        // The 44px main action on touch screens (WCAG 2.5.5; the station fault screens' buttons).
+        xl: "h-11 px-4",
         icon: "size-8",
         "icon-sm": "size-7",
       },

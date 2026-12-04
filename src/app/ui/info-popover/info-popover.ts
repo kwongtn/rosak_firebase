@@ -117,6 +117,10 @@ export class InfoPopoverRegistry {
  * slot's "ADVERTISEMENT ⓘ" caption), and `triggerClasses` merges consumer classes onto the trigger
  * button — the ad slot uses it to pad the caption into a pill with a comfortable hover target.
  *
+ * The trigger's 16px "i" glyph is too small a target on its own: a transparent 24px square centred
+ * on the button (`before:size-6`) takes taps and clicks too (WCAG 2.5.8) without moving anything
+ * around it.
+ *
  * Capability is measured, not guessed: a `(hover: hover) and (pointer: fine)` device gets
  * hover/focus; anything else gets a tap toggle, and "no hover" is the default until the probe
  * runs so touch never inherits desktop-only behaviour.
@@ -153,7 +157,7 @@ export class InfoPopoverRegistry {
       <button
         #trigger
         type="button"
-        class="focus-visible:ring-ring inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-3"
+        class="focus-visible:ring-ring relative inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-3 before:absolute before:top-1/2 before:left-1/2 before:size-6 before:-translate-x-1/2 before:-translate-y-1/2"
         [class]="triggerClasses()"
         [attr.aria-label]="'What is ' + label() + '?'"
         [attr.aria-expanded]="_open()"

@@ -192,6 +192,17 @@ describe("InfoPopover", () => {
     expect(panel()).toBeNull();
   });
 
+  // WCAG 2.5.8: the "i" glyph is 16px, so a 24px hit area is centred on the trigger without moving
+  // anything around it (jsdom has no layout; the e2e pass measures it).
+  it("gives the trigger a hit area of at least 24px", async () => {
+    await render();
+
+    const classes = trigger().className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["relative", "before:absolute", "before:size-6", "before:top-1/2"]),
+    );
+  });
+
   it("opens on host hover and closes only after the pointer left the host for the grace window", async () => {
     stubMatchMedia(true);
     await render();
