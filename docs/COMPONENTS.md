@@ -201,9 +201,13 @@ buttons use them; other components still use raw palette utilities.
   reads `document.hidden`: offline pauses the beat, and the `online` event refreshes at once (not
   while hidden, never for a "Never" beat).
 - `core/offline/`: `ReportOutboxService` (root, lazy), the outbox for line status reports the
-  server could not take (audit F211). Storage is `localStorage` key `rosak:report-outbox:v1`, because
+  server could not take (audit F211). Storage is `localStorage` key `rosak:report-outbox:v2`, because
   it must survive a killed tab and holds at most one small entry per line; IndexedDB was not used,
-  since `core/upload/upload-queue-db.ts` is hard-wired to one store of photo records.
+  since `core/upload/upload-queue-db.ts` is hard-wired to one store of photo records. The build
+  before `stationIdsVersion` keeps its outbox under `rosak:report-outbox:v1` and rewrites that whole
+  list without the fields it does not know, so an open tab of it would have stripped the version
+  from this build's entries. The service reads both keys (the newer entry wins for a line) and the
+  next save moves the v1 entries to v2 and removes v1, only once v2 holds them.
   `enqueue(report, statusWindowMinutes)` keeps one entry per line (latest wins) and records
   `queuedAt`, the Firebase uid, the line's own `statusWindowMinutes` from the board and
   `stationIdsVersion: 2` (`Station` ids). An entry without that version and with stations holds

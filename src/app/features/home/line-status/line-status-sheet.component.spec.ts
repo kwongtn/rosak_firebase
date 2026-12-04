@@ -447,7 +447,7 @@ describe("LineStatusSheetComponent", () => {
   /* ---- the outbox: a report the server cannot take is queued, not lost ------------------ */
 
   function queuedReports() {
-    return parseReportOutbox(localStorage.getItem("rosak:report-outbox:v1"));
+    return parseReportOutbox(localStorage.getItem("rosak:report-outbox:v2"));
   }
 
   it("queues the report when the server cannot be reached, says so, and still rethrows", async () => {

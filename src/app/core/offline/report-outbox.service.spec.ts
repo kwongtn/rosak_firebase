@@ -23,7 +23,9 @@ import {
   type ReportOutboxSender,
 } from "./report-outbox.service";
 
-const STORAGE_KEY = "rosak:report-outbox:v1";
+const STORAGE_KEY = "rosak:report-outbox:v2";
+/** Where the build without `stationIdsVersion` keeps its outbox, and rewrites it whole. */
+const OLD_STORAGE_KEY = "rosak:report-outbox:v1";
 const MINUTE = 60_000;
 /** The window the fixtures' lines report in: the backend's, as the board would hand it over. */
 const WINDOW = 15;
@@ -59,8 +61,11 @@ function store(reports: QueuedLineStatusReport[]): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(reports));
 }
 
+/** Every stored entry: the old build's under v1 stay there until the next save moves them. */
 function stored(): QueuedLineStatusReport[] {
-  return parseReportOutbox(localStorage.getItem(STORAGE_KEY));
+  return [OLD_STORAGE_KEY, STORAGE_KEY].flatMap((key) =>
+    parseReportOutbox(localStorage.getItem(key)),
+  );
 }
 
 /** What `HttpClient` rejects with when the request does not complete, or when it times out. */
@@ -423,7 +428,7 @@ describe("ReportOutboxService", () => {
   /** What the app stored before the line status sheet sent `Station` ids. */
   function storedByTheOldApp(...entries: { lineId: string; stationIds: string[] }[]): void {
     localStorage.setItem(
-      STORAGE_KEY,
+      OLD_STORAGE_KEY,
       JSON.stringify(
         entries.map((entry, index) => ({
           status: "DELAYED",
@@ -501,6 +506,79 @@ describe("ReportOutboxService", () => {
 
     expect(send.mock.calls.map(([report]) => report.stationIds)).toEqual([["65"]]);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  /* ---- the two keys: the old build keeps rewriting v1, so this build writes v2 -------------- */
+
+  /** The old build saving a report: it reads v1, keeps the fields it knows and writes it all back. */
+  function rewrittenByTheOldApp(lineId: string): void {
+    const kept = parseReportOutbox(localStorage.getItem(OLD_STORAGE_KEY)).map(
+      ({ stationIdsVersion: _dropped, ...known }) => known,
+    );
+    localStorage.setItem(
+      OLD_STORAGE_KEY,
+      JSON.stringify([
+        ...kept,
+        { lineId, status: "BUSY", stationIds: [], queuedAt: Date.now(), uid: "u1" },
+      ]),
+    );
+  }
+
+  it("queues under v2, where the old build never writes", () => {
+    service().enqueue(payload("line-1", { stationIds: ["65"] }), WINDOW);
+
+    expect(parseReportOutbox(localStorage.getItem(STORAGE_KEY))).toMatchObject([
+      { lineId: "line-1", stationIds: ["65"], stationIdsVersion: 2 },
+    ]);
+    expect(localStorage.getItem(OLD_STORAGE_KEY)).toBeNull();
+  });
+
+  it("keeps a report it queued whole when the old build rewrites its own list", async () => {
+    const outbox = service();
+    outbox.enqueue(payload("line-1", { stationIds: ["65"] }), WINDOW);
+
+    rewrittenByTheOldApp("line-2");
+    const send = vi.fn<ReportOutboxSender>(async () => true);
+    await outbox.flush(send);
+
+    expect(send.mock.calls.map(([report]) => [report.lineId, report.stationIds])).toEqual([
+      ["line-1", ["65"]],
+      ["line-2", []],
+    ]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("moves the old build's entries to v2 on its next save", () => {
+    storedByTheOldApp(
+      { lineId: "line-1", stationIds: [] },
+      { lineId: "line-2", stationIds: ["54"] },
+    );
+    const outbox = service();
+
+    outbox.enqueue(payload("line-3"), WINDOW);
+
+    expect(localStorage.getItem(OLD_STORAGE_KEY)).toBeNull();
+    const moved = parseReportOutbox(localStorage.getItem(STORAGE_KEY));
+    expect(moved.map((entry) => [entry.lineId, entry.stationIdsVersion])).toEqual([
+      ["line-1", 1],
+      ["line-2", 1],
+      ["line-3", 2],
+    ]);
+    // Still the old build's: the one with stations is never sent.
+    expect(outbox.hasQueued("line-2")).toBe(false);
+  });
+
+  it("leaves the old build's entries under v1 when v2 cannot be written", () => {
+    storedByTheOldApp({ lineId: "line-1", stationIds: [] });
+    const before = localStorage.getItem(OLD_STORAGE_KEY);
+    const outbox = service();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+
+    outbox.enqueue(payload("line-2"), WINDOW);
+
+    expect(localStorage.getItem(OLD_STORAGE_KEY)).toBe(before);
   });
 
   /* ---- which failures are worth a retry ------------------------------------------------------ */

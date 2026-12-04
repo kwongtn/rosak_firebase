@@ -26,7 +26,14 @@ export const REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES = 15;
  * per line, which needs no database. `core/upload/upload-queue-db.ts` is hard-wired to one store of
  * photo records, so reusing it would have meant a schema upgrade for a handful of rows.
  */
-const STORAGE_KEY = "rosak:report-outbox:v1";
+const STORAGE_KEY = "rosak:report-outbox:v2";
+
+/**
+ * The build without `stationIdsVersion` keeps its outbox here and rewrites the whole list on every
+ * change, dropping fields it does not know. Read as well, and emptied by the next save, which moves
+ * its entries to {@link STORAGE_KEY}; that build never touches what this one writes.
+ */
+const OLD_STORAGE_KEY = "rosak:report-outbox:v1";
 
 /** `Station` ids. An entry without it holds `StationLine` ids, which are integers too. */
 const STATION_IDS_VERSION = 2;
@@ -144,26 +151,29 @@ function validWindow(minutes: unknown): number {
     : REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES;
 }
 
-/**
- * The stored outbox, oldest first. Unknown or malformed storage reads as empty, an unreadable entry
- * is dropped, and two entries for one line (only possible if storage was edited) keep the newer.
- * Never throws.
- */
-export function parseReportOutbox(raw: string | null | undefined): QueuedLineStatusReport[] {
+/** The stored list's raw entries; unknown or malformed storage reads as none. Never throws. */
+function storedEntries(raw: string | null | undefined): unknown[] {
   if (typeof raw !== "string" || raw === "") {
     return [];
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
-  if (!Array.isArray(parsed)) {
-    return [];
-  }
+}
+
+/**
+ * The stored outbox, oldest first, from one or more stored lists. Unknown or malformed storage
+ * reads as empty, an unreadable entry is dropped, and two entries for one line (from two lists, or
+ * storage edited by hand) keep the newer. Never throws.
+ */
+export function parseReportOutbox(
+  ...raws: (string | null | undefined)[]
+): QueuedLineStatusReport[] {
   const byLine = new Map<string, QueuedLineStatusReport>();
-  for (const value of parsed) {
+  for (const value of raws.flatMap(storedEntries)) {
     const report = toQueuedReport(value);
     const held = report ? byLine.get(report.lineId) : undefined;
     if (report && (held === undefined || held.queuedAt < report.queuedAt)) {
@@ -362,14 +372,26 @@ export class ReportOutboxService {
   }
 
   private load(): QueuedLineStatusReport[] {
-    return this.isBrowser ? parseReportOutbox(readStorageItem("local", STORAGE_KEY)) : [];
+    return this.isBrowser
+      ? parseReportOutbox(
+          readStorageItem("local", STORAGE_KEY),
+          readStorageItem("local", OLD_STORAGE_KEY),
+        )
+      : [];
   }
 
+  /** Writes the whole outbox under v2, which then holds the old build's entries too. */
   private save(reports: QueuedLineStatusReport[]): void {
     if (reports.length === 0) {
       removeStorageItem("local", STORAGE_KEY);
+      removeStorageItem("local", OLD_STORAGE_KEY);
     } else {
-      writeStorageItem("local", STORAGE_KEY, JSON.stringify(reports));
+      const json = JSON.stringify(reports);
+      writeStorageItem("local", STORAGE_KEY, json);
+      // Only once v2 holds them: a write refused for quota must not lose the old build's entries.
+      if (readStorageItem("local", STORAGE_KEY) === json) {
+        removeStorageItem("local", OLD_STORAGE_KEY);
+      }
     }
     this._reports.set(reports);
   }
