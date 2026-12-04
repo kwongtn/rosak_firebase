@@ -37,9 +37,10 @@ import {
 } from "../data/status-labels.util";
 import { UnitStateComponent } from "../unit-state/unit-state.component";
 
-/** The 44px buttons; `aria-disabled` keeps a button focusable while it would do nothing. */
+/** The 44px buttons; `aria-disabled` keeps a button focusable while it would do nothing. A selected
+ *  side stays at full strength while disabled: it says "your vote", so it must stay readable. */
 const ACTION =
-  "min-w-0 flex-1 whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+  "min-w-0 flex-1 whitespace-normal aria-disabled:cursor-not-allowed [&[aria-disabled=true]:not([aria-pressed=true])]:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
 
 /** An inline question that replaces the buttons until it is answered. */
 type Question =
