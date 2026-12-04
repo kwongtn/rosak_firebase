@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-05] home/line status sheet: reports named the wrong stations (`StationLine` ids sent as `Station` ids)
+
+**Problem**: The sheet filled "Stations affected" from spotting's `STATION_LINES_QUERY`, so `submitLineStatusReport` got `StationLine` ids in `stationIds`. Both are integers: a report attached to whichever station had that number, or the save failed. On the local data the Monorail's two sets of ids nearly coincide and the Kelana Jaya Line's do not, so on some lines the reports looked right.
+**Root Cause**: A read was reused for its labels by a second mutation that takes a different kind of id (`addEvent` maps `StationLine` ids to stations; `submitLineStatusReport` takes `Station` ids). `ID` carries no type, and the specs mocked the response, so any id passed.
+**Fix**: The sheet reads `stations` filtered by line (`LINE_STATUS_STATIONS_QUERY`). Drafts and outbox entries are versioned so that older station selections are discarded, never sent (`25c91f63`).
+**Prevention**: Before reusing a read for a mutation's ids, check in the backend which model that argument means. Version anything the browser saves that holds ids, because a change in their meaning cannot be read off the values.
+
 ## [2026-11-14] GraphQL documents: specs that read a document by its line layout broke when the documents were minified (F349)
 
 **Problem**: Four specs found a document's fields by splitting its text on newlines and keeping one bare name per line, and two more dropped `#` lines before scanning. A leak check in `home.store.spec.ts` named a stray request by `query.split("\n")[1]`. Writing the documents with `gql` (F349) put each on one line, so the scanners read an empty selection and the leak check read `undefined`.

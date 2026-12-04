@@ -38,6 +38,10 @@
 
 - Performance pass (Oct 24 to Nov 14, paused Nov 13): the 56 open or partly fixed performance findings of the same audit, in seventeen frontend packages and one backend package. 48 fixed, 6 partly fixed, 2 left to the owner (F405, F545). `/tracker`, `/about` and `/gdpr` render on the server; the SSR server compresses and caches by a route table; the details grid, the reference data, the month read and the GraphQL documents send less; markdown, reCAPTCHA, forms and the Firebase Analytics SDK left `main`. Initial bundle 842.69 kB to 679.82 kB. Suite at 302 files / 4870 tests. Deploy the backend first.
 
+### December: [SUMMARY](./12/SUMMARY.md)
+
+- Station equipment fault tracking, phase 0 on the web: line status reports name the right stations, held photos say so, small station and account fixes. Deploy the backend first.
+
 ---
 
 ## Module Arcs
