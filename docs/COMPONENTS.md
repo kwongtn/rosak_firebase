@@ -60,7 +60,9 @@ opening focuses the first control (as shadcn's sheet does). Focus moves in on ev
 back on close to what had it at open (past a sheet that handed over to another, as the report
 chooser does), unless the page already moved it out of the sheet. `HlmSheetBody` always scrolls: a
 sheet whose list should fill the spare height makes the body `flex flex-col` and gives the list a
-floor (the line status sheet), so a short screen scrolls the body rather than hiding fields.
+floor (the line status sheet), so a short screen scrolls the body rather than hiding fields. A
+`side="bottom"` sheet with `[narrow]="true"` is a centred `max-w-lg` column from `sm` up, so its Close
+sits beside a short prompt (the line alert pre-prompt); no other sheet's panel or Close moves.
 Every open `HlmSheet` holds the root `ScrollLock` (`ui/sheet/scroll-lock.ts`) once, so the page
 unlocks only when the last open sheet lets go, whatever order they open and close in. The scrim is
 `z-[48]`: above the sticky nav (`z-[45]`) and under the `z-50` panel, so it dims the nav.

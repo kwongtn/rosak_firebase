@@ -95,6 +95,65 @@ describe("HlmSheet scroll lock", () => {
 @Component({
   imports: [HlmSheet],
   template: `
+    <hlm-sheet [open]="true" [side]="side()" [narrow]="narrow()">
+      <p data-testid="content">Content</p>
+    </hlm-sheet>
+  `,
+})
+class NarrowHostComponent {
+  readonly side = signal<"right" | "bottom" | "full">("bottom");
+  readonly narrow = signal(false);
+}
+
+describe("HlmSheet narrow", () => {
+  let fixture: ComponentFixture<NarrowHostComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [NarrowHostComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    fixture = TestBed.createComponent(NarrowHostComponent);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
+  });
+
+  const panel = (): HTMLElement =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('[data-testid="content"]')!
+      .parentElement!;
+  const column = ["sm:mx-auto", "sm:max-w-lg", "sm:border-x"];
+
+  it("makes a bottom sheet a centred column from sm up, so its Close sits beside the content", () => {
+    fixture.componentInstance.narrow.set(true);
+    fixture.detectChanges();
+    for (const name of column) expect(panel().classList).toContain(name);
+    expect(panel().classList).toContain("inset-x-0");
+  });
+
+  // Opt-in: no other sheet's panel, and so no other sheet's Close, moves.
+  it("leaves a bottom sheet without it at the full width", () => {
+    for (const name of column) expect(panel().classList).not.toContain(name);
+  });
+
+  for (const side of ["right", "full"] as const) {
+    it(`changes nothing on a ${side} sheet`, () => {
+      fixture.componentInstance.side.set(side);
+      fixture.detectChanges();
+      const plain = panel().className;
+      fixture.componentInstance.narrow.set(true);
+      fixture.detectChanges();
+      expect(panel().className).toBe(plain);
+    });
+  }
+});
+
+@Component({
+  imports: [HlmSheet],
+  template: `
     <hlm-sheet [(open)]="open" side="bottom">
       <button type="button" data-testid="inside">Inside</button>
     </hlm-sheet>

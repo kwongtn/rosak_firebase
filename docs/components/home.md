@@ -1147,8 +1147,10 @@ render, so neither the service nor Firebase Messaging is in the home chunk.
 - **Flow.** Signed out, a tap calls `AuthService.login()` (looked up through the injector at tap time,
   so a build without a key creates no `AuthService` for the bell). With permission not yet answered
   (`needsPermission()`), the first tap opens the soft pre-prompt: an `hlm-sheet side="bottom"` holding
-  "Get an alert when <name> has a major incident?" with Not now and Allow. The sheet is the dialog,
-  named by that heading (`hlmSheetTitle`); it drops the role while closed.
+  "Get an alert when <name> has a major incident?" with Not now and Allow. It is `[narrow]="true"`: on
+  a desktop the panel itself is the centred `max-w-lg` column, so the sheet's Close sits beside the
+  text (a column inside a full-width panel left Close at the screen's far right). The sheet is the
+  dialog, named by that heading (`hlmSheetTitle`); it drops the role while closed.
   Allow closes the sheet and calls `subscribe({ id, code })` in the same click, so the browser's
   prompt still has the tap's user activation. Once permission is granted a tap toggles: `subscribe` or
   `unsubscribe(id)`. Focus goes back to the bell whenever the sheet closes (Allow, Not now, Close,

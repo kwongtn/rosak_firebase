@@ -116,9 +116,16 @@ const INERT: ReadonlySet<BellState> = new Set([
       </button>
     </ng-template>
 
-    <hlm-sheet side="bottom" [open]="_promptOpen()" (openChange)="onPromptOpenChange($event)">
+    <!-- narrow: the panel itself is the centred column on a desktop, so its Close sits beside the
+         text rather than at the screen's far edge. -->
+    <hlm-sheet
+      side="bottom"
+      [narrow]="true"
+      [open]="_promptOpen()"
+      (openChange)="onPromptOpenChange($event)"
+    >
       <!-- The sheet is the dialog (named by the title below) and drops the role while closed. -->
-      <div class="mx-auto flex w-full max-w-lg flex-col" data-testid="line-alert-prompt">
+      <div class="flex flex-col" data-testid="line-alert-prompt">
         <div hlmSheetHeader>
           <h2 hlmSheetTitle class="text-base font-semibold">
             Get an alert when {{ line().displayName }} has a major incident?

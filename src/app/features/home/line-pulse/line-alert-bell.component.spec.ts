@@ -154,6 +154,19 @@ describe("LineAlertBellComponent", () => {
     expect(document.activeElement).toBe(bell());
   });
 
+  it("draws the pre-prompt as one centred column, so the sheet's Close sits beside its content", async () => {
+    render();
+    await waitForState("off");
+    await click(bell());
+
+    // The panel itself is the max-w-lg column from sm up. A column inside a full-width panel left
+    // Close at the far right of a desktop screen, away from the text it closes.
+    const panel = byTestId("line-alert-prompt")!.closest<HTMLElement>('[role="dialog"]')!;
+    expect(panel.classList).toContain("sm:max-w-lg");
+    expect(panel.classList).toContain("sm:mx-auto");
+    expect(byTestId("line-alert-prompt")!.classList).not.toContain("max-w-lg");
+  });
+
   it("closes the pre-prompt on Not now without asking anything", async () => {
     render();
     await waitForState("off");

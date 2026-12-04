@@ -127,6 +127,10 @@ export class HlmSheet implements OnDestroy {
   readonly side = model<"right" | "bottom" | "full">("right");
   // Opt-in so hosts with dense multi-column forms can widen without changing every consumer.
   readonly wide = input(false);
+  /** Bottom sheets only, opt-in: from `sm` up the panel is a centred `max-w-lg` column instead of the
+   * screen's full width, so the pinned Close sits beside a short prompt's content (the line alert
+   * pre-prompt) rather than at the far edge of a desktop screen. */
+  readonly narrow = input(false);
 
   private readonly scrollLock = inject(ScrollLock);
   private holdsScrollLock = false;
@@ -138,7 +142,9 @@ export class HlmSheet implements OnDestroy {
 
   protected readonly _panelClass = computed(() => {
     if (this.side() === "bottom") {
-      return `inset-x-0 bottom-0 max-h-[90vh] rounded-t-xl border-t ${this.open() ? "translate-y-0" : "translate-y-full"}`;
+      // `inset-x-0` with a max width and auto margins centres a fixed box (CSS 2.1 §10.3.7).
+      const column = this.narrow() ? "sm:mx-auto sm:max-w-lg sm:border-x" : "";
+      return `inset-x-0 bottom-0 max-h-[90vh] rounded-t-xl border-t ${column} ${this.open() ? "translate-y-0" : "translate-y-full"}`;
     }
     if (this.side() === "full") {
       // Centered near-fullscreen modal rather than a slide-in edge panel. Unlike "bottom"/
