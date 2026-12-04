@@ -5,6 +5,7 @@
 - Station equipment fault tracking, phase 0 (the web side): line status reports send `Station` ids, saved drafts and outbox entries holding the old ids are discarded, a unit with no official id no longer breaks the station page, a photo held for review says so, and the verification panel asks for a private chat.
 - Accessibility foundations for the same screens: the shared sheet is a modal dialog with one Close button and returns focus, destructive tint text and field borders meet AA, focus rings draw at full strength, fields use 16px text, a 44px button size and a 24px info target.
 - Phase 0 review fixes: refused photos (the upload view's 404, nginx 413) leave the upload queue with a toast instead of retrying forever; no "all photos uploaded" after a held or refused photo; the line status outbox moved to `rosak:report-outbox:v2` so an old build's tab cannot strip its station version; the verification-code hint is read with Copy.
+- Sheet layout fixes from the visual check: the line status sheet scrolls so every field is reachable on a phone, incident Start and End stack on narrow screens, and the line alert prompt and tracker panel buttons line up.
 
 ## Highlights
 

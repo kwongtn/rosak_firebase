@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-05] home/line-status: the line status sheet hid its lower fields from a phone
+
+**Problem**: On a phone (375x667, 320x568) and on a phone on its side (844x390), the line status sheet showed its header, status chips and Submit, but Delay, Notes, the station search and the station list sat below the body's edge where no swipe could reach them, and the station list was squeezed to an empty sliver (axe flagged it as `scrollable-region-focusable`, which was baselined instead of fixed). A long line name made it worse, and signed out the log in box touched "Line status" with no gap.
+**Root Cause**: To let the station list fill a desktop panel, the sheet set `HlmSheetBody [scrollable]="false"`, which made the body `overflow-hidden` and a flex column, and gave the form and the list `min-h-0` so they could shrink to make room. That only works when everything fits: on a short screen the body clipped what did not fit instead of scrolling, and `min-h-0` let the list shrink to nothing first. The specs checked classes, and the layout was only looked at on a desktop.
+**Fix**: The sheet body always scrolls (the `scrollable` input is removed). The line status body is a scrolling flex column, the form has no `min-h-0`, and the list grows above an 8rem floor (`grow shrink-0 basis-32`), so it fills a desktop panel and a phone scrolls the body instead (`789f3e84`).
+**Prevention**: A body that cannot scroll hides fields on some screen; to make a list fill a panel, give it a floor and let its parent scroll, never `min-h-0` with `overflow-hidden`. Check a sheet at 320x568 and 844x390 as well as a desktop, with the longest names the data has, by reaching each field with touch (`e2e/sheet-layout.spec.ts` swipes with CDP touch events: Playwright's `synthesizeScrollGesture` does not scroll in headless Chromium). When axe flags a layout rule, fix it rather than baseline it.
+
 ## [2026-12-05] core/upload: a photo the server refused for good was sent again every second, forever
 
 **Problem**: The upload queue put every failed photo back on the queue, whatever the answer. Once the backend answered 404 for a photo whose incident or spotting had been deleted, and nginx 413 for a file over its limit, such a photo was posted again every second for as long as the tab stayed open, and again after every reload (its IndexedDB record was never deleted), spending the rider's mobile data on an upload that could never succeed.
