@@ -177,9 +177,14 @@ export class ImageUploadService {
         }
       } catch (err) {
         // 404: the incident or spotting it was for is gone. 413: nginx refused the size.
+        // Only the upload view's own 404 has no body: a missing route or a proxy answers with a
+        // page, and then the photo is kept rather than deleted.
         // shortcut: every other answer is retried every second forever, permanent ones too (a 400,
         // say); upgrade to a bounded retry with backoff (audit F045) before more photo flows land.
-        if (!(err instanceof HttpErrorResponse && (err.status === 404 || err.status === 413))) {
+        if (
+          !(err instanceof HttpErrorResponse) ||
+          !((err.status === 404 && !err.error) || err.status === 413)
+        ) {
           this.pendingUploads.push(item);
           throw err;
         }

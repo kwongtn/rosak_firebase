@@ -633,6 +633,11 @@ describe("ImageUploadService over HTTP", () => {
     ["a 401", (r) => r.flush("", { status: 401, statusText: "Unauthorized" })],
     ["a 403", (r) => r.flush("", { status: 403, statusText: "Forbidden" })],
     ["a lost connection", (r) => r.error(new ProgressEvent("error"))],
+    // A missing route or a proxy answers 404 with a page: not the upload view's "gone".
+    [
+      "a 404 with a page",
+      (r) => r.flush("<h1>Not Found</h1>", { status: 404, statusText: "Not Found" }),
+    ],
   ])("keeps a photo after %s and sends it again on the next tick", async (_label, fail) => {
     const [first] = await send("train.jpg");
 
@@ -652,7 +657,8 @@ describe("ImageUploadService over HTTP", () => {
   });
 
   describe("an answer that sending again cannot change", () => {
-    const gone = (r: TestRequest) => r.flush("Not Found", { status: 404, statusText: "Not Found" });
+    // What the upload view answers when the incident or spotting is gone: no body.
+    const gone = (r: TestRequest) => r.flush(null, { status: 404, statusText: "Not Found" });
     // What nginx answers for a body over its limit, before the backend sees it.
     const tooLarge = (r: TestRequest) =>
       r.flush("<html><center><h1>413 Request Entity Too Large</h1></center></html>", {
@@ -718,7 +724,7 @@ describe("ImageUploadService over HTTP", () => {
       const [held, sent, refused] = await send("a.jpg", "b.jpg", "c.jpg");
       held.flush({ status: "AWAITING_REVIEW" }, created);
       sent.flush(null, created);
-      refused.flush("Not Found", { status: 404, statusText: "Not Found" });
+      refused.flush(null, { status: 404, statusText: "Not Found" });
       await settle();
 
       expect(uploads().heldOrRefusedCount()).toBe(2);
