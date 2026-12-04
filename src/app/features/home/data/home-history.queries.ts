@@ -1,9 +1,9 @@
 /**
  * GraphQL documents + hand-written types for the line-status history and report surfaces:
  * the per-line hourly buckets, the per-line typical week, the network / multi-line service-day
- * history, the per-line keyset-paginated report list and its submit mutation. Field names are
- * copied verbatim from the deployed Strawberry schema. Split out of the former monolithic
- * `home.queries.ts`.
+ * history, the per-line keyset-paginated report list, the report sheet's station options and its
+ * submit mutation. Field names are copied verbatim from the deployed Strawberry schema. Split out
+ * of the former monolithic `home.queries.ts`.
  */
 
 import { gql } from "../../../core/graphql/gql";
@@ -271,6 +271,32 @@ interface LineStatusReportPageInfo {
 interface LineStatusReportConnection {
   edges: LineStatusReportEdge[];
   pageInfo: LineStatusReportPageInfo;
+}
+
+/* ---------------------------------------------------------------------- *
+ * stations of a line — the line status sheet's "Stations affected" options
+ * ---------------------------------------------------------------------- */
+
+/**
+ * `Station` ids, which `LineStatusReportInput.stationIds` takes. Not spotting's
+ * `STATION_LINES_QUERY`: its `StationLine` ids are integers too, so the mutation accepts them and
+ * attaches the report to the wrong stations.
+ */
+export const LINE_STATUS_STATIONS_QUERY = gql`
+  query LineStatusStations($lineId: ID!) {
+    stations(filters: { stationLine: { line: { id: $lineId } }, DISTINCT: true }) {
+      id
+      displayName
+    }
+  }
+`;
+
+export interface LineStatusStationsQueryVars {
+  lineId: string;
+}
+
+export interface LineStatusStationsQueryData {
+  stations: Array<{ id: string; displayName: string }>;
 }
 
 export const SUBMIT_LINE_STATUS_REPORT_MUTATION = gql`

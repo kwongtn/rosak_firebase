@@ -231,7 +231,7 @@ const BACKGROUND_READS = {
   HomeRecentIncidents: { calendarIncidents: [] },
   NetworkStatusHistory: { networkStatusHistory: [] },
   LinesStatusHistory: { linesStatusHistory: [] },
-  StationLinesByLine: { stationLines: [] },
+  LineStatusStations: { stations: [] },
 };
 
 const configureHome = (stubs: Record<string, unknown>): Promise<void> =>
@@ -592,7 +592,7 @@ test.describe("community front page", () => {
     await configureHome({
       FrontPageLines: { lines: [KJL_LINE] },
       Feed: feedPage(),
-      StationLinesByLine: { stationLines: [] },
+      LineStatusStations: { stations: [] },
       SubmitLineStatusReport: { submitLineStatusReport: { ok: true, id: 777 } },
     });
 

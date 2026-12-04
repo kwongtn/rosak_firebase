@@ -158,7 +158,8 @@
     bucket's `count` / `dominantStatus` / `statusCounts`) backs the expanded panel's typical week. Its
     `weeks` and `dayStartHour` are SENT, as literals (`WEEK_PROFILE_WEEKS` and `SERVICE_DAY_START_HOUR`),
     because the grid is laid out from them (the hourly chart sends only `lineId` and takes the
-    backend's default start hour);
+    backend's default start hour); `LINE_STATUS_STATIONS_QUERY` (`stations` filtered by
+    `stationLine.line.id`, `DISTINCT`; `id displayName`) is the report sheet's station list;
     `SUBMIT_LINE_STATUS_REPORT_MUTATION`
     (`submitLineStatusReport(input: LineStatusReportInput!)`), sent only through
     `submitLineStatusReport(graphql, input, { quiet })` (`data/submit-line-status-report.ts`),
@@ -661,8 +662,10 @@ set on `ok: false`, a `GraphQLRequestError` (server message mirrored), an HTTP e
 `draftRestored`. `submit()` returns at once while a submit is in flight or the sheet is closed (the
 Submit button keeps focus while the sheet slides out). `cancel-line-status-report` closes without
 submitting. `lineId` is computed from the input or the service. `stationsResource` is a lazy
-`graphqlResource`, inert until the sheet is open on a known line (`STATION_LINES_QUERY`, reused from
-spotting). The header, form and footer are built on the FIRST open and kept (`_everOpened`, a
+`graphqlResource`, inert until the sheet is open on a known line (`LINE_STATUS_STATIONS_QUERY`,
+`home-history.queries.ts`: `stations` filtered by line, ordered by name). It must select `Station`
+ids, which the mutation takes: spotting's `STATION_LINES_QUERY` returns `StationLine` ids, integers
+too, so a report built from them attaches to the wrong stations. The header, form and footer are built on the FIRST open and kept (`_everOpened`, a
 `linkedSignal` latch on `sheet.isOpen()`): content projected into `hlm-sheet` is otherwise created
 with the page on every visit, server and client, for a sheet most readers never open. The spec pins
 it through the `_statusGroup` view query, which resolves as soon as the node exists, attached or not.
@@ -678,10 +681,12 @@ it through the `_statusGroup` view query, which resolves as soon as the node exi
   (one-shot) over it, **close** clears — same effect so the seed and the reset cannot race against the
   same `_wasOpen` latch.
 - **Saved draft (per line, `sessionStorage`).** A second effect, browser-only, saves
-  `{ status, delayMinutes, notes, stationIds }` under `lineStatusDraftKey(lineId)`
-  (`rosak:draft:line-status:v1:<lineId>`, `line-status-draft.util.ts`) while the sheet is open. It
-  is gated on `_draftLineId`/`_draftBaseline`, which only the open edge sets, so it can never write
-  over a saved draft before the open edge has read it. A blank draft, or an untouched one that was not
+  `{ status, delayMinutes, notes, stationIds, stationIdsVersion: 2 }` under
+  `lineStatusDraftKey(lineId)` (`rosak:draft:line-status:v1:<lineId>`, `line-status-draft.util.ts`)
+  while the sheet is open. A payload without that version holds `StationLine` ids: it restores
+  everything but the station selection. The effect is gated on `_draftLineId`/`_draftBaseline`,
+  which only the open edge sets, so it can never write over a saved draft before the open edge has
+  read it. A blank draft, or an untouched one that was not
   restored (a chooser preset alone), is not saved, and is removed only by the open that restored or
   wrote it. The draft belongs to an account: `AuthService` removes every `rosak:draft:` key when a
   different account, or nobody, is signed in (`claimSessionDrafts`, `core/util/web-storage.util.ts`),

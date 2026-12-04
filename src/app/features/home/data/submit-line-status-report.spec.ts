@@ -60,6 +60,7 @@ describe("submitLineStatusReport", () => {
 describe("sendQueuedLineStatusReport", () => {
   const queued: QueuedLineStatusReport = {
     ...INPUT,
+    stationIdsVersion: 2,
     queuedAt: 1,
     statusWindowMinutes: 15,
     uid: "u1",

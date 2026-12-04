@@ -291,6 +291,34 @@ describe("LineStatusSheetComponent", () => {
     expect(headers).toBeUndefined();
   });
 
+  it("offers the line's stations by Station id, which is what the mutation takes", async () => {
+    isLoggedIn.set(true);
+    fixture.componentRef.setInput("line", makeLine());
+    sheetMock.isOpen.set(true);
+    fixture.detectChanges();
+
+    const request = httpMock.expectOne((r) => r.method === "POST");
+    const { query, variables } = request.request.body as { query: string; variables: unknown };
+    // StationLine ids are integers too, so only the document says which kind the options carry.
+    expect(query).toContain(
+      "stations(filters: { stationLine: { line: { id: $lineId } }, DISTINCT: true })",
+    );
+    expect(query).not.toContain("stationLines");
+    expect(variables).toEqual({ lineId: "line-1" });
+
+    request.flush({ data: { stations: [{ id: "st-65", displayName: "Abdullah Hukum" }] } });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLInputElement>('app-asset-multi-select input[type="checkbox"]')?.click();
+    root.querySelector<HTMLButtonElement>('[data-testid="status-option-CROWDED"]')?.click();
+    fixture.detectChanges();
+    await asTestable(fixture).submit();
+
+    expect(requestMock.mock.calls[0][1].input.stationIds).toEqual(["st-65"]);
+  });
+
   it("closes the sheet and emits submitted on success", async () => {
     await openSheetWithStations();
 
@@ -674,8 +702,8 @@ describe("LineStatusSheetComponent", () => {
       sheetMock.isOpen.set(true);
       flushEffects();
       httpMock
-        .match((r) => r.method === "POST" && r.body.query.includes("StationLinesByLine"))
-        .forEach((request) => request.flush({ data: { stationLines: [] } }));
+        .match((r) => r.method === "POST" && r.body.query.includes("LineStatusStations"))
+        .forEach((request) => request.flush({ data: { stations: [] } }));
       await fixture.whenStable();
       flushEffects();
     }
@@ -694,6 +722,7 @@ describe("LineStatusSheetComponent", () => {
         delayMinutes: "12",
         notes: "Two trains stuck at Angkasapuri",
         stationIds: ["s1"],
+        stationIdsVersion: 2,
       });
       expect(restoredLine()).toBeNull();
 
@@ -748,6 +777,25 @@ describe("LineStatusSheetComponent", () => {
       expect(restoredLine()).toBeNull();
       // Not this open's to remove: the owner may still be the one about to be signed back in.
       expect(savedDraft()).toMatchObject({ notes: "Someone else's notes" });
+    });
+
+    it("restores an older draft without its stations, which were StationLine ids", async () => {
+      sessionStorage.setItem(
+        KEY,
+        JSON.stringify({
+          status: "DELAYED",
+          delayMinutes: "",
+          notes: "Saved before the update",
+          stationIds: ["54"],
+        }),
+      );
+
+      await openSheetWithStations();
+
+      expect(asTestable(fixture).notes()).toBe("Saved before the update");
+      expect(asTestable(fixture).selectedStationIds()).toEqual([]);
+      await asTestable(fixture).submit();
+      expect(requestMock.mock.calls[0][1].input.stationIds).toEqual([]);
     });
 
     it("restores only this line's draft", async () => {
@@ -865,11 +913,11 @@ describe("LineStatusSheetComponent", () => {
     fixture.detectChanges();
 
     const stationsRequest = httpMock.expectOne(
-      (r) => r.method === "POST" && r.body.query.includes("StationLinesByLine"),
+      (r) => r.method === "POST" && r.body.query.includes("LineStatusStations"),
     );
     stationsRequest.flush({
       data: {
-        stationLines: [
+        stations: [
           { id: "s1", displayName: "KL Sentral" },
           { id: "s2", displayName: "Subang Jaya" },
         ],
@@ -889,8 +937,8 @@ describe("LineStatusSheetComponent", () => {
     sheetMock.isOpen.set(true);
     fixture.detectChanges();
     httpMock
-      .expectOne((r) => r.method === "POST" && r.body.query.includes("StationLinesByLine"))
-      .flush({ data: { stationLines: [] } });
+      .expectOne((r) => r.method === "POST" && r.body.query.includes("LineStatusStations"))
+      .flush({ data: { stations: [] } });
     await fixture.whenStable();
     fixture.detectChanges();
   }
@@ -909,9 +957,9 @@ describe("LineStatusSheetComponent", () => {
     fixture.detectChanges();
 
     const stationsRequest = httpMock.expectOne(
-      (r) => r.method === "POST" && r.body.query.includes("StationLinesByLine"),
+      (r) => r.method === "POST" && r.body.query.includes("LineStatusStations"),
     );
-    stationsRequest.flush({ data: { stationLines: [] } });
+    stationsRequest.flush({ data: { stations: [] } });
     await fixture.whenStable();
     fixture.detectChanges();
     // The preset lives on the OPEN edge, which is an effect flush — one tick past the first render.

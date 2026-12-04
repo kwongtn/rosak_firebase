@@ -28,6 +28,9 @@ export const REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES = 15;
  */
 const STORAGE_KEY = "rosak:report-outbox:v1";
 
+/** `Station` ids. An entry without it holds `StationLine` ids, which are integers too. */
+const STATION_IDS_VERSION = 2;
+
 /** Web Locks name: two tabs that reconnect at the same moment send each report once. */
 const LOCK_NAME = "rosak:report-outbox";
 
@@ -37,6 +40,8 @@ export interface QueuedLineStatusReport {
   /** A `PassengerStatus`. `core/` does not import the feature's enum; the sender checks it. */
   status: string;
   stationIds: string[];
+  /** What `stationIds` holds: `STATION_IDS_VERSION`, or 1 for an entry the old app saved. */
+  stationIdsVersion: number;
   delayMinutes: number | null;
   notes: string | null;
   /** `Date.now()` when the rider pressed Submit. */
@@ -57,7 +62,7 @@ export interface QueuedLineStatusReport {
 /** What the line-status sheet hands over: the report without the outbox's bookkeeping. */
 export type LineStatusReportPayload = Omit<
   QueuedLineStatusReport,
-  "queuedAt" | "uid" | "statusWindowMinutes"
+  "queuedAt" | "uid" | "statusWindowMinutes" | "stationIdsVersion"
 >;
 
 /**
@@ -83,6 +88,11 @@ export function isRetryableSendFailure(err: unknown): boolean {
     return err.status === 0 || RETRYABLE_HTTP_STATUSES.includes(err.status);
   }
   return err instanceof Error && "code" in err && err.code === "auth/network-request-failed";
+}
+
+/** True for an entry whose stations would be read as other stations: it is never sent. */
+function holdsStationLineIds(report: QueuedLineStatusReport): boolean {
+  return report.stationIdsVersion !== STATION_IDS_VERSION && report.stationIds.length > 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,6 +127,7 @@ function toQueuedReport(value: unknown): QueuedLineStatusReport | null {
     stationIds: Array.isArray(stationIds)
       ? stationIds.filter((id): id is string => typeof id === "string" && id !== "")
       : [],
+    stationIdsVersion: value["stationIdsVersion"] === STATION_IDS_VERSION ? STATION_IDS_VERSION : 1,
     delayMinutes:
       typeof delayMinutes === "number" && Number.isInteger(delayMinutes) ? delayMinutes : null,
     notes: typeof notes === "string" && notes !== "" ? notes : null,
@@ -187,10 +198,12 @@ export class ReportOutboxService {
 
   private _flushing = false;
 
-  /** True when the signed-in account has a report for this line waiting. Reactive. */
+  /** True when the signed-in account has a report for this line waiting to send. Reactive. */
   hasQueued(lineId: string): boolean {
     const uid = this.currentUid();
-    return this._reports().some((report) => report.lineId === lineId && report.uid === uid);
+    return this._reports().some(
+      (report) => report.lineId === lineId && report.uid === uid && !holdsStationLineIds(report),
+    );
   }
 
   /**
@@ -205,6 +218,7 @@ export class ReportOutboxService {
       lineId: report.lineId,
       status: report.status,
       stationIds: [...report.stationIds],
+      stationIdsVersion: STATION_IDS_VERSION,
       delayMinutes: report.delayMinutes,
       notes: report.notes,
       queuedAt: Date.now(),
@@ -218,9 +232,10 @@ export class ReportOutboxService {
    * Sends what is waiting, oldest first, and resolves how many went through. A no-op while offline
    * and while a flush is already running. Entries older than their line's window
    * (`statusWindowMinutes`) are dropped first, with a toast to the account that queued them. Then,
-   * for the signed-in account only: a failure that {@link isRetryableSendFailure} accepts keeps the
-   * entry and everything after it for the next try; any other answer (a `GraphQLRequestError`, a
-   * payload that is not `ok`, another HTTP error) drops the entry and toasts why.
+   * for the signed-in account only: an entry holding `StationLine` ids is dropped unsent with a
+   * toast; a failure that {@link isRetryableSendFailure} accepts keeps the entry and everything
+   * after it for the next try; any other answer (a `GraphQLRequestError`, a payload that is not
+   * `ok`, another HTTP error) drops the entry and toasts why.
    */
   async flush(send: ReportOutboxSender): Promise<number> {
     // The empty check keeps a flush on every board beat down to one storage read.
@@ -271,9 +286,16 @@ export class ReportOutboxService {
       return 0;
     }
     let sent = 0;
+    let outdated = 0;
     for (const report of fresh) {
       if (report.uid !== uid) {
         // Another account's report waits for that account, or expires.
+        continue;
+      }
+      if (holdsStationLineIds(report)) {
+        // Dropped whole: sent without its stations, it would say more than the rider did.
+        this.remove(report);
+        outdated += 1;
         continue;
       }
       if (!this.online.isOnline()) {
@@ -310,6 +332,12 @@ export class ReportOutboxService {
           this.errorHandler.handleError(err);
         }
       }
+    }
+    if (outdated > 0) {
+      this.toast.error(
+        outdated === 1 ? "Saved report not sent" : `${outdated} saved reports not sent`,
+        "The station list changed in an app update. Report again if it still applies.",
+      );
     }
     if (sent > 0) {
       this.toast.success(

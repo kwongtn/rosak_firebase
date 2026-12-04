@@ -93,6 +93,7 @@ describe("provideReportOutboxFlush", () => {
       lineId: "line-1",
       status: "DELAYED",
       stationIds: ["s1"],
+      stationIdsVersion: 2,
       delayMinutes: 5,
       notes: "Held at KL Sentral",
       queuedAt: Date.now(),

@@ -41,14 +41,14 @@ import {
   AssetMultiSelectComponent,
   AssetMultiSelectOption,
 } from "../../insiden/asset-multi-select/asset-multi-select.component";
-import {
-  STATION_LINES_QUERY,
-  StationLinesQueryData,
-  StationLinesQueryVars,
-} from "../../spotting/data/spotting.queries";
 import { LinePulse } from "../data/home-board.queries";
 import { PassengerStatus } from "../data/home.queries";
-import type { LineStatusReportInput } from "../data/home-history.queries";
+import {
+  LINE_STATUS_STATIONS_QUERY,
+  type LineStatusReportInput,
+  type LineStatusStationsQueryData,
+  type LineStatusStationsQueryVars,
+} from "../data/home-history.queries";
 import { LineStatusSheetService } from "../data/line-status-sheet.service";
 import { submitLineStatusReport } from "../data/submit-line-status-report";
 import { passengerMetric } from "../data/line-status-metrics.util";
@@ -404,18 +404,18 @@ export class LineStatusSheetComponent {
 
   /** Stations of the targeted line; stays inert until the sheet is open on a known line. */
   protected readonly stationsResource = graphqlResource<
-    StationLinesQueryData,
-    StationLinesQueryVars
+    LineStatusStationsQueryData,
+    LineStatusStationsQueryVars
   >(() => {
     const lineId = this.lineId();
     if (!lineId || !this.sheet.isOpen()) {
       return undefined;
     }
-    return { query: STATION_LINES_QUERY, variables: { lineId } };
+    return { query: LINE_STATUS_STATIONS_QUERY, variables: { lineId } };
   });
 
   protected readonly stationOptions = computed<AssetMultiSelectOption[]>(() =>
-    (this.stationsResource.data()?.stationLines ?? []).map((station) => ({
+    (this.stationsResource.data()?.stations ?? []).map((station) => ({
       id: station.id,
       label: station.displayName,
     })),

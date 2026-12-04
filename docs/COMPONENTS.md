@@ -182,7 +182,10 @@ other components still use raw palette utilities.
   it must survive a killed tab and holds at most one small entry per line; IndexedDB was not used,
   since `core/upload/upload-queue-db.ts` is hard-wired to one store of photo records.
   `enqueue(report, statusWindowMinutes)` keeps one entry per line (latest wins) and records
-  `queuedAt`, the Firebase uid and the line's own `statusWindowMinutes` from the board. The backend
+  `queuedAt`, the Firebase uid, the line's own `statusWindowMinutes` from the board and
+  `stationIdsVersion: 2` (`Station` ids). An entry without that version and with stations holds
+  `StationLine` ids: it is never sent, `hasQueued` ignores it, and the next flush of its account
+  drops it with a toast (one without stations is sent as usual). The backend
   stamps a report on arrival and takes no client time, so an entry is dropped once it is older than
   that window, the longest it could still have counted had it arrived on time.
   `REPORT_OUTBOX_FALLBACK_WINDOW_MINUTES` (15) is a frontend fallback for a caller that did not know

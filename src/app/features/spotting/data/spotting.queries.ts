@@ -189,6 +189,8 @@ export interface LinesAndVehiclesQueryData {
 
 /* ---------------------------------------------------------------------- *
  * stationLines — per-line station dropdowns for BETWEEN_STATIONS/AT_STATION.
+ * These are `StationLine` ids, which `addEvent` maps to stations. A mutation that takes station
+ * ids needs another read (home's `LINE_STATUS_STATIONS_QUERY`).
  * ---------------------------------------------------------------------- */
 
 export const STATION_LINES_QUERY = gql`

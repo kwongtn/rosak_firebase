@@ -10,7 +10,7 @@
  * Handlers are keyed by the operation name parsed out of the query text and
  * configured via POST /__configure. The home page's specs use FrontPageLines,
  * Feed, SubmitFeedLink, SubmitLineStatusReport, UpvoteSocialMediaLink,
- * StationLinesByLine and the three lazy line-card reads LineStatusHistory,
+ * LineStatusStations and the three lazy line-card reads LineStatusHistory,
  * LineStatusWeekProfile and LineStatusReports; the operation-agnostic dispatch means adding a new one is
  * a spec-side concern, not a change here.
  *

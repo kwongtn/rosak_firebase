@@ -6,11 +6,16 @@ import type { PassengerStatus } from "../data/home.queries";
  * `sessionStorage` key of one line's line-status draft. One draft per line: the sheet always opens
  * for a line, so the line is the key, and a draft for one line never shows up on another's sheet.
  * The `:v1` segment is the shape version (a shape change bumps it and orphans the old payload).
+ * What the station ids mean is versioned inside the payload instead, so that a change there costs
+ * only the station selection (`STATION_IDS_VERSION`).
  * Under `SESSION_DRAFT_PREFIX`, so it is removed when the signed-in account changes.
  */
 export function lineStatusDraftKey(lineId: string): string {
   return `${SESSION_DRAFT_PREFIX}line-status:v1:${lineId}`;
 }
+
+/** `Station` ids. A payload without it holds `StationLine` ids, which are integers too. */
+const STATION_IDS_VERSION = 2;
 
 /** Everything the sheet holds that a rider types or picks. */
 export interface LineStatusDraft {
@@ -46,7 +51,7 @@ export function sameLineStatusDraft(a: LineStatusDraft, b: LineStatusDraft): boo
 }
 
 export function serializeLineStatusDraft(draft: LineStatusDraft): string {
-  return JSON.stringify(draft);
+  return JSON.stringify({ ...draft, stationIdsVersion: STATION_IDS_VERSION });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -82,9 +87,10 @@ export function parseLineStatusDraft(raw: string | null | undefined): LineStatus
         : null,
     delayMinutes: typeof delayMinutes === "string" ? delayMinutes : "",
     notes: typeof notes === "string" ? notes : "",
-    stationIds: Array.isArray(stationIds)
-      ? stationIds.filter((id): id is string => typeof id === "string" && id !== "")
-      : [],
+    stationIds:
+      parsed["stationIdsVersion"] === STATION_IDS_VERSION && Array.isArray(stationIds)
+        ? stationIds.filter((id): id is string => typeof id === "string" && id !== "")
+        : [],
   };
   return isBlankLineStatusDraft(draft) ? null : draft;
 }

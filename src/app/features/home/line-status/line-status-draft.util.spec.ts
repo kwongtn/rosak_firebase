@@ -50,6 +50,7 @@ describe("line status draft (de)serialisers", () => {
         delayMinutes: 12,
         notes: "Still here",
         stationIds: ["s1", 2, "", null, "s3"],
+        stationIdsVersion: 2,
       }),
     );
 
@@ -59,6 +60,19 @@ describe("line status draft (de)serialisers", () => {
       notes: "Still here",
       stationIds: ["s1", "s3"],
     });
+  });
+
+  /** A draft saved before the station ids were versioned: its ids are `StationLine` ids. */
+  const OLD = { status: "DELAYED", delayMinutes: "12", notes: "Held", stationIds: ["54"] };
+
+  it("keeps all of an older draft but its station selection, which holds StationLine ids", () => {
+    expect(parseLineStatusDraft(JSON.stringify(OLD))).toEqual({ ...OLD, stationIds: [] });
+  });
+
+  it("reads an older draft that held only stations as nothing to restore", () => {
+    expect(
+      parseLineStatusDraft(JSON.stringify({ ...blankLineStatusDraft(), stationIds: ["54"] })),
+    ).toBeNull();
   });
 
   it("tells a blank draft from one with any single field", () => {

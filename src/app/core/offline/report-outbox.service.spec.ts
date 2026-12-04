@@ -47,6 +47,7 @@ function queued(
 ): QueuedLineStatusReport {
   return {
     ...payload(lineId),
+    stationIdsVersion: 2,
     queuedAt: Date.now() - ageMinutes * MINUTE,
     statusWindowMinutes: WINDOW,
     uid: "u1",
@@ -417,6 +418,91 @@ describe("ReportOutboxService", () => {
     expect(stored()).toHaveLength(1);
   });
 
+  /* ---- entries from before the station ids were versioned (they hold StationLine ids) ---------- */
+
+  /** What the app stored before the line status sheet sent `Station` ids. */
+  function storedByTheOldApp(...entries: { lineId: string; stationIds: string[] }[]): void {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(
+        entries.map((entry, index) => ({
+          status: "DELAYED",
+          delayMinutes: null,
+          notes: null,
+          queuedAt: Date.now() - (entries.length - index) * 1_000,
+          statusWindowMinutes: WINDOW,
+          uid: "u1",
+          ...entry,
+        })),
+      ),
+    );
+  }
+
+  it("never sends a report holding StationLine ids: it drops it, says so, and sends the rest", async () => {
+    storedByTheOldApp(
+      { lineId: "line-1", stationIds: ["54"] },
+      { lineId: "line-2", stationIds: [] },
+      { lineId: "line-3", stationIds: ["55"] },
+    );
+    const send = vi.fn<ReportOutboxSender>(async () => true);
+
+    const sent = await service().flush(send);
+
+    expect(sent).toBe(1);
+    expect(send.mock.calls.map(([report]) => [report.lineId, report.stationIds])).toEqual([
+      ["line-2", []],
+    ]);
+    expect(stored()).toEqual([]);
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "2 saved reports not sent",
+      "The station list changed in an app update. Report again if it still applies.",
+    );
+  });
+
+  it("does not say such a report is waiting, but does for one with no stations", () => {
+    storedByTheOldApp(
+      { lineId: "line-1", stationIds: ["54"] },
+      { lineId: "line-2", stationIds: [] },
+    );
+    const outbox = service();
+
+    expect(outbox.hasQueued("line-1")).toBe(false);
+    expect(outbox.hasQueued("line-2")).toBe(true);
+  });
+
+  it("leaves another account's old report for that account to be told, or to expire", async () => {
+    storedByTheOldApp({ lineId: "line-1", stationIds: ["54"] });
+    user.set({ uid: "someone-else" });
+    const send = vi.fn<ReportOutboxSender>(async () => true);
+
+    await service().flush(send);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("keeps the stations of what it queues itself, and sends them", async () => {
+    const outbox = service();
+    outbox.enqueue(payload("line-1", { stationIds: ["65"] }), WINDOW);
+    const send = vi.fn<ReportOutboxSender>(async () => true);
+
+    // A second service reads what the first one stored, as after a reload.
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: AuthService, useValue: { isLoggedIn, user, whenReady: Promise.resolve() } },
+        { provide: ToastService, useValue: toast },
+        { provide: ErrorHandler, useValue: { handleError } },
+      ],
+    });
+    await service().flush(send);
+
+    expect(send.mock.calls.map(([report]) => report.stationIds)).toEqual([["65"]]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   /* ---- which failures are worth a retry ------------------------------------------------------ */
 
   it.each([
@@ -487,6 +573,7 @@ describe("ReportOutboxService", () => {
         lineId: "line-1",
         status: "CROWDED",
         stationIds: [],
+        stationIdsVersion: 1,
         delayMinutes: null,
         notes: null,
         queuedAt: 250,
@@ -498,6 +585,7 @@ describe("ReportOutboxService", () => {
         lineId: "line-2",
         status: "BUSY",
         stationIds: [],
+        stationIdsVersion: 1,
         delayMinutes: null,
         notes: null,
         queuedAt: 300,
