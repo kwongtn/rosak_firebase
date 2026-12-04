@@ -11,6 +11,34 @@
 
 ---
 
+## [2026-12-05] ui/sheet: the shared sheet was not a dialog for screen readers or keyboards (F029)
+
+**Problem**: An open `HlmSheet` had no `role="dialog"`, no `aria-modal` and no name, so a screen reader read it as part of the page behind. Focus did not return to the control that opened it, and most sheets had no Close button a keyboard could reach; each consumer added its own X, or none. The line-alert bell patched its own dialog role on top.
+**Root Cause**: The primitive was built for visuals (slide-in panel, scrim, focus trap) and left semantics and focus return to each consumer, which repeated or skipped them.
+**Fix**: The sheet sets the dialog role, `aria-modal` and `aria-labelledby` (from `hlmSheetTitle`) while open, renders one Close button, and records the opener at open and focuses it on close, past a sheet that handed over to another (`f198dbf2`). The Close button sits last in the DOM: placed first, the trap's auto-capture moved focus off the Line field the spotting form focuses, and the combobox's 100 ms blur timer then shut the list the next click opened (caught by `e2e/spotting-report.spec.ts` before landing, `723164ae`).
+**Prevention**: Put dialog semantics and focus return in the primitive, never in consumers. Anything added to the top of a focus-trapped panel changes where focus lands on open, so put it after the content. `ui/sheet/sheet.spec.ts` fails for a sheet whose heading lacks `hlmSheetTitle` or whose Close comes first; `e2e/sheet-dialog.spec.ts` walks two sheets by keyboard.
+
+## [2026-12-05] theme: destructive tint text and form-control borders failed WCAG AA (F055, F455)
+
+**Problem**: Red text on its own tint (destructive badge, destructive button, error box) measured 3.88:1 to 3.98:1 in light, under 4.5:1. Input, select and checkbox borders measured 1.3:1 to 1.6:1 in both themes, under the 3:1 a control's boundary needs. The home "Updated" label was 3.2:1.
+**Root Cause**: The accent colour `--destructive` was reused as the text colour on its own 10 to 20 percent tint, which darkens the ground in light mode. `--input` was tuned to look like the decorative `--border`. No spec measured token pairs, and axe skips contrast for `oklch()` colours.
+**Fix**: New `--destructive-foreground` for tint text, a darker `--input` in both themes, `text-green-700` on the light "Updated" label (`4cb89b31`).
+**Prevention**: `ui/theme-contrast.spec.ts` converts the tokens in `styles.css` and fails any pair under its limit in either theme. Text on a `bg-X/N` tint uses `text-X-foreground`, never `text-X`.
+
+## [2026-12-05] ui: focus rings drawn at half strength (F159)
+
+**Problem**: Focus rings used `ring-ring/50` (and `outline-ring/50`, `ring-destructive/20` on invalid fields), about 2.1:1 against the page in both themes, under the 3:1 a focus indicator needs. Keyboard users could lose track of focus.
+**Root Cause**: The shadcn defaults soften the ring for looks, and 42 call sites copied the class string.
+**Fix**: Full-strength `ring-ring`, `ring-destructive` and `outline-ring` everywhere (`3dcb00b0`).
+**Prevention**: `ui/theme-contrast.spec.ts` fails for any translucent focus ring utility in `src/app` or `styles.css`, and checks `--ring` against every surface.
+
+## [2026-12-05] ui/input: fields under 16px made iOS Safari zoom the page (F158)
+
+**Problem**: Inputs, selects and the combobox used 14px text, and some call sites shrank them to 12px. iOS Safari zooms into a focused field under 16px and often stays zoomed, so forms on phones jumped and clipped.
+**Root Cause**: The primitives copied shadcn's `text-sm` desktop density, and consumers added `text-xs` for compact rows.
+**Fix**: The primitives draw `text-base` (16px) at every width; the shrinking overrides are removed (`189b3ede`).
+**Prevention**: `ui/input/input.spec.ts` checks the primitives and scans templates for a field with a class under 16px.
+
 ## [2026-12-05] home/line status sheet: reports named the wrong stations (`StationLine` ids sent as `Station` ids)
 
 **Problem**: The sheet filled "Stations affected" from spotting's `STATION_LINES_QUERY`, so `submitLineStatusReport` got `StationLine` ids in `stationIds`. Both are integers: a report attached to whichever station had that number, or the save failed. On the local data the Monorail's two sets of ids nearly coincide and the Kelana Jaya Line's do not, so on some lines the reports looked right.
