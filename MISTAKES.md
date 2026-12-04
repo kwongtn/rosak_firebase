@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-05] station-faults: a kept "Not sent" tap outlived its account
+
+**Problem**: A tap that failed to send is kept per account in `localStorage` and shown as "Not sent. Retry · Discard". After a sign-out or an account switch the row stayed, and Retry would have sent one rider's tap as another's.
+**Root Cause**: The restore effect of `FaultActionsService` added the signed-in account's kept rows but never removed rows when the viewer changed, and no spec switched accounts. Found before release by a review of the code.
+**Fix**: Rows keyed by the viewer are cleared and re-read when the viewer changes (`1c0fa6fc`), with a spec that switches accounts.
+**Prevention**: State keyed by a viewer (rows, drafts, kept sends) must be cleared or re-read when the viewer changes; write the account-switch spec with the feature.
+
 ## [2026-12-05] home/line-status: the line status sheet hid its lower fields from a phone
 
 **Problem**: On a phone (375x667, 320x568) and on a phone on its side (844x390), the line status sheet showed its header, status chips and Submit, but Delay, Notes, the station search and the station list sat below the body's edge where no swipe could reach them, and the station list was squeezed to an empty sliver (axe flagged it as `scrollable-region-focusable`, which was baselined instead of fixed). A long line name made it worse, and signed out the log in box touched "Line status" with no gap.

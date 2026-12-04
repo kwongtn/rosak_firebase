@@ -6,6 +6,7 @@
 - Accessibility foundations for the same screens: the shared sheet is a modal dialog with one Close button and returns focus, destructive tint text and field borders meet AA, focus rings draw at full strength, fields use 16px text, a 44px button size and a 24px info target.
 - Phase 0 review fixes: refused photos (the upload view's 404, nginx 413) leave the upload queue with a toast instead of retrying forever; no "all photos uploaded" after a held or refused photo; the line status outbox moved to `rosak:report-outbox:v2` so an old build's tab cannot strip its station version; the verification-code hint is read with Copy.
 - Sheet layout fixes from the visual check: the line status sheet scrolls so every field is reachable on a phone, incident Start and End stack on narrow screens, and the line alert prompt and tracker panel buttons line up.
+- Station equipment fault tracking, phase 1a (station page): lifts and escalators from rider reports with votes, the report sheet, adding a unit, the operator contacts and "Trapped in a lift?". The line page's assets tab no longer shows a status.
 
 ## Highlights
 
