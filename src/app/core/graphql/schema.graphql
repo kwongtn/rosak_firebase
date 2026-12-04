@@ -2,7 +2,7 @@ type Asset {
   id: ID!
   assetType: String!
   status: AssetStatus!
-  officialid: String!
+  officialid: String
   shortDescription: String!
   longDescription: String!
   station: Station!

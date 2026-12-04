@@ -382,6 +382,34 @@ describe("StationPage: lifts and escalators", () => {
     expect(byTestId("station-assets-empty")).toBeNull();
   });
 
+  it("shows a dash for a unit with neither a description nor an official id", async () => {
+    create();
+    await answer(
+      stationData({
+        stations: [
+          makeStation({
+            assets: [
+              {
+                id: "a3",
+                assetType: "LIFT",
+                status: "IN_OPERATION",
+                officialid: null,
+                shortDescription: "",
+                longDescription: "",
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(partsOf(byTestId("station-asset")?.firstElementChild ?? null)).toEqual([
+      "Lift",
+      "—",
+      "Status: In service",
+    ]);
+  });
+
   it("says so when the station has no asset on record (the local database has none)", async () => {
     create();
     await answer();

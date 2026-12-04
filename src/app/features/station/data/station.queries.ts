@@ -93,7 +93,8 @@ export interface StationAsset {
   id: string;
   assetType: AssetType;
   status: AssetStatus;
-  officialid: string;
+  /** `null` for a unit with no ID recorded. */
+  officialid: string | null;
   shortDescription: string;
   longDescription: string;
 }
