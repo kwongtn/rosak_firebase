@@ -130,6 +130,14 @@ describe("AccountPanelComponent", () => {
     expect(visible?.textContent).toBe("123456");
   });
 
+  it("says to send the code in a private chat, since the bot rejects it in a group", async () => {
+    expect(findByTestId("account-code-hint")).toBeNull();
+
+    await requestCode();
+
+    expect(byTestId("account-code-hint").textContent).toContain("private chat");
+  });
+
   it("keeps the ticking countdown outside the live region", async () => {
     await requestCode();
 

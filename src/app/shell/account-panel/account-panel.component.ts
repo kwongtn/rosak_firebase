@@ -139,6 +139,9 @@ const TELEGRAM_LINKING_WIKI_URL =
             }
           </div>
           @if (code() !== null) {
+            <p class="text-muted-foreground mt-1 text-xs" data-testid="account-code-hint">
+              Send /verify and this code to the bot in a private chat, not a group.
+            </p>
             <p class="text-muted-foreground mt-1 text-xs" data-testid="account-code-countdown">
               Expires in {{ countdown() }}s
             </p>
