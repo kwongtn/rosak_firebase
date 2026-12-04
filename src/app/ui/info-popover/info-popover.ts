@@ -153,7 +153,7 @@ export class InfoPopoverRegistry {
       <button
         #trigger
         type="button"
-        class="focus-visible:ring-ring/50 inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-3"
+        class="focus-visible:ring-ring inline-flex cursor-help items-center gap-1 rounded-full outline-none focus-visible:ring-3"
         [class]="triggerClasses()"
         [attr.aria-label]="'What is ' + label() + '?'"
         [attr.aria-expanded]="_open()"

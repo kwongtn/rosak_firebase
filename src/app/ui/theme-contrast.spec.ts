@@ -7,11 +7,17 @@ import { buttonVariants } from "./button/button";
 /** Node's fs, typed by hand: the runner is Node, but the spec type-check has no Node types. */
 const fs = (
   globalThis as unknown as {
-    process: { getBuiltinModule(id: "node:fs"): { readFileSync(p: string, enc: "utf8"): string } };
+    process: {
+      getBuiltinModule(id: "node:fs"): {
+        readdirSync(path: string, options: { recursive: true; encoding: "utf8" }): string[];
+        readFileSync(path: string, encoding: "utf8"): string;
+      };
+    };
   }
 ).process.getBuiltinModule("node:fs");
 
-const THEMES = themeTokens(fs.readFileSync("src/styles.css", "utf8"));
+const STYLES = fs.readFileSync("src/styles.css", "utf8");
+const THEMES = themeTokens(STYLES);
 /** The surfaces text and controls sit on: the page, a card, and a popover or sheet panel. */
 const SURFACES = ["background", "card", "popover"] as const;
 
@@ -89,5 +95,37 @@ describe.each(PLACES)("theme tokens in $theme on the $surface", ({ tokens, surfa
   it("keeps form-control borders at least 3:1", () => {
     const border = over(token(tokens, "input"), ground());
     expect(contrastRatio(border, ground())).toBeGreaterThanOrEqual(3);
+  });
+});
+
+/**
+ * WCAG 1.4.11: a focus indicator needs 3:1 against what is around it (audit F159). The full `--ring`
+ * passes on every surface; at half strength (`ring-ring/50`) it measured about 2.1:1 in both themes,
+ * so no focus style may thin it out.
+ */
+describe("focus ring", () => {
+  it.each(
+    (["light", "dark"] as const).flatMap((theme) =>
+      [...SURFACES, "muted"].map((surface) => ({ theme, surface, tokens: THEMES[theme] })),
+    ),
+  )("is at least 3:1 in $theme on the $surface", ({ tokens, surface }) => {
+    expect(contrastRatio(token(tokens, "ring"), token(tokens, surface))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("is never drawn translucent", () => {
+    // The focus ring utilities, and the invalid field's ring that replaces it while focused.
+    const TRANSLUCENT =
+      /(?:focus-visible:ring-ring|aria-invalid:ring-destructive|outline-ring)\/\d+/g;
+    const offenders = fs
+      .readdirSync("src/app", { recursive: true, encoding: "utf8" })
+      .filter((path) => /\.(ts|html)$/.test(path) && !path.endsWith(".spec.ts"))
+      .flatMap((path) =>
+        (fs.readFileSync(`src/app/${path}`, "utf8").match(TRANSLUCENT) ?? []).map(
+          (found) => `${path}: ${found}`,
+        ),
+      );
+    offenders.push(...(STYLES.match(TRANSLUCENT) ?? []).map((found) => `styles.css: ${found}`));
+
+    expect(offenders).toEqual([]);
   });
 });

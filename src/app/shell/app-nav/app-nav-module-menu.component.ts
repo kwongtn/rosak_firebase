@@ -26,7 +26,7 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
   template: `
     <button
       type="button"
-      class="hover:text-foreground flex min-w-0 items-center gap-1 text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50 @5xl/nav:hidden"
+      class="hover:text-foreground flex min-w-0 items-center gap-1 text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring @5xl/nav:hidden"
       [attr.aria-expanded]="open()"
       (click)="triggerClick.emit()"
     >

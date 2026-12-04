@@ -112,7 +112,7 @@ import { StatusInfoChipComponent } from "./status-info-chip.component";
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-3"
+          class="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-3"
           data-testid="line-row-toggle"
           [attr.aria-expanded]="view.expanded()"
           [attr.aria-controls]="view.expandedPanelId()"

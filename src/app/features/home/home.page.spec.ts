@@ -1858,7 +1858,7 @@ describe("HomePage", () => {
       // these are plain buttons under a border, not hlmBtn, so nothing supplies a ring.
       expect(classes).toContain("outline-none");
       expect(classes).toContain("focus-visible:ring-2");
-      expect(classes).toContain("focus-visible:ring-ring/50");
+      expect(classes).toContain("focus-visible:ring-ring");
     }
   });
 

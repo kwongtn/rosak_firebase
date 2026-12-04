@@ -94,7 +94,7 @@ function chipView(chip: LineChip): ChipView {
               <a
                 hlmBadge
                 [variant]="chip.variant"
-                class="focus-visible:ring-ring/50 max-w-full gap-1.5 py-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
+                class="focus-visible:ring-ring max-w-full gap-1.5 py-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
                 [routerLink]="chip.link"
                 data-testid="line-notice"
               >
@@ -113,7 +113,7 @@ function chipView(chip: LineChip): ChipView {
               <a
                 hlmBadge
                 variant="outline"
-                class="focus-visible:ring-ring/50 max-w-full gap-1.5 py-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
+                class="focus-visible:ring-ring max-w-full gap-1.5 py-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
                 [routerLink]="chip.link"
                 data-testid="line-planned"
               >
@@ -138,7 +138,7 @@ function chipView(chip: LineChip): ChipView {
             <a
               hlmBadge
               variant="outline"
-              class="focus-visible:ring-ring/50 py-1 outline-none hover:underline focus-visible:ring-2"
+              class="focus-visible:ring-ring py-1 outline-none hover:underline focus-visible:ring-2"
               routerLink="/insiden"
               [attr.aria-label]="'+' + _view().more + ' more on the incident calendar'"
               data-testid="line-notices-more"

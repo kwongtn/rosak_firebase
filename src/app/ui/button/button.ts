@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { hlm } from "../utils/hlm";
 
 export const buttonVariants = cva(
-  "focus-visible:border-ring focus-visible:ring-ring/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 active:not-aria-[haspopup]:translate-y-px inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50",
+  "focus-visible:border-ring focus-visible:ring-ring rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 active:not-aria-[haspopup]:translate-y-px inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {

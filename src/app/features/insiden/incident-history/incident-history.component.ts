@@ -200,7 +200,7 @@ const STATE_MIN_HEIGHT_CLASS = "min-h-40";
                     @for (bar of bars(); track bar.monthKey) {
                       <button
                         type="button"
-                        class="focus-visible:ring-ring/50 relative flex h-full min-w-0 flex-1 cursor-pointer flex-col-reverse rounded-[1px] outline-none focus-visible:ring-[3px]"
+                        class="focus-visible:ring-ring relative flex h-full min-w-0 flex-1 cursor-pointer flex-col-reverse rounded-[1px] outline-none focus-visible:ring-[3px]"
                         data-testid="incident-history-bar"
                         [attr.data-month]="bar.monthKey"
                         [attr.aria-label]="bar.title"

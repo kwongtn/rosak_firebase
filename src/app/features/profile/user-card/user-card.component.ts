@@ -138,7 +138,7 @@ import { firstLineVehiclePath } from "../data/vehicle-link.util";
                 @if (_favouriteVehiclePath(); as path) {
                   <a
                     [routerLink]="path"
-                    class="focus-visible:ring-ring/50 rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
+                    class="focus-visible:ring-ring rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2"
                     data-testid="favourite-vehicle-link"
                     >{{ fav.vehicle.identificationNo }}</a
                   >

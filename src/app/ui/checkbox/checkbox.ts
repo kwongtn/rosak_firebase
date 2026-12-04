@@ -59,7 +59,7 @@ export class HlmCheckbox implements ControlValueAccessor {
 
   protected readonly _computedClass = computed(() =>
     hlm(
-      "border-input data-checked:bg-primary data-checked:text-primary-foreground data-checked:border-primary focus-visible:border-ring focus-visible:ring-ring/50 flex size-4 shrink-0 items-center justify-center rounded-[4px] border outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
+      "border-input data-checked:bg-primary data-checked:text-primary-foreground data-checked:border-primary focus-visible:border-ring focus-visible:ring-ring flex size-4 shrink-0 items-center justify-center rounded-[4px] border outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
       this.userClass(),
     ),
   );

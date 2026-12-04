@@ -185,7 +185,7 @@ const TILES: readonly ChooserTile[] = [
                   @for (line of _visibleLines(); track line.id) {
                     <button
                       type="button"
-                      class="hover:bg-muted focus-visible:ring-ring/50 flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3"
+                      class="hover:bg-muted focus-visible:ring-ring flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-3"
                       [attr.data-testid]="'chooser-line-' + line.id"
                       [attr.aria-label]="'Report about ' + line.code + ' ' + line.displayName"
                       (click)="onLineChosen(line)"
@@ -243,7 +243,7 @@ const TILES: readonly ChooserTile[] = [
               @for (tile of TILES; track tile.intent) {
                 <button
                   type="button"
-                  class="hover:bg-muted focus-visible:ring-ring/50 flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left outline-none focus-visible:ring-3"
+                  class="hover:bg-muted focus-visible:ring-ring flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left outline-none focus-visible:ring-3"
                   [attr.data-testid]="'chooser-tile-' + tile.testId"
                   [disabled]="_isDisabled(tile)"
                   (click)="onTile(tile.intent)"

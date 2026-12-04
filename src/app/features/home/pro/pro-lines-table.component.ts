@@ -64,7 +64,7 @@ const COLUMNS: readonly TableColumn[] = [
               >
                 <button
                   type="button"
-                  class="focus-visible:ring-ring/50 hover:text-foreground inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2"
+                  class="focus-visible:ring-ring hover:text-foreground inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-sm outline-none focus-visible:ring-2"
                   [attr.data-testid]="'pro-lines-sort-' + column.key"
                   (click)="sortBy(column.key)"
                 >

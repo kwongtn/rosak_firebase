@@ -78,7 +78,7 @@ const AVAILABILITY_NOTE: Partial<Record<PushAvailability, string>> = {
                   {{ line.code }}
                   <button
                     type="button"
-                    class="hover:bg-background focus-visible:ring-ring/50 inline-flex size-5 items-center justify-center rounded-full outline-none focus-visible:ring-2 aria-disabled:opacity-50"
+                    class="hover:bg-background focus-visible:ring-ring inline-flex size-5 items-center justify-center rounded-full outline-none focus-visible:ring-2 aria-disabled:opacity-50"
                     data-testid="profile-alert-remove"
                     [attr.aria-label]="'Turn off alerts for ' + line.code"
                     [attr.aria-disabled]="push.busy() ? 'true' : null"

@@ -26,7 +26,7 @@ export class HlmIconButton implements OnInit {
 
   protected readonly _computedClass = computed(() =>
     hlm(
-      "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/50 inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-3",
+      "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-3",
       this.userClass(),
     ),
   );

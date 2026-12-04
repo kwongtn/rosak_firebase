@@ -88,7 +88,7 @@ const MAX_PULSE_LINKS = 5;
               <h3 class="min-w-0 text-base font-semibold">
                 <button
                   type="button"
-                  class="focus-visible:ring-ring/50 flex w-full min-w-0 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-3"
+                  class="focus-visible:ring-ring flex w-full min-w-0 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-3"
                   data-testid="line-card-toggle"
                   [attr.aria-expanded]="view.expanded()"
                   [attr.aria-controls]="view.expandedPanelId()"

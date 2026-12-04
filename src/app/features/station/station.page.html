@@ -28,7 +28,7 @@
                 <a
                   [routerLink]="['/spotting', line.id, 'details']"
                   [attr.title]="line.displayName"
-                  class="border-border hover:bg-muted focus-visible:ring-ring/50 inline-flex items-center gap-1.5 rounded-full border py-1 pr-1 pl-2.5 text-xs font-semibold outline-none focus-visible:ring-2"
+                  class="border-border hover:bg-muted focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-full border py-1 pr-1 pl-2.5 text-xs font-semibold outline-none focus-visible:ring-2"
                   data-testid="station-line"
                 >
                   <span>{{ line.code }}</span>
@@ -227,7 +227,7 @@
 <ng-template #incidentLink let-incident>
   <a
     [routerLink]="incident.link"
-    class="border-border hover:bg-muted focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-lg border p-2.5 text-sm outline-none focus-visible:ring-2"
+    class="border-border hover:bg-muted focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-lg border p-2.5 text-sm outline-none focus-visible:ring-2"
     data-testid="station-incident-link"
   >
     <span hlmBadge [variant]="incident.severityVariant">{{ incident.severityLabel }}</span>

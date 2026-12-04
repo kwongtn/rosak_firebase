@@ -78,7 +78,7 @@ export interface StationStripEntry {
                 <a
                   hlmBadge
                   variant="neutral"
-                  class="focus-visible:ring-ring/50 gap-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
+                  class="focus-visible:ring-ring gap-1 underline-offset-2 outline-none hover:underline focus-visible:ring-2"
                   [routerLink]="['/station', station.stationId]"
                   data-testid="station-strip-link"
                 >

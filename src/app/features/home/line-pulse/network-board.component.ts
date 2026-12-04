@@ -151,7 +151,7 @@ class BoardRowTemplate {
               >
                 <button
                   type="button"
-                  class="focus-visible:ring-ring/50 cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
+                  class="focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
                   [class.bg-background]="_family() === null"
                   [attr.aria-pressed]="_family() === null"
                   data-testid="board-family-all"
@@ -162,7 +162,7 @@ class BoardRowTemplate {
                 @for (family of _families(); track family) {
                   <button
                     type="button"
-                    class="focus-visible:ring-ring/50 cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
+                    class="focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
                     [class.bg-background]="_family() === family"
                     [attr.aria-pressed]="_family() === family"
                     [attr.data-testid]="'board-family-' + family"
@@ -191,7 +191,7 @@ class BoardRowTemplate {
               @for (option of _sortOptions; track option.value) {
                 <button
                   type="button"
-                  class="focus-visible:ring-ring/50 cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
+                  class="focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
                   [class.bg-background]="_sort() === option.value"
                   [attr.aria-pressed]="_sort() === option.value"
                   [attr.data-testid]="'board-sort-' + option.value"
@@ -212,7 +212,7 @@ class BoardRowTemplate {
               @for (option of _viewOptions; track option.value) {
                 <button
                   type="button"
-                  class="focus-visible:ring-ring/50 cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
+                  class="focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
                   [class.bg-background]="_view() === option.value"
                   [attr.aria-pressed]="_view() === option.value"
                   [attr.data-testid]="'board-view-' + option.value"

@@ -99,7 +99,7 @@ import { HomeStore } from "../data/home.store";
                   <!-- The operator's own page, opened in a new tab. noopener because a link to
                        somewhere we do not control must not get a handle on this page. -->
                   <a
-                    class="text-brand hover:underline focus-visible:ring-ring/50 rounded px-1 text-xs underline underline-offset-2 outline-none focus-visible:ring-2"
+                    class="text-brand hover:underline focus-visible:ring-ring rounded px-1 text-xs underline underline-offset-2 outline-none focus-visible:ring-2"
                     [href]="notice.url"
                     target="_blank"
                     rel="noopener noreferrer"

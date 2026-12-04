@@ -141,7 +141,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
           hlmBtn
           variant="ghost"
           size="sm"
-          class="focus-visible:ring-ring/50 ml-auto gap-1.5 rounded outline-none focus-visible:ring-2"
+          class="focus-visible:ring-ring ml-auto gap-1.5 rounded outline-none focus-visible:ring-2"
           data-testid="pro-back-to-rider"
           (click)="backToRider()"
         >

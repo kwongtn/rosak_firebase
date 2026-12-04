@@ -96,7 +96,7 @@ const EXPORT_FILENAME = "mlptf-line-service-day-history.csv";
             @for (option of _layoutOptions; track option.value) {
               <button
                 type="button"
-                class="focus-visible:ring-ring/50 cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
+                class="focus-visible:ring-ring cursor-pointer rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
                 [class.bg-background]="_layout() === option.value"
                 [attr.aria-pressed]="_layout() === option.value"
                 [attr.data-testid]="'pro-lines-layout-' + option.value"

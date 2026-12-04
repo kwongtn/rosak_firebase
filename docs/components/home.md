@@ -1967,7 +1967,9 @@ accessible name and `focus-visible` ring from their primitives.
   expanded.
 - **Focus rings where nothing else draws one.** The board's two segmented groups (`board-sort-*`,
   `board-view-*`) and the two feed tabs are plain `<button>`s, not `hlmBtn`, so each carries
-  `outline-none focus-visible:ring-2 focus-visible:ring-ring/50`. 🔴 `heat-popover` and `heat-cell-glow`
+  `outline-none focus-visible:ring-2 focus-visible:ring-ring`, the full ring colour: at `/50` it
+  measured about 2.1:1, under the 3:1 a focus indicator needs (audit F159;
+  `ui/theme-contrast.spec.ts` fails for a translucent ring). 🔴 `heat-popover` and `heat-cell-glow`
   are `pointer-events-none` + `aria-hidden` and must stay **non-focusable** — the grid's accessible
   equivalent is the per-row `role="img"` sentence; the panel is a pointer-only readout.
 - **The typical week is a real table, not a picture of one.** `line-week-profile-table` has a caption,
