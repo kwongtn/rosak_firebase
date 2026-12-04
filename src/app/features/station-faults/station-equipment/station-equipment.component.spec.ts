@@ -227,6 +227,17 @@ describe("StationEquipmentComponent: the board", () => {
     expect(textOf(inRow("a1", "unit-info"))).toMatch(/4 riders/);
   });
 
+  it("does not repeat a team mark's words under its label while paused", async () => {
+    const marked = unitStatus({
+      code: "TEAM_MAINTENANCE",
+      teamMarkedAt: "2026-12-01T09:00:00.000000",
+      expectedBackOn: "2026-12-12",
+    });
+    await open([marked], { assetRules: { ...board([]).assetRules, enabled: false } });
+    const lines = [...row("a1").querySelectorAll('[data-testid="unit-info"]')].map(textOf);
+    expect(lines).toEqual(["Expected back 12 Dec"]);
+  });
+
   it("keeps the buttons for a moderator while reporting is paused", async () => {
     await open([brokenLift()], {
       assetRules: { ...board([]).assetRules, enabled: false },

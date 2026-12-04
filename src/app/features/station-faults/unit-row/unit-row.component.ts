@@ -397,9 +397,12 @@ export class UnitRowComponent {
   protected readonly infoLines = computed(() => {
     const unit = this.unit();
     const now = this.actions.now();
-    const updated = this.actions.reportingOpen()
-      ? updatedLine(unit, now)
-      : (evidenceText(unit, now) ?? updatedLine(unit, now));
+    // A team mark's own label already says who marked it and when.
+    const teamMarkOnly = unit.code === "TEAM_MAINTENANCE" && !this.issue();
+    const updated =
+      this.actions.reportingOpen() || teamMarkOnly
+        ? updatedLine(unit, now)
+        : (evidenceText(unit, now) ?? updatedLine(unit, now));
     return [updated, expectedBackLine(unit, now), uncheckedLine(unit.asset)].filter(
       (line): line is string => line !== null,
     );
