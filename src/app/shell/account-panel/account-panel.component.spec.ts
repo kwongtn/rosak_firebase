@@ -138,6 +138,14 @@ describe("AccountPanelComponent", () => {
     expect(byTestId("account-code-hint").textContent).toContain("private chat");
   });
 
+  it("ties the private-chat hint to the Copy button, so it is read with the button", async () => {
+    await requestCode();
+
+    const hint = byTestId("account-code-hint");
+    expect(hint.id).not.toBe("");
+    expect(byTestId("account-code-copy").getAttribute("aria-describedby")).toBe(hint.id);
+  });
+
   it("keeps the ticking countdown outside the live region", async () => {
     await requestCode();
 
