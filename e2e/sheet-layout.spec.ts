@@ -242,3 +242,136 @@ test.describe("line status sheet", () => {
     });
   }
 });
+
+/** The incident forms' pickers read this; empty is enough for the layout. */
+const REFERENCE_DATA = { lines: [], stations: [], calendarIncidentCategories: [] };
+
+/**
+ * Whether a date input is wide enough for `shown` (what it displays) in its own font, with room for
+ * the picker icon. Side by side on a phone a `datetime-local` showed "12/04/2026, 0" and cut the time.
+ */
+const showsWholeValue = (input: Locator, shown = "12/04/2026, 07:45 PM"): Promise<boolean> =>
+  input.evaluate((el, text) => {
+    const style = getComputedStyle(el);
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("no 2d canvas");
+    context.font = style.font;
+    const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return room >= context.measureText(text).width + 20;
+  }, shown);
+
+async function expectStartAndEnd(dialog: Locator, layout: "stacked" | "side by side") {
+  const start = dialog.locator('input[type="datetime-local"]').nth(0);
+  const end = dialog.locator('input[type="datetime-local"]').nth(1);
+  await start.fill("2026-12-04T07:45");
+  await end.fill("2026-12-04T19:15");
+  const [startBox, endBox] = await Promise.all([rectOf(start), rectOf(end)]);
+  if (layout === "stacked") {
+    expect(endBox.top, "End sits below Start").toBeGreaterThanOrEqual(startBox.bottom);
+  } else {
+    expect(endBox.top, "End sits beside Start").toBe(startBox.top);
+  }
+  expect(await showsWholeValue(start), "Start shows its whole value").toBe(true);
+  expect(await showsWholeValue(end), "End shows its whole value").toBe(true);
+}
+
+test.describe("incident Start and End", () => {
+  const INCIDENT = {
+    id: "101",
+    startDatetime: "2026-12-01T07:45:00",
+    endDatetime: "2026-12-01T09:15:00",
+    severity: "MAJOR",
+    status: "PENDING_APPROVAL",
+    title: "Signal failure at Masjid Jamek",
+    brief: "Trains held at platforms.",
+    details: "",
+    hasDetails: false,
+    impactFactor: 0,
+    longTerm: false,
+    inaccurate: false,
+    created: "2026-12-01T09:30:00",
+    lines: [],
+    vehicles: [],
+    stations: [],
+    categories: [],
+    chronologies: [],
+    voteScore: 0,
+    voteBreakdown: { upvotes: 0, downvotes: 0 },
+    userVote: 0,
+    medias: [],
+  };
+
+  test.beforeEach(async ({ page }) => {
+    await routeGraphQLToMock(page);
+  });
+
+  const layouts = [
+    { viewport: { width: 390, height: 844 }, layout: "stacked" },
+    { viewport: { width: 320, height: 568 }, layout: "stacked" },
+    { viewport: { width: 1280, height: 900 }, layout: "side by side" },
+  ] as const;
+
+  for (const { viewport, layout } of layouts) {
+    test(`are ${layout} in the incident form at ${viewport.width}px`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "pins its own viewport");
+      await configureMock({
+        InsidenMonthIncidents: { calendarIncidents: [] },
+        CalendarIncidents: { calendarIncidents: [] },
+        InsidenReferenceData: REFERENCE_DATA,
+      });
+      await page.setViewportSize(viewport);
+      await loginAs(page);
+      await page.goto("/insiden");
+      await page.getByTestId("new-incident").click();
+      const dialog = page.getByRole("dialog", { name: "Report an Incident" });
+      await expect(dialog).toBeVisible();
+      await expectStartAndEnd(dialog, layout);
+    });
+
+    test(`are ${layout} in the console's incident review at ${viewport.width}px`, async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "pins its own viewport");
+      await configureMock({
+        PendingIncidents: { pendingCalendarIncidents: [INCIDENT] },
+        InsidenReferenceData: REFERENCE_DATA,
+      });
+      await page.setViewportSize(viewport);
+      await loginAs(page, { admin: true });
+      await page.goto("/console/insiden/pending");
+      await page.locator("tr").filter({ hasText: INCIDENT.title }).locator("td").first().click();
+      const dialog = page.getByRole("dialog", { name: "Incident detail" });
+      await expect(dialog).toBeVisible();
+      await expectStartAndEnd(dialog, layout);
+    });
+  }
+});
+
+test.describe("spotting console date filters", () => {
+  test.beforeEach(async ({ page }) => {
+    await routeGraphQLToMock(page);
+    await configureMock({ ConsoleEvents: { eventsCount: 0, events: [] } });
+  });
+
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 1280, height: 900 },
+  ]) {
+    test(`show whole dates at ${viewport.width}px`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "pins its own viewport");
+      await page.setViewportSize(viewport);
+      await loginAs(page, { admin: true });
+      await page.goto("/console/spotting");
+      const dates = page.locator('input[type="date"]');
+      await expect(dates).toHaveCount(4);
+      for (const input of await dates.all()) {
+        await input.fill("2026-12-04");
+        expect(await showsWholeValue(input, "12/04/2026"), "the date fits its box").toBe(true);
+      }
+    });
+  }
+});
