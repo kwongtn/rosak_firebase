@@ -3,11 +3,16 @@ import { Component, computed, inject } from "@angular/core";
 import { eventValue } from "../../../../core/util/dom-event.util";
 import { HlmBadge } from "../../../../ui/badge/badge";
 import { HlmButton } from "../../../../ui/button/button";
-import { HlmIconButton } from "../../../../ui/icon-button/icon-button";
 import { HlmCardImports } from "../../../../ui/card/card";
 import { ErrorBoxComponent } from "../../../../ui/error-box/error-box";
 import { HlmInput } from "../../../../ui/input/input";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../../ui/sheet/sheet";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { HlmTableImports } from "../../../../ui/table/table";
 import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
@@ -238,11 +243,11 @@ import { injectLinkEditPanel } from "./link-edit-panel";
     ErrorBoxComponent,
     HlmBadge,
     HlmButton,
-    HlmIconButton,
     HlmInput,
     HlmSkeleton,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     HlmSheetFooter,
     ...HlmCardImports,

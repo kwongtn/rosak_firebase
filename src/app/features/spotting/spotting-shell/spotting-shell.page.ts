@@ -1,7 +1,13 @@
 import { Component, inject, viewChild } from "@angular/core";
 import { RouterOutlet } from "@angular/router";
 import { HlmButton } from "../../../ui/button/button";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../ui/sheet/sheet";
 import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
 import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
 import { AdSlotComponent } from "../../../ui/ad-slot/ad-slot.component";
@@ -22,6 +28,7 @@ import { ReportSheetService } from "../data/report-sheet.service";
     HlmButton,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     HlmSheetFooter,
     AppNavComponent,
@@ -54,7 +61,7 @@ import { ReportSheetService } from "../data/report-sheet.service";
       side="right"
     >
       <div hlmSheetHeader>
-        <h2 class="text-base font-semibold">Add a Spotting Entry</h2>
+        <h2 hlmSheetTitle class="text-base font-semibold">Add a Spotting Entry</h2>
       </div>
       <div hlmSheetBody>
         <!-- The form (and its fleet-wide LinesAndVehicles read) exists only once the sheet has been

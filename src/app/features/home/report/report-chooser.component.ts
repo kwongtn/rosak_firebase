@@ -14,7 +14,13 @@ import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { PreferencesService } from "../../../core/preferences/preferences.service";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmInput } from "../../../ui/input/input";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../ui/sheet/sheet";
 import { IncidentSheetService } from "../../insiden/data/incident-sheet.service";
 import { LinkSheetService } from "../../insiden/data/link-sheet.service";
 import { ReportSheetService } from "../../spotting/data/report-sheet.service";
@@ -116,7 +122,16 @@ const TILES: readonly ChooserTile[] = [
  */
 @Component({
   selector: "app-report-chooser",
-  imports: [HlmSheet, HlmSheetHeader, HlmSheetBody, HlmSheetFooter, HlmButton, HlmInput, NgIcon],
+  imports: [
+    HlmSheet,
+    HlmSheetHeader,
+    HlmSheetTitle,
+    HlmSheetBody,
+    HlmSheetFooter,
+    HlmButton,
+    HlmInput,
+    NgIcon,
+  ],
   providers: [
     provideIcons({
       lucideClock,
@@ -137,7 +152,7 @@ const TILES: readonly ChooserTile[] = [
            while the sheet has no panel, and most readers never open the chooser. -->
       @if (_everOpened()) {
         <div hlmSheetHeader>
-          <h2 class="text-base font-semibold" data-testid="chooser-heading">
+          <h2 hlmSheetTitle class="text-base font-semibold" data-testid="chooser-heading">
             {{ chooser.intent() ? "Which line?" : "Report something" }}
           </h2>
           <p class="text-muted-foreground mt-1 text-sm">

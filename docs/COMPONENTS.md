@@ -53,15 +53,18 @@ one `NAV_LINKS` module list (the compact nav renders it minus the active module)
 (`<button app-report-bug-button>`) and the admin Console hover menu (`<div app-console-menu>`) are
 shared by `<app-nav>` and `<app-compact-nav>`, so a change to one reaches both. `HlmSheet` stays mounted once it has
 opened. While it is closed its focus trap is off and its panel is `inert`, so nothing in it can take
-focus or reach a screen reader, and a host whose control had focus moves focus back to its opener
-itself.
+focus or reach a screen reader. While open the panel is a modal dialog (`role="dialog"`, `aria-modal`)
+named by the heading marked `hlmSheetTitle` (`ui/sheet/sheet.spec.ts` fails for a sheet without one),
+and `hlmSheetHeader` renders the one Close button, top right. Focus moves in on every open and goes
+back on close to what had it at open (past a sheet that handed over to another, as the report
+chooser does), unless the page already moved it out of the sheet.
 Every open `HlmSheet` holds the root `ScrollLock` (`ui/sheet/scroll-lock.ts`) once, so the page
 unlocks only when the last open sheet lets go, whatever order they open and close in. The scrim is
 `z-[48]`: above the sticky nav (`z-[45]`) and under the `z-50` panel, so it dims the nav.
 `HlmButton` defaults a `<button>` to `type="button"` (an `<a>` gets no `type`); a submit button says
 `type="submit"`. `HlmIconButton` (`<button hlmIconBtn aria-label="…">`, `ui/icon-button/icon-button.ts`) is the bare
-round icon-only button (`size-8`, hover tint, focus ring, always `type="button"`) behind the nav sheets' "Close"
-buttons, the console incident Close buttons (`insiden/links`, `insiden/pending`) and `<button app-report-bug-button>` (a host directive there); a consumer `class` (`size-7`, `-mr-1.5`)
+round icon-only button (`size-8`, hover tint, focus ring, always `type="button"`) behind every sheet's "Close"
+button (`hlmSheetHeader`) and `<button app-report-bug-button>` (a host directive there); a consumer `class` (`size-7`, `-mr-1.5`)
 overrides its defaults through `hlm()`. It needs `aria-label` or `aria-labelledby` and logs a dev-mode
 `console.warn` without one; `hlmBtn size="icon"` stays the bordered/filled form. There is no Helm primitive yet for
 dropdown menu panels, segmented filter chips or dashed empty-state boxes: those stay hand-written class strings

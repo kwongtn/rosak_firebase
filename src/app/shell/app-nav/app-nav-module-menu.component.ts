@@ -1,7 +1,6 @@
 import { Component, input, output } from "@angular/core";
 import { RouterLink, RouterLinkActive } from "@angular/router";
-import { HlmIconButton } from "../../ui/icon-button/icon-button";
-import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../ui/sheet/sheet";
+import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../ui/sheet/sheet";
 import { type ConsoleLink, type NavLink } from "../nav-config";
 
 /**
@@ -22,7 +21,7 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
  */
 @Component({
   selector: "app-nav-module-menu",
-  imports: [RouterLink, RouterLinkActive, HlmIconButton, HlmSheet, HlmSheetHeader, HlmSheetBody],
+  imports: [RouterLink, RouterLinkActive, HlmSheet, HlmSheetHeader, HlmSheetTitle, HlmSheetBody],
   host: { class: "contents" },
   template: `
     <button
@@ -110,27 +109,8 @@ import { type ConsoleLink, type NavLink } from "../nav-config";
                          tap to see past it, whereas a sheet is the standard mobile pattern for "pick
                          one of these" and leaves room to actually read the options. -->
       <hlm-sheet [open]="open()" (openChange)="openChange.emit($event)" side="bottom">
-        <div hlmSheetHeader class="flex items-center justify-between gap-2">
-          <h2 class="text-base font-semibold">Go to</h2>
-          <button
-            hlmIconBtn
-            class="-mr-1.5"
-            aria-label="Close"
-            title="Close"
-            (click)="openChange.emit(false)"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              class="size-4"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
-          </button>
+        <div hlmSheetHeader>
+          <h2 hlmSheetTitle class="text-base font-semibold">Go to</h2>
         </div>
         <div hlmSheetBody>
           <div class="flex flex-col gap-1 text-sm">

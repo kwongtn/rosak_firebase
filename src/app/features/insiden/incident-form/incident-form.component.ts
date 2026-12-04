@@ -20,7 +20,13 @@ import { HlmCheckbox } from "../../../ui/checkbox/checkbox";
 import { ErrorBoxComponent } from "../../../ui/error-box/error-box";
 import { HlmInput } from "../../../ui/input/input";
 import { HlmNativeSelect } from "../../../ui/select/native-select";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
 import {
   CalendarIncident,
@@ -154,6 +160,7 @@ const NO_FILL_NOTES: FillNotes = {
     HlmNativeSelect,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     HlmSheetFooter,
   ],

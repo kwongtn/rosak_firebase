@@ -1136,13 +1136,13 @@ render, so neither the service nor Firebase Messaging is in the home chunk.
 - **Flow.** Signed out, a tap calls `AuthService.login()` (looked up through the injector at tap time,
   so a build without a key creates no `AuthService` for the bell). With permission not yet answered
   (`needsPermission()`), the first tap opens the soft pre-prompt: an `hlm-sheet side="bottom"` holding
-  "Get an alert when <name> has a major incident?" with Not now and Allow. It is a `role="dialog"`
-  with `aria-modal` only while open, because the closed sheet stays mounted after every pinned row.
+  "Get an alert when <name> has a major incident?" with Not now and Allow. The sheet is the dialog,
+  named by that heading (`hlmSheetTitle`); it drops the role while closed.
   Allow closes the sheet and calls `subscribe({ id, code })` in the same click, so the browser's
   prompt still has the tap's user activation. Once permission is granted a tap toggles: `subscribe` or
-  `unsubscribe(id)`. Focus goes back to the bell whenever the sheet closes (Allow, Not now, backdrop,
-  Escape), because the sheet stays mounted (its closed panel is `inert`, which would drop focus to
-  `body`).
+  `unsubscribe(id)`. Focus goes back to the bell whenever the sheet closes (Allow, Not now, Close,
+  backdrop, Escape). The sheet returns focus to its opener, but Safari does not focus a tapped
+  button, so the bell focuses itself.
 - **On touch, a tap that acts also opens the tooltip,** as the pin's does: `InfoPopover`'s
   `triggerTpl` wrapper toggles on every tap without hover. The heading follows the state once the
   change lands (while `busy()` it still names the state before the tap), and the next tap anywhere

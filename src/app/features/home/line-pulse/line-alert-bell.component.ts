@@ -17,7 +17,13 @@ import { injectPushConfigured, injectPushService } from "../../../core/push/push
 import type { PushAvailability } from "../../../core/push/push.service";
 import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../ui/sheet/sheet";
 import type { LinePulse } from "../data/home-board.queries";
 
 /** What the bell shows: the push service's answer, or whether this line has alerts once it is ready. */
@@ -57,12 +63,21 @@ const INERT: ReadonlySet<BellState> = new Set([
  * Signed out, the bell starts the Google sign-in. Signed in, the FIRST tap (notification permission
  * not yet answered) opens a soft pre-prompt in the house sheet; its Allow asks the browser in the same
  * click, which the prompt needs, and Not now closes it. Once permission is granted a tap toggles the
- * line. Focus goes back to the bell whenever the sheet closes, because the sheet stays mounted
- * (hidden) and would otherwise keep it.
+ * line. Focus goes back to the bell whenever the sheet closes. The sheet returns focus to whatever
+ * had it at open, but Safari does not focus a tapped button, so the bell focuses itself.
  */
 @Component({
   selector: "app-line-alert-bell",
-  imports: [HlmButton, HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader, InfoPopover, NgIcon],
+  imports: [
+    HlmButton,
+    HlmSheet,
+    HlmSheetBody,
+    HlmSheetFooter,
+    HlmSheetHeader,
+    HlmSheetTitle,
+    InfoPopover,
+    NgIcon,
+  ],
   providers: [provideIcons({ lucideBell, lucideBellOff })],
   // One flex item in the row's action group: the sheet's panel is fixed, so it takes no room.
   host: { class: "inline-flex" },
@@ -102,17 +117,10 @@ const INERT: ReadonlySet<BellState> = new Set([
     </ng-template>
 
     <hlm-sheet side="bottom" [open]="_promptOpen()" (openChange)="onPromptOpenChange($event)">
-      <!-- A dialog only while open: the closed sheet stays mounted, and a hidden aria-modal dialog
-           after every pinned row could hide the rest of the page from a screen reader. -->
-      <div
-        class="mx-auto flex w-full max-w-lg flex-col"
-        data-testid="line-alert-prompt"
-        [attr.role]="_promptOpen() ? 'dialog' : null"
-        [attr.aria-modal]="_promptOpen() ? 'true' : null"
-        [attr.aria-labelledby]="_promptTitleId()"
-      >
+      <!-- The sheet is the dialog (named by the title below) and drops the role while closed. -->
+      <div class="mx-auto flex w-full max-w-lg flex-col" data-testid="line-alert-prompt">
         <div hlmSheetHeader>
-          <h2 class="text-base font-semibold" [id]="_promptTitleId()">
+          <h2 hlmSheetTitle class="text-base font-semibold">
             Get an alert when {{ line().displayName }} has a major incident?
           </h2>
         </div>
@@ -152,7 +160,6 @@ export class LineAlertBellComponent {
   /** The tooltip body and the pre-prompt's explanation: the published rule, not a literal here. */
   protected readonly _summary = metricTooltip("incidents.push-alerts");
   protected readonly _promptOpen = signal(false);
-  protected readonly _promptTitleId = computed(() => `line-alert-prompt-title-${this.line().id}`);
 
   protected readonly _state = computed<BellState>(() => {
     if (!this.configured) {

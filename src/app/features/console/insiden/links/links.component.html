@@ -184,26 +184,7 @@
       [wide]="true"
     >
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
-        <h2 class="text-base font-semibold">Link detail</h2>
-        <button
-          hlmIconBtn
-          class="-mr-1.5"
-          aria-label="Close"
-          title="Close"
-          (click)="closeLinkPanel()"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            class="size-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
+        <h2 hlmSheetTitle class="text-base font-semibold">Link detail</h2>
       </div>
       <div hlmSheetBody class="flex flex-col gap-4">
         @if (selectedLink(); as link) {

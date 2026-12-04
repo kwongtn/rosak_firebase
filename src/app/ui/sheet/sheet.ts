@@ -2,15 +2,41 @@ import { A11yModule } from "@angular/cdk/a11y";
 
 import {
   Component,
+  Directive,
+  ElementRef,
   OnDestroy,
   computed,
+  contentChild,
   effect,
   inject,
   input,
   model,
   signal,
 } from "@angular/core";
+import { injectIsBrowser } from "../../core/composables/is-browser";
+import { HlmIconButton } from "../icon-button/icon-button";
 import { ScrollLock } from "./scroll-lock";
+
+let nextSheetTitleId = 0;
+
+/**
+ * The heading that names a sheet's dialog: put it on the `<h2>` inside `hlmSheetHeader`. The sheet
+ * finds it (a content query, so it may sit inside an `@if`) and points `aria-labelledby` at it.
+ */
+@Directive({
+  selector: "[hlmSheetTitle]",
+  host: { "[id]": "id" },
+})
+export class HlmSheetTitle {
+  readonly id = `hlm-sheet-title-${nextSheetTitleId++}`;
+}
+
+/**
+ * What had focus when each open sheet opened, keyed by the sheet's host element. A sheet opened from
+ * inside another (the report chooser handing over) reads the outer sheet's entry, so focus returns
+ * to where the rider started rather than to a tile in the closed chooser. Browser-only.
+ */
+const openers = new WeakMap<Element, HTMLElement>();
 
 /**
  * A slide-in panel, replacing ng-zorro's nz-drawer. Deliberately built directly on CDK's
@@ -34,6 +60,13 @@ import { ScrollLock } from "./scroll-lock";
  * and the panel is `inert`. A closed sheet with the trap still on left a keyboard trap right after
  * its opener (Tab landed on an anchor, which sent focus into the hidden panel), and its content stayed
  * in the accessibility tree.
+ *
+ * While open, the panel is a modal dialog (audit F029): `role="dialog"`, `aria-modal`, named by the
+ * `hlmSheetTitle` heading, with a Close button in `hlmSheetHeader`. The role and `aria-modal` are
+ * dropped while closed, so a hidden sheet never claims to be a modal. The trap's auto-capture moves
+ * focus in on every open; on close, focus goes back to whatever had it when the sheet opened, unless
+ * the page has already moved it somewhere outside the sheet. Content is never destroyed on close, so
+ * drafts in a sheet's form survive closing it.
  *
  * Layering: the scrim is `z-[48]` and the panel `z-50`. The sticky `AppNav` is `z-[45]` (see
  * app-nav.component.ts), so the scrim has to outrank it to dim the nav, and stay under the panel.
@@ -59,6 +92,9 @@ import { ScrollLock } from "./scroll-lock";
         class="bg-popover text-popover-foreground fixed z-50 flex flex-col shadow-lg transition-transform"
         [class]="_panelClass()"
         [attr.inert]="open() ? null : ''"
+        [attr.role]="open() ? 'dialog' : null"
+        [attr.aria-modal]="open() ? 'true' : null"
+        [attr.aria-labelledby]="_title()?.id ?? null"
       >
         <ng-content />
       </div>
@@ -73,7 +109,11 @@ export class HlmSheet implements OnDestroy {
 
   private readonly scrollLock = inject(ScrollLock);
   private holdsScrollLock = false;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly isBrowser = injectIsBrowser();
+  private wasOpen = false;
   protected readonly _everOpened = signal(false);
+  protected readonly _title = contentChild(HlmSheetTitle, { descendants: true });
 
   protected readonly _panelClass = computed(() => {
     if (this.side() === "bottom") {
@@ -107,7 +147,29 @@ export class HlmSheet implements OnDestroy {
         this._everOpened.set(true);
       }
       this.setScrollLocked(isOpen);
+      this.trackFocus(isOpen);
     });
+  }
+
+  /** Remembers what had focus as the sheet opens and gives focus back to it as the sheet closes. */
+  private trackFocus(isOpen: boolean): void {
+    if (!this.isBrowser || isOpen === this.wasOpen) return;
+    this.wasOpen = isOpen;
+    const active = document.activeElement;
+    if (isOpen) {
+      const outer = active?.closest("hlm-sheet");
+      const opener =
+        (outer && outer !== this.host ? openers.get(outer) : undefined) ??
+        (active instanceof HTMLElement && active !== document.body ? active : undefined);
+      if (opener) openers.set(this.host, opener);
+      return;
+    }
+    const opener = openers.get(this.host);
+    openers.delete(this.host);
+    // Focus the page already moved out of the sheet (a consumer focusing its own control) stays put.
+    if (opener && (!active || active === document.body || this.host.contains(active))) {
+      opener.focus();
+    }
   }
 
   protected onEscape(): void {
@@ -132,12 +194,41 @@ export class HlmSheet implements OnDestroy {
   }
 }
 
+/**
+ * The sheet's top bar: the title (`hlmSheetTitle`), any controls the consumer adds, and the sheet's
+ * own Close button, pinned top-right so it sits where the old per-sheet close buttons did. The right
+ * padding keeps the consumer's content clear of it.
+ */
 @Component({
   selector: "[hlmSheetHeader]",
-  template: "<ng-content />",
-  host: { class: "border-b p-5" },
+  imports: [HlmIconButton],
+  template: `
+    <ng-content />
+    <button
+      hlmIconBtn
+      class="absolute top-4 right-3.5"
+      aria-label="Close"
+      title="Close"
+      (click)="sheet.close()"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        class="size-4"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M18 6 6 18M6 6l12 12" />
+      </svg>
+    </button>
+  `,
+  host: { class: "relative border-b p-5 pr-14" },
 })
-export class HlmSheetHeader {}
+export class HlmSheetHeader {
+  protected readonly sheet = inject(HlmSheet);
+}
 
 @Component({
   selector: "[hlmSheetBody]",

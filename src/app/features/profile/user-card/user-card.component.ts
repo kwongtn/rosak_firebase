@@ -9,7 +9,7 @@ import { HlmButton } from "../../../ui/button/button";
 import { HlmInput } from "../../../ui/input/input";
 import { HlmCardImports } from "../../../ui/card/card";
 import { HlmCheckbox } from "../../../ui/checkbox/checkbox";
-import { HlmSheet, HlmSheetHeader, HlmSheetBody } from "../../../ui/sheet/sheet";
+import { HlmSheet, HlmSheetHeader, HlmSheetTitle, HlmSheetBody } from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
 import {
   UPDATE_USER_MUTATION,
@@ -37,6 +37,7 @@ import { firstLineVehiclePath } from "../data/vehicle-link.util";
     HlmCheckbox,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     ...HlmCardImports,
   ],
@@ -197,7 +198,7 @@ import { firstLineVehiclePath } from "../data/vehicle-link.util";
       [side]="_hoverCapable() ? 'full' : 'bottom'"
     >
       <div hlmSheetHeader>
-        <h2 class="text-lg font-semibold">Privacy Settings</h2>
+        <h2 hlmSheetTitle class="text-lg font-semibold">Privacy Settings</h2>
         <p class="mt-1 text-sm text-muted-foreground">
           Control what information is visible on your public profile.
         </p>

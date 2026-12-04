@@ -135,8 +135,10 @@ describe("LineAlertBellComponent", () => {
     await click(bell());
 
     expect(promptIsOpen()).toBe(true);
-    const dialog = byTestId("line-alert-prompt")!;
-    expect(dialog.getAttribute("role")).toBe("dialog");
+    // The sheet itself is the dialog; the prompt no longer adds a role of its own.
+    const dialog = byTestId("line-alert-prompt")!.closest<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(byTestId("line-alert-prompt")!.hasAttribute("role")).toBe(false);
     const title = dialog.querySelector(`#${dialog.getAttribute("aria-labelledby")}`);
     expect(title?.textContent?.trim()).toBe(
       "Get an alert when Kelana Jaya Line has a major incident?",
@@ -168,7 +170,7 @@ describe("LineAlertBellComponent", () => {
     render();
     await waitForState("off");
     await click(bell());
-    expect(byTestId("line-alert-prompt")!.getAttribute("aria-modal")).toBe("true");
+    expect(byTestId("line-alert-prompt")!.closest("[aria-modal]")).not.toBeNull();
 
     await click(byTestId("line-alert-dismiss")!);
 

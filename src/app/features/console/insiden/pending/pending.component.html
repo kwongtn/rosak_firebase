@@ -79,26 +79,7 @@
 
     <hlm-sheet [open]="rejectTarget() !== null" (openChange)="cancelReject()" side="full">
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
-        <h2 class="text-base font-semibold">Reject "{{ rejectTarget()?.title }}"</h2>
-        <button
-          hlmIconBtn
-          class="-mr-1.5"
-          aria-label="Close"
-          title="Close"
-          (click)="cancelReject()"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            class="size-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
+        <h2 hlmSheetTitle class="text-base font-semibold">Reject "{{ rejectTarget()?.title }}"</h2>
       </div>
       <div hlmSheetBody class="flex flex-col gap-4">
         <label class="flex flex-col gap-1.5 text-sm">
@@ -133,7 +114,7 @@
     >
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
         <div class="flex flex-col gap-0.5">
-          <h2 class="text-base font-semibold">Incident detail</h2>
+          <h2 hlmSheetTitle class="text-base font-semibold">Incident detail</h2>
           @if (selectedRow(); as row) {
             <p class="text-muted-foreground text-xs">
               @if (isPendingIncidentStatus(row.status)) {
@@ -144,19 +125,6 @@
             </p>
           }
         </div>
-        <button hlmIconBtn class="-mr-1.5" aria-label="Close" title="Close" (click)="closePanel()">
-          <svg
-            viewBox="0 0 24 24"
-            class="size-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
       </div>
       <div hlmSheetBody class="flex flex-col gap-4">
         @if (panelIncident(); as incident) {

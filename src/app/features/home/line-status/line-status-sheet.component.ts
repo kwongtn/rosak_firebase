@@ -35,7 +35,13 @@ import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { HlmInput } from "../../../ui/input/input";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
 import {
   AssetMultiSelectComponent,
@@ -104,6 +110,7 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
   imports: [
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     HlmSheetFooter,
     HlmButton,
@@ -123,7 +130,7 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
            the whole form for a sheet most readers never open. -->
       @if (_everOpened()) {
         <div hlmSheetHeader>
-          <h2 class="text-base font-semibold">
+          <h2 hlmSheetTitle class="text-base font-semibold">
             @if (line(); as pulseLine) {
               <span class="text-muted-foreground">{{ pulseLine.code }}</span>
               · {{ pulseLine.displayName }}

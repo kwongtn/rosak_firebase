@@ -14,13 +14,18 @@ import { GraphQLClient } from "../../../../core/graphql/graphql-client";
 import { eventValue } from "../../../../core/util/dom-event.util";
 import { ToastService } from "../../../../ui/toast/toast.service";
 import { HlmButton } from "../../../../ui/button/button";
-import { HlmIconButton } from "../../../../ui/icon-button/icon-button";
 import { HlmCardImports } from "../../../../ui/card/card";
 import { HlmCheckbox } from "../../../../ui/checkbox/checkbox";
 import { ErrorBoxComponent } from "../../../../ui/error-box/error-box";
 import { HlmInput } from "../../../../ui/input/input";
 import { HlmNativeSelect } from "../../../../ui/select/native-select";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../../ui/sheet/sheet";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
 import { HlmTableImports } from "../../../../ui/table/table";
 import { AppNavComponent } from "../../../../shell/app-nav/app-nav.component";
@@ -126,13 +131,13 @@ const EXTRACT_TIMEOUT_MS = 15_000;
     ErrorBoxComponent,
     FormField,
     HlmButton,
-    HlmIconButton,
     HlmCheckbox,
     HlmInput,
     HlmNativeSelect,
     HlmSkeleton,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     HlmSheetFooter,
     ...HlmCardImports,

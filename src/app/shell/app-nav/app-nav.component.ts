@@ -13,8 +13,7 @@ import { filter, map } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { ImageUploadService } from "../../core/upload/image-upload.service";
 import { CONSOLE_LINKS, NAV_LINKS } from "../nav-config";
-import { HlmIconButton } from "../../ui/icon-button/icon-button";
-import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../ui/sheet/sheet";
+import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../ui/sheet/sheet";
 import { ToastService } from "../../ui/toast/toast.service";
 import { AccountPanelComponent } from "../account-panel/account-panel.component";
 import { AppNavIconTrayComponent } from "./app-nav-icon-tray.component";
@@ -55,9 +54,9 @@ import { GENERIC_TITLE, moduleLabelFor, routeSegmentOf } from "./app-nav.util";
   imports: [
     RouterLink,
     RouterLinkActive,
-    HlmIconButton,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     AccountPanelComponent,
     AppNavIconTrayComponent,
@@ -174,27 +173,8 @@ import { GENERIC_TITLE, moduleLabelFor, routeSegmentOf } from "./app-nav.util";
     <app-offline-strip />
 
     <hlm-sheet [open]="accountPanelOpen()" (openChange)="accountPanelOpen.set($event)" side="right">
-      <div hlmSheetHeader class="flex items-center justify-between gap-2">
-        <h2 class="text-base font-semibold">Account</h2>
-        <button
-          hlmIconBtn
-          class="-mr-1.5"
-          aria-label="Close"
-          title="Close"
-          (click)="accountPanelOpen.set(false)"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            class="size-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
+      <div hlmSheetHeader>
+        <h2 hlmSheetTitle class="text-base font-semibold">Account</h2>
       </div>
       <div hlmSheetBody>
         <app-account-panel (loggedOut)="accountPanelOpen.set(false)" />

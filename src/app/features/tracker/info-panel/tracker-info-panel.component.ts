@@ -19,7 +19,7 @@ import { escapeHtml } from "../../../core/util/escape-html.util";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmIconButton } from "../../../ui/icon-button/icon-button";
 import { HlmInput } from "../../../ui/input/input";
-import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { GtfsRealtimeService } from "../data/gtfs-realtime.service";
 import { GtfsStaticService } from "../data/gtfs-static.service";
@@ -101,7 +101,15 @@ function highlightJson(json: string): string {
  */
 @Component({
   selector: "app-tracker-info-panel",
-  imports: [HlmSheet, HlmSheetHeader, HlmSheetBody, HlmButton, HlmIconButton, HlmInput],
+  imports: [
+    HlmSheet,
+    HlmSheetHeader,
+    HlmSheetTitle,
+    HlmSheetBody,
+    HlmButton,
+    HlmIconButton,
+    HlmInput,
+  ],
   template: `
     <hlm-sheet
       [open]="open()"
@@ -109,7 +117,7 @@ function highlightJson(json: string): string {
       [side]="fullscreen() ? 'full' : 'bottom'"
     >
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
-        <h2 class="text-base font-semibold">{{ label() }}</h2>
+        <h2 hlmSheetTitle class="text-base font-semibold">{{ label() }}</h2>
         <div class="flex shrink-0 items-center gap-1">
           <button
             hlmIconBtn
@@ -148,25 +156,6 @@ function highlightJson(json: string): string {
                 />
               </svg>
             }
-          </button>
-          <button
-            hlmIconBtn
-            class="-mr-1.5"
-            aria-label="Close"
-            title="Close"
-            (click)="openChange.emit(false)"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              class="size-4"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
           </button>
         </div>
       </div>

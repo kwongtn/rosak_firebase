@@ -22,7 +22,13 @@ import {
   type RetryableResource,
 } from "../../ui/retry-banner/retry-banner.component";
 import { HlmButton } from "../../ui/button/button";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../ui/sheet/sheet";
 import { HlmSkeleton } from "../../ui/skeleton/skeleton";
 import { ReportSheetService } from "../spotting/data/report-sheet.service";
 import { ReportFormComponent } from "../spotting/report-form/report-form.component";
@@ -108,6 +114,7 @@ type FeedTab = (typeof FEED_TABS)[number];
     HlmButton,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     HlmSheetFooter,
     HlmSkeleton,
@@ -544,7 +551,7 @@ type FeedTab = (typeof FEED_TABS)[number];
       side="right"
     >
       <div hlmSheetHeader>
-        <h2 class="text-base font-semibold">Add a Spotting Entry</h2>
+        <h2 hlmSheetTitle class="text-base font-semibold">Add a Spotting Entry</h2>
       </div>
       <div hlmSheetBody>
         <!-- 🔴 The form exists only once the sheet has been opened. A form mounted with the page runs

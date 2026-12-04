@@ -1,6 +1,12 @@
 import { Component, inject, input, viewChild } from "@angular/core";
 import { HlmButton } from "../../../ui/button/button";
-import { HlmSheet, HlmSheetBody, HlmSheetFooter, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import {
+  HlmSheet,
+  HlmSheetBody,
+  HlmSheetFooter,
+  HlmSheetHeader,
+  HlmSheetTitle,
+} from "../../../ui/sheet/sheet";
 import { LinkFormComponent } from "../link-form/link-form.component";
 import { LinkSheetService } from "../data/link-sheet.service";
 
@@ -16,7 +22,15 @@ import { LinkSheetService } from "../data/link-sheet.service";
  */
 @Component({
   selector: "app-link-sheet",
-  imports: [HlmButton, HlmSheet, HlmSheetHeader, HlmSheetBody, HlmSheetFooter, LinkFormComponent],
+  imports: [
+    HlmButton,
+    HlmSheet,
+    HlmSheetHeader,
+    HlmSheetTitle,
+    HlmSheetBody,
+    HlmSheetFooter,
+    LinkFormComponent,
+  ],
   template: `
     <hlm-sheet
       [open]="linkSheet.isOpen()"
@@ -25,7 +39,7 @@ import { LinkSheetService } from "../data/link-sheet.service";
       [wide]="true"
     >
       <div hlmSheetHeader>
-        <h2 class="text-base font-semibold">
+        <h2 hlmSheetTitle class="text-base font-semibold">
           {{ linkSheet.editTarget() ? "Edit link" : "Submit a link" }}
         </h2>
       </div>

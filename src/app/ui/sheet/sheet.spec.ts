@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { expectNoAxeViolations } from "../../../testing/axe";
-import { HlmSheet, HlmSheetBody } from "./sheet";
+import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "./sheet";
 
 @Component({
   imports: [HlmSheetBody],
@@ -170,6 +170,236 @@ describe("HlmSheet once closed", () => {
   });
 });
 
+@Component({
+  imports: [HlmSheet, HlmSheetHeader, HlmSheetTitle],
+  template: `
+    <button type="button" data-testid="opener">Open</button>
+    <button type="button" data-testid="elsewhere">Elsewhere</button>
+    <hlm-sheet [(open)]="open" side="bottom">
+      <div hlmSheetHeader>
+        <h2 hlmSheetTitle>Account</h2>
+      </div>
+      <button type="button" data-testid="inside">Inside</button>
+    </hlm-sheet>
+  `,
+})
+class DialogHostComponent {
+  readonly open = signal(false);
+}
+
+describe("HlmSheet as a modal dialog", () => {
+  let fixture: ComponentFixture<DialogHostComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [DialogHostComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    fixture = TestBed.createComponent(DialogHostComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
+  });
+
+  const host = () => fixture.nativeElement as HTMLElement;
+  const byTestId = (id: string) => host().querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+  const panel = () => byTestId("inside").parentElement!;
+  const closeButton = () =>
+    host().querySelector<HTMLButtonElement>('[hlmSheetHeader] button[aria-label="Close"]');
+
+  async function setOpen(open: boolean): Promise<void> {
+    fixture.componentInstance.open.set(open);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  it("is a modal dialog named by its title while open", async () => {
+    await setOpen(true);
+
+    expect(panel().getAttribute("role")).toBe("dialog");
+    expect(panel().getAttribute("aria-modal")).toBe("true");
+    const titleId = panel().getAttribute("aria-labelledby");
+    expect(titleId).toBeTruthy();
+    expect(document.getElementById(titleId!)?.textContent?.trim()).toBe("Account");
+  });
+
+  it("is no dialog while closed, so the hidden panel announces nothing", async () => {
+    await setOpen(true);
+    await setOpen(false);
+
+    expect(panel().hasAttribute("role")).toBe(false);
+    expect(panel().hasAttribute("aria-modal")).toBe(false);
+    expect(panel().hasAttribute("inert")).toBe(true);
+  });
+
+  it("has a Close button in its header that closes it", async () => {
+    await setOpen(true);
+    expect(closeButton()).not.toBeNull();
+
+    closeButton()!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.open()).toBe(false);
+  });
+
+  it("closes on Escape", async () => {
+    await setOpen(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.open()).toBe(false);
+  });
+
+  it("gives focus back to the control that opened it", async () => {
+    byTestId("opener").focus();
+    await setOpen(true);
+    byTestId("inside").focus();
+
+    await setOpen(false);
+
+    expect(document.activeElement).toBe(byTestId("opener"));
+  });
+
+  it("does so on every close, not only the first", async () => {
+    byTestId("opener").focus();
+    await setOpen(true);
+    byTestId("inside").focus();
+    await setOpen(false);
+
+    byTestId("elsewhere").focus();
+    await setOpen(true);
+    byTestId("inside").focus();
+    await setOpen(false);
+
+    expect(document.activeElement).toBe(byTestId("elsewhere"));
+  });
+
+  it("leaves focus alone when the page already moved it out of the sheet before closing", async () => {
+    byTestId("opener").focus();
+    await setOpen(true);
+    // A consumer that sends focus somewhere on purpose (the alert bell focusing itself) wins.
+    byTestId("elsewhere").focus();
+
+    await setOpen(false);
+
+    expect(document.activeElement).toBe(byTestId("elsewhere"));
+  });
+});
+
+@Component({
+  imports: [HlmSheet],
+  template: `
+    <button type="button" data-testid="opener">Report</button>
+    @if (secondFirst()) {
+      <hlm-sheet [(open)]="second">
+        <button type="button" data-testid="inside-second">Second</button>
+      </hlm-sheet>
+    }
+    <hlm-sheet [(open)]="first">
+      <button type="button" data-testid="inside-first">First</button>
+    </hlm-sheet>
+    @if (!secondFirst()) {
+      <hlm-sheet [(open)]="second">
+        <button type="button" data-testid="inside-second">Second</button>
+      </hlm-sheet>
+    }
+  `,
+})
+class HandOffHostComponent {
+  readonly first = signal(false);
+  readonly second = signal(false);
+  readonly secondFirst = signal(false);
+}
+
+// The report chooser closes itself as it opens the sheet the rider picked, in one tick. Whichever of
+// the two sheets reacts first, closing the second must return focus to what opened the chooser, not
+// to a tile inside the closed chooser.
+describe.each([
+  ["after", false],
+  ["before", true],
+])("HlmSheet handing over to a sheet placed %s it", (_place, secondFirst) => {
+  let fixture: ComponentFixture<HandOffHostComponent>;
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [HandOffHostComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    fixture = TestBed.createComponent(HandOffHostComponent);
+    fixture.componentInstance.secondFirst.set(secondFirst);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    document.documentElement.style.overflow = "";
+    document.body.style.overflow = "";
+  });
+
+  const byTestId = (id: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  async function settle(): Promise<void> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  it("returns focus past the first sheet to the original opener", async () => {
+    const host = fixture.componentInstance;
+    byTestId("opener").focus();
+    host.first.set(true);
+    await settle();
+    byTestId("inside-first").focus();
+
+    host.second.set(true);
+    host.first.set(false);
+    await settle();
+    byTestId("inside-second").focus();
+
+    host.second.set(false);
+    await settle();
+
+    expect(document.activeElement).toBe(byTestId("opener"));
+  });
+});
+
+/** Node's fs, typed by hand: the runner is Node, but the spec type-check has no Node types. */
+const fs = (
+  globalThis as unknown as {
+    process: {
+      getBuiltinModule(id: "node:fs"): {
+        readdirSync(path: string, options: { recursive: true; encoding: "utf8" }): string[];
+        readFileSync(path: string, encoding: "utf8"): string;
+      };
+    };
+  }
+).process.getBuiltinModule("node:fs");
+
+describe("HlmSheet consumers", () => {
+  // shortcut: counts tags in source text, so a sheet whose title lives in a child component would
+  // need an exception here; none does today.
+  it("name every sheet's dialog with an hlmSheetTitle heading", () => {
+    const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
+    const unnamed = fs
+      .readdirSync("src/app", { recursive: true, encoding: "utf8" })
+      .filter((path) => /\.(ts|html)$/.test(path) && !path.endsWith(".spec.ts"))
+      .filter((path) => !path.startsWith("ui/sheet/"))
+      .filter((path) => {
+        const source = fs.readFileSync(`src/app/${path}`, "utf8");
+        return count(source, /<hlm-sheet\b/g) > count(source, /<h[1-6]\s[^>]*\bhlmSheetTitle\b/g);
+      });
+
+    expect(unnamed).toEqual([]);
+  });
+});
+
 describe("HlmSheet accessibility", () => {
   afterEach(() => {
     document.documentElement.style.overflow = "";
@@ -178,10 +408,11 @@ describe("HlmSheet accessibility", () => {
 
   it("has no structural axe violations while open", async () => {
     await TestBed.configureTestingModule({
-      imports: [TrapHostComponent],
+      imports: [DialogHostComponent],
       providers: [provideZonelessChangeDetection()],
     }).compileComponents();
-    const fixture = TestBed.createComponent(TrapHostComponent);
+    const fixture = TestBed.createComponent(DialogHostComponent);
+    fixture.componentInstance.open.set(true);
     fixture.detectChanges();
     await fixture.whenStable();
 

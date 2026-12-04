@@ -19,7 +19,7 @@ import { RecaptchaService } from "../../../core/recaptcha/recaptcha.service";
 import { klInstant } from "../../../core/time/kl-date";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmCardImports } from "../../../ui/card/card";
-import { HlmSheet, HlmSheetBody, HlmSheetHeader } from "../../../ui/sheet/sheet";
+import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
 import { VehicleStatusBadge } from "../../../domain-ui/vehicle-status-badge/vehicle-status-badge";
 import { SpottingTypeBadge } from "../../../domain-ui/spotting-type-badge/spotting-type-badge";
@@ -88,6 +88,7 @@ interface EventDayGroup {
     ...HlmCardImports,
     HlmSheet,
     HlmSheetHeader,
+    HlmSheetTitle,
     HlmSheetBody,
     VehicleStatusBadge,
     SpottingTypeBadge,
@@ -290,7 +291,9 @@ interface EventDayGroup {
     >
       @if (_modalEvent(); as event) {
         <div hlmSheetHeader>
-          <h3 class="text-base font-semibold">Notes — {{ event.spottingDate | date }}</h3>
+          <h3 hlmSheetTitle class="text-base font-semibold">
+            Notes — {{ event.spottingDate | date }}
+          </h3>
         </div>
         <div hlmSheetBody>
           <p class="text-sm whitespace-pre-wrap">{{ event.notes }}</p>
