@@ -143,7 +143,10 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
           </p>
         </div>
 
-        <div hlmSheetBody [scrollable]="false">
+        <!-- A flex column that still scrolls: the station list fills whatever height is spare, and
+             when there is none (a phone, a long line name) the list keeps its floor and the body
+             scrolls, so every field stays reachable by touch. -->
+        <div hlmSheetBody class="flex flex-col gap-4">
           <!-- DRAFT-FIRST, and this banner is the whole of the difference from a login wall. The form
              below ALWAYS renders: the reader is standing on a platform deciding what to type, and a
              wall that appears before they have said anything wastes that decision — it makes them
@@ -167,10 +170,8 @@ const STATUS_OPTIONS: Array<{ value: PassengerStatus; label: string }> = (
             </div>
           }
 
-          <form
-            class="flex min-h-0 flex-1 flex-col gap-4"
-            (submit)="$event.preventDefault(); submit()"
-          >
+          <!-- No min-h-0: the form must not shrink below its fields and the list's floor. -->
+          <form class="flex flex-1 flex-col gap-4" (submit)="$event.preventDefault(); submit()">
             <div class="flex flex-col gap-2">
               <span class="text-sm">Line status</span>
               <div

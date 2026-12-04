@@ -227,22 +227,17 @@ export class HlmSheet implements OnDestroy {
 })
 export class HlmSheetHeader {}
 
+/**
+ * The sheet's content, between header and footer. It always scrolls: a body that cannot scroll hides
+ * whatever does not fit on a short screen, out of reach of touch. A sheet whose list should fill the
+ * spare height adds `flex flex-col` and gives the list a floor (the line status sheet).
+ */
 @Component({
   selector: "[hlmSheetBody]",
   template: "<ng-content />",
-  host: {
-    class: "flex-1 overscroll-contain p-5",
-    "[class.overflow-y-auto]": "scrollable()",
-    "[class.overflow-hidden]": "!scrollable()",
-    "[class.flex]": "!scrollable()",
-    "[class.flex-col]": "!scrollable()",
-  },
+  host: { class: "flex-1 overflow-y-auto overscroll-contain p-5" },
 })
-export class HlmSheetBody {
-  /** Default true: the body scrolls. False turns the body into a non-scrolling flex column for
-   * fill-height sheets whose own child owns the scroll (the line-status station list). */
-  readonly scrollable = input(true);
-}
+export class HlmSheetBody {}
 
 @Component({
   selector: "[hlmSheetFooter]",

@@ -642,7 +642,7 @@ describe("LineStatusSheetComponent", () => {
     ).toBe(passengerMetric("NORMAL"));
   });
 
-  it("makes the station list fill the sheet body instead of scrolling it", async () => {
+  it("lets the station list fill the sheet body, which scrolls when the list's floor does not fit", async () => {
     await openSheetWithStations();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -650,13 +650,18 @@ describe("LineStatusSheetComponent", () => {
       .componentInstance as AssetMultiSelectComponent;
     expect(multiSelect.fillHeight()).toBe(true);
 
+    // A scrolling flex column: a body that could not scroll hid the fields below the fold on a phone.
     const body = fixture.debugElement.query(By.directive(HlmSheetBody))
-      .componentInstance as HlmSheetBody;
-    expect(body.scrollable()).toBe(false);
+      .nativeElement as HTMLElement;
+    expect(body.classList.contains("overflow-y-auto")).toBe(true);
+    expect(body.classList.contains("overflow-hidden")).toBe(false);
+    expect(body.classList.contains("flex")).toBe(true);
+    expect(body.classList.contains("flex-col")).toBe(true);
 
+    // The form grows into spare height but never shrinks below its fields and the list's floor.
     const form = root.querySelector<HTMLFormElement>("form");
     expect(form?.classList.contains("flex-1")).toBe(true);
-    expect(form?.classList.contains("min-h-0")).toBe(true);
+    expect(form?.classList.contains("min-h-0")).toBe(false);
 
     const host = root.querySelector<HTMLElement>("app-asset-multi-select");
     expect(host?.classList.contains("flex-1")).toBe(true);
@@ -664,7 +669,8 @@ describe("LineStatusSheetComponent", () => {
     expect(host?.classList.contains("flex-col")).toBe(true);
 
     const list = root.querySelector<HTMLElement>('[data-testid="asset-option-list"]');
-    expect(list?.classList.contains("flex-1")).toBe(true);
+    expect(list?.classList.contains("grow")).toBe(true);
+    expect(list?.classList.contains("basis-32")).toBe(true);
     expect(list?.classList.contains("max-h-none")).toBe(true);
     expect(list?.classList.contains("max-h-44")).toBe(false);
   });

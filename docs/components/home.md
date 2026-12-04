@@ -670,6 +670,17 @@ too, so a report built from them attaches to the wrong stations. The header, for
 with the page on every visit, server and client, for a sheet most readers never open. The spec pins
 it through the `_statusGroup` view query, which resolves as soon as the node exists, attached or not.
 
+- 🔴 **Layout: the body scrolls, the station list fills above a floor.** A right-hand panel from `sm`
+  (640px, read once as the sheet is built, so a phone on its side gets the panel too), a bottom sheet
+  capped at `max-h-[90vh]` below. The body is a scrolling flex column (`flex flex-col gap-4`, the gap
+  also parts the signed-out banner from "Line status"); the form grows into it (`flex-1`, no
+  `min-h-0`), and the station list (`AssetMultiSelectComponent` with `fillHeight`) takes the spare
+  height above an 8rem floor (`grow shrink-0 basis-32`, three whole rows; small enough that a
+  1280x900 desktop, signed out with a long line name, still fits without scrolling). Where the floor
+  does not fit (a phone, a long line name) the body scrolls instead, so every field stays reachable
+  by touch. A non-scrolling body with a `min-h-0` list hid the lower fields and squeezed the list to
+  an empty sliver (MISTAKES.md). `e2e/sheet-layout.spec.ts` swipes to every field at 375x667,
+  320x568 and 844x390, signed in and out, and pins the desktop fill at 1280x900, signed in and out.
 - 🔴 **Draft-first.** The form and footer render signed in or not; logged out only ADDS a banner ("You'll
   need to log in before submitting, but feel free to fill in the details first." + `login-button`;
   wording identical to the spotting form's). The account is asked for at exactly ONE place — `submit()`

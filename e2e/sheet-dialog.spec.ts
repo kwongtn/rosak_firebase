@@ -88,8 +88,6 @@ test("a line sheet is a named modal dialog that keeps and returns keyboard focus
   await expectNoNewAxeViolations(page, "/ with the line sheet open", [
     "label-content-name-mismatch",
     "region",
-    // The sheet's station list is squeezed to 12px and scrolls with nothing focusable in it.
-    "scrollable-region-focusable",
   ]);
 
   await page.keyboard.press("Escape");

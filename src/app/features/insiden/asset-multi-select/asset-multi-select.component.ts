@@ -59,8 +59,9 @@ export function parentCodeChipText(code: string): string {
         data-testid="asset-option-list"
         [class.max-h-44]="!fillHeight()"
         [class.max-h-none]="fillHeight()"
-        [class.flex-1]="fillHeight()"
-        [class.min-h-0]="fillHeight()"
+        [class.grow]="fillHeight()"
+        [class.shrink-0]="fillHeight()"
+        [class.basis-32]="fillHeight()"
       >
         @if (isLoading()) {
           <div hlmSkeleton class="h-4 w-full"></div>
@@ -132,8 +133,10 @@ export class AssetMultiSelectComponent {
   readonly chipParentCodes = input(false);
   /** Fill the parent's remaining height instead of capping the list at `max-h-44` — the caller
    * sizes the host (`flex-1 min-h-0`) and this component turns itself into the flex column that
-   * lets the option list take what's left. The list keeps its own scrolling, so a hosting sheet
-   * body never has to scroll instead. */
+   * lets the option list take what's left. The list never goes below an 8rem floor (three whole
+   * rows; `basis-32`, so the parent's min-content counts the floor and not every option): where
+   * the parent cannot spare that, the parent has to scroll, which the line status sheet's body
+   * does. Without the floor a phone squeezed the list to an empty sliver. */
   readonly fillHeight = input(false);
 
   protected readonly searchText = signal("");

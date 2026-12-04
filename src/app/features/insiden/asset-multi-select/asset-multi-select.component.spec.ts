@@ -64,15 +64,19 @@ describe("AssetMultiSelectComponent fillHeight", () => {
     expect((fixture.nativeElement as HTMLElement).classList.contains("flex-col")).toBe(false);
   });
 
-  it("makes the option list fill the remaining height when fillHeight is true", () => {
+  it("makes the option list fill the remaining height, above a floor, when fillHeight is true", () => {
     fixture.componentRef.setInput("fillHeight", true);
     fixture.detectChanges();
 
     expect(list().classList.contains("max-h-44")).toBe(false);
     expect(list().classList.contains("max-h-none")).toBe(true);
-    expect(list().classList.contains("flex-1")).toBe(true);
-    expect(list().classList.contains("min-h-0")).toBe(true);
-    // Still its own scroll container, so the sheet body never has to scroll.
+    expect(list().classList.contains("grow")).toBe(true);
+    // The floor: a fixed basis that never shrinks, so a short sheet scrolls its body instead of
+    // squeezing the list to nothing (it was `min-h-0`, an empty sliver on a phone).
+    expect(list().classList.contains("basis-32")).toBe(true);
+    expect(list().classList.contains("shrink-0")).toBe(true);
+    expect(list().classList.contains("min-h-0")).toBe(false);
+    // Still its own scroll container for options past its height.
     expect(list().classList.contains("overflow-y-auto")).toBe(true);
     // The host itself becomes the flex column the root grows into — a `h-full` on the root
     // would resolve to auto here (cyclic percentage) and let the list overflow the host.
