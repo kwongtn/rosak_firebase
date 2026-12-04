@@ -11,6 +11,20 @@
 
 ---
 
+## [2026-12-05] core/upload: a photo the server refused for good was sent again every second, forever
+
+**Problem**: The upload queue put every failed photo back on the queue, whatever the answer. Once the backend answered 404 for a photo whose incident or spotting had been deleted, and nginx 413 for a file over its limit, such a photo was posted again every second for as long as the tab stayed open, and again after every reload (its IndexedDB record was never deleted), spending the rider's mobile data on an upload that could never succeed.
+**Root Cause**: The queue kept the old app's "retry everything, no limit" rule, and the specs mocked `HttpClient.post`, so no spec ever produced a real `HttpErrorResponse` with a status to tell a permanent refusal from a dropped connection.
+**Fix**: The upload view's 404 (no body) and nginx's 413 are final: the photo leaves the queue and IndexedDB, the counts drop as for a sent photo, and the batch toasts "Photo not sent" once per reason. Other answers still retry, a 404 with a page included, so a misrouted `/upload/` cannot empty the queue (`e3d2161a`, `72aecbd0`, `d93142fb`).
+**Prevention**: When the backend gains a status for "this will never work", the client's retry rule must learn it in the same change. Treat only the answer the view itself sends as final, and test HTTP callers through `provideHttpClientTesting` with the statuses and bodies the server really sends. The bounded retry with backoff (audit F045) is still open: any other permanent answer (a 400, say) still retries forever.
+
+## [2026-12-05] core/offline: an old build's tab could make a new tab drop a valid saved report
+
+**Problem**: A rider with one tab on the previous build and one on the new build could lose a saved line status report. The new tab saved it under `rosak:report-outbox:v1` with `stationIdsVersion: 2`; the old tab, on its next change, rewrote the whole list keeping only the fields it knew, so the entry lost its version. The new tab then read it as holding `StationLine` ids and dropped it with "The station list changed in an app update".
+**Root Cause**: A versioned field was added to a list that another build also rewrites whole. The version lived inside the entries, where the older writer could erase it, instead of in the storage key, which the older writer never touches.
+**Fix**: The outbox is written under `rosak:report-outbox:v2`; v1 is read as well, its entries are the old build's (with stations: dropped with the existing toast; without: sent), and the next save moves them to v2, removing v1 only once v2 holds them (`cd67c1ff`).
+**Prevention**: When the meaning of stored data changes and an older build may still be open in another tab, bump the storage key, not only a field inside the value. Read the old key for migration, never write it again.
+
 ## [2026-12-05] ui/sheet: the shared sheet was not a dialog for screen readers or keyboards (F029)
 
 **Problem**: An open `HlmSheet` had no `role="dialog"`, no `aria-modal` and no name, so a screen reader read it as part of the page behind. Focus did not return to the control that opened it, and most sheets had no Close button a keyboard could reach; each consumer added its own X, or none. The line-alert bell patched its own dialog role on top.
