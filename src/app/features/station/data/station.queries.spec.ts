@@ -37,13 +37,9 @@ describe("STATION_PAGE_QUERY", () => {
     expect(argumentsOf(STATION_PAGE_QUERY, "history")).toContain("activeNow: false");
   });
 
-  it("never selects Asset.stations, Asset.station or a location", () => {
+  it("never selects a location, the assets or their status: the cached answer holds no unit state", () => {
     expect(STATION_PAGE_QUERY).not.toMatch(/\bstation\b|location/);
-    const assets = STATION_PAGE_QUERY.slice(
-      STATION_PAGE_QUERY.indexOf("assets {"),
-      STATION_PAGE_QUERY.indexOf("}", STATION_PAGE_QUERY.indexOf("assets {")),
-    );
-    expect(assets).not.toContain("stations");
+    expect(STATION_PAGE_QUERY).not.toMatch(/\bassets\b/);
   });
 });
 

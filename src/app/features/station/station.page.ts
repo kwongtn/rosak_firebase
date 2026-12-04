@@ -6,7 +6,6 @@ import { RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../core/composables/is-browser";
 import { graphqlResource } from "../../core/graphql/graphql-client";
 import { metricDoc, metricTooltip } from "../../core/methodology/methodology-render.util";
-import { AssetStatusBadge } from "../../domain-ui/asset-status-badge/asset-status-badge";
 import { LineStatusBadge } from "../../domain-ui/line-status-badge/line-status-badge";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
@@ -23,7 +22,7 @@ import {
 import { passengerLabel, passengerVariant } from "../home/data/passenger-status.util";
 import { NotFoundPage } from "../not-found/not-found.page";
 import { humanizeSince } from "../spotting/data/humanize-since.util";
-import { ASSET_TYPE_LABEL } from "../spotting/data/spotting.queries";
+import { StationEquipmentComponent } from "../station-faults/station-equipment/station-equipment.component";
 import { stationTaggedReports } from "./data/station-reports.util";
 import {
   STATION_INCIDENT_HISTORY_LIMIT,
@@ -65,9 +64,10 @@ function incidentRow(incident: StationIncident): IncidentRow {
 const NOT_FOUND_TITLE = "MLPTF | Page not found";
 
 /**
- * /station/:id — one station: the lines that serve it with their current status, the approved
- * incidents tagged with it (in effect now, then the newest others, each linking to its day on
- * /insiden), the rider reports that name it, and its lifts and escalators.
+ * /station/:id — one station: the lines that serve it with their current status, its lifts and
+ * escalators with what riders report about them (`StationEquipmentComponent`, read in the browser),
+ * the approved incidents tagged with it (in effect now, then the newest others, each linking to its
+ * day on /insiden), and the rider reports that name it.
  *
  * Server-rendered (app.routes.server.ts) from ONE read whose only variable is the route's `id`, so
  * the server HTML already carries the station, its incidents and its share tags, and hydration reuses
@@ -87,11 +87,11 @@ const NOT_FOUND_TITLE = "MLPTF | Page not found";
     HlmSkeleton,
     InfoPopover,
     RetryBannerComponent,
-    AssetStatusBadge,
     LineStatusBadge,
     AppNavComponent,
     AppFooterComponent,
     NotFoundPage,
+    StationEquipmentComponent,
   ],
   templateUrl: "./station.page.html",
 })
@@ -105,7 +105,6 @@ export class StationPage {
   protected readonly passengerLabel = passengerLabel;
   protected readonly passengerVariant = passengerVariant;
   protected readonly humanizeSince = humanizeSince;
-  protected readonly assetTypeLabel: Record<string, string> = ASSET_TYPE_LABEL;
 
   protected readonly incidentsInfoTitle = metricDoc("incidents.station").title;
   protected readonly incidentsInfo = metricTooltip("incidents.station");

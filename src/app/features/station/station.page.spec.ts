@@ -14,6 +14,7 @@ import { METHODOLOGY_CONSTANTS } from "../../core/methodology/methodology.consta
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { NotFoundPage } from "../not-found/not-found.page";
+import { StationEquipmentComponent } from "../station-faults/station-equipment/station-equipment.component";
 import {
   STATION_INCIDENT_HISTORY_LIMIT,
   STATION_PAGE_QUERY,
@@ -56,7 +57,6 @@ function makeStation(overrides: Partial<Station> = {}): Station {
         passengerStatus: null,
       },
     ],
-    assets: [],
     ...overrides,
   };
 }
@@ -120,7 +120,10 @@ function create(id = "1", platform: "browser" | "server" = "browser"): void {
       { provide: PLATFORM_ID, useValue: platform },
     ],
   }).overrideComponent(StationPage, {
-    remove: { imports: [AppNavComponent, AppFooterComponent, NotFoundPage] },
+    // The equipment section reads its own board; its specs cover it (station-faults/).
+    remove: {
+      imports: [AppNavComponent, AppFooterComponent, NotFoundPage, StationEquipmentComponent],
+    },
     add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
   });
   httpMock = TestBed.inject(HttpTestingController);
@@ -338,86 +341,19 @@ describe("StationPage: incidents", () => {
 });
 
 describe("StationPage: lifts and escalators", () => {
-  it("lists each asset with its status badge and the team-set note", async () => {
-    create();
-    await answer(
-      stationData({
-        stations: [
-          makeStation({
-            assets: [
-              {
-                id: "a1",
-                assetType: "LIFT",
-                status: "IN_OPERATION",
-                officialid: "KJ15-L1",
-                shortDescription: "Lift to Platform 1",
-                longDescription: "",
-              },
-              {
-                id: "a2",
-                assetType: "ESCALATOR",
-                status: "UNDER_MAINTENANCE",
-                officialid: "KJ15-E4",
-                shortDescription: "",
-                longDescription: "Concourse to the northbound platform",
-              },
-            ],
-          }),
-        ],
-      }),
-    );
-
-    const rows = allByTestId("station-asset");
-    expect(rows.map((row) => partsOf(row.firstElementChild))).toEqual([
-      ["Lift", "Lift to Platform 1", "Status: In service"],
-      ["Escalator", "KJ15-E4", "Status: Out of service"],
-    ]);
-    // The long description only where there is one.
-    expect(rows.map((row) => textOf(row.querySelector("p")))).toEqual([
-      "",
-      "Concourse to the northbound platform",
-    ]);
-    expect(rows[0]?.querySelectorAll("asset-status-badge")).toHaveLength(1);
-    expect(byTestId("station-asset-note")).not.toBeNull();
-    expect(byTestId("station-assets-empty")).toBeNull();
-  });
-
-  it("shows a dash for a unit with neither a description nor an official id", async () => {
-    create();
-    await answer(
-      stationData({
-        stations: [
-          makeStation({
-            assets: [
-              {
-                id: "a3",
-                assetType: "LIFT",
-                status: "IN_OPERATION",
-                officialid: null,
-                shortDescription: "",
-                longDescription: "",
-              },
-            ],
-          }),
-        ],
-      }),
-    );
-
-    expect(partsOf(byTestId("station-asset")?.firstElementChild ?? null)).toEqual([
-      "Lift",
-      "—",
-      "Status: In service",
-    ]);
-  });
-
-  it("says so when the station has no asset on record (the local database has none)", async () => {
+  it("puts the equipment section above the incidents, for the station read", async () => {
     create();
     await answer();
 
-    expect(textOf(byTestId("station-assets-empty"))).toBe(
-      "No lifts or escalators are recorded for this station yet.",
-    );
-    expect(byTestId("station-asset-note")).toBeNull();
+    const equipment = root().querySelector("app-station-equipment");
+    const incidents = byTestId("station-incidents");
+    expect(equipment).not.toBeNull();
+    expect(
+      equipment!.compareDocumentPosition(incidents!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The cached station answer carries no unit and no unit state.
+    expect(byTestId("station-assets")).toBeNull();
+    expect(root().querySelector("asset-status-badge")).toBeNull();
   });
 });
 

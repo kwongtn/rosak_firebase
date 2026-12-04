@@ -3,7 +3,8 @@
   <app-not-found data-testid="station-not-found" />
 } @else {
   <app-nav />
-  <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 sm:p-6 lg:w-[90%]">
+  <!-- The bottom padding keeps the footer clear of the phone's sticky "Report a problem". -->
+  <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 pb-28 sm:p-6 lg:w-[90%]">
     <main class="flex flex-1 flex-col gap-8">
       @if (resource.hasError()) {
         <app-retry-banner [resource]="resource" message="Couldn't load this station." />
@@ -46,6 +47,9 @@
             }
           </ul>
         </div>
+
+        <!-- Equipment first (product spec 9.2): a rider at a broken lift needs it before history. -->
+        <app-station-equipment [station]="station" />
 
         <section
           class="flex flex-col gap-4"
@@ -170,45 +174,6 @@
             }
           </section>
         }
-
-        <section
-          class="flex flex-col gap-3"
-          aria-labelledby="station-assets-heading"
-          data-testid="station-assets"
-        >
-          <h2 id="station-assets-heading" class="text-lg font-semibold">Lifts and escalators</h2>
-          @if (station.assets.length === 0) {
-            <p class="text-muted-foreground text-sm" data-testid="station-assets-empty">
-              No lifts or escalators are recorded for this station yet.
-            </p>
-          } @else {
-            <p class="text-muted-foreground text-xs" data-testid="station-asset-note">
-              Each asset's status is set by the MLPTF team, not reported live by riders, so it can
-              lag behind a breakdown.
-            </p>
-            <ul class="flex flex-col gap-1.5">
-              @for (asset of station.assets; track asset.id) {
-                <li
-                  class="border-border flex flex-col gap-1 rounded-lg border p-2.5 text-xs"
-                  data-testid="station-asset"
-                >
-                  <div class="flex items-center gap-2">
-                    <span hlmBadge variant="outline">{{
-                      assetTypeLabel[asset.assetType] ?? asset.assetType
-                    }}</span>
-                    <span class="text-muted-foreground truncate">
-                      {{ asset.shortDescription || asset.officialid || "—" }}
-                    </span>
-                    <asset-status-badge class="ml-auto shrink-0" [status]="asset.status" />
-                  </div>
-                  @if (asset.longDescription) {
-                    <p class="text-muted-foreground">{{ asset.longDescription }}</p>
-                  }
-                </li>
-              }
-            </ul>
-          }
-        </section>
       } @else {
         <div class="flex flex-col gap-4" data-testid="station-loading">
           <div hlmSkeleton class="h-8 w-56"></div>
