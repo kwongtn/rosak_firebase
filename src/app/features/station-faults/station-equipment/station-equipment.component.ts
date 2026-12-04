@@ -34,6 +34,10 @@ interface Layout {
   quiet: ReadonlySet<string>;
 }
 
+/** Only escalators with no current reports collapse (spec 9.2): a recent close stays in view. */
+const isQuiet = (unit: UnitStatus): boolean =>
+  unit.asset.assetType === "ESCALATOR" && unit.code === "NO_CURRENT_REPORTS";
+
 /** Problems first, then the rest, each in the backend's order (class, name, id). */
 function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout | null): Layout {
   const rank = new Map(base?.rank ?? []);
@@ -45,7 +49,7 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
   ];
   for (const unit of ordered) {
     rank.set(unit.asset.id, rank.size);
-    if (unit.asset.assetType === "ESCALATOR" && !hasProblem(unit.code)) quiet.add(unit.asset.id);
+    if (isQuiet(unit)) quiet.add(unit.asset.id);
   }
   return { stationId, rank, quiet };
 }
@@ -318,7 +322,7 @@ export class StationEquipmentComponent {
     const quiet = this.layout()?.quiet;
     const acted = this.actions.acted();
     return this.allEscalators().filter(
-      (unit) => quiet?.has(unit.asset.id) && !hasProblem(unit.code) && !acted.has(unit.asset.id),
+      (unit) => quiet?.has(unit.asset.id) && isQuiet(unit) && !acted.has(unit.asset.id),
     );
   });
   protected readonly collapsedCount = computed(() => this.collapsed().length);

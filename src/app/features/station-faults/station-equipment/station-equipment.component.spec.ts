@@ -146,6 +146,26 @@ describe("StationEquipmentComponent: the board", () => {
     expect(textOf(h.byTestId("equipment-incomplete"))).toBe("This list may be incomplete.");
   });
 
+  it("collapses only escalators with no current reports, not recently closed ones", async () => {
+    const closed = (id: string, code: UnitStatus["code"]): UnitStatus =>
+      unitStatus({
+        asset: faultAsset({ id, assetType: "ESCALATOR", shortDescription: `Escalator ${id}` }),
+        code,
+        lastClosed: { id: `c-${id}`, resolution: "RIDERS", closedAt: "2026-12-04T12:00:00" },
+      });
+    await open([
+      quietEscalator,
+      closed("e3", "RIDERS_SAY_WORKS"),
+      closed("e4", "CHECKED_WORKING"),
+      closed("e5", "ONE_RIDER_SAYS_WORKS"),
+    ]);
+
+    const escalators = h.byTestId("escalators")!;
+    const shown = [...escalators.querySelectorAll<HTMLElement>('[data-testid="unit-row"]')];
+    expect(shown.map((el) => el.getAttribute("data-unit"))).toEqual(["e3", "e4", "e5"]);
+    expect(textOf(h.byTestId("escalators-toggle"))).toBe("Show 1 with no current reports");
+  });
+
   it("names the lifts out and the lifts that may not work together, with the operator to ask", async () => {
     const maybe = unitStatus({
       asset: faultAsset({ id: "a3", lineId: "4", shortDescription: "Street to ticket level" }),
