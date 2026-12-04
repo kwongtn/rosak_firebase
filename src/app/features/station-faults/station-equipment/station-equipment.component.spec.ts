@@ -227,6 +227,13 @@ describe("StationEquipmentComponent: the board", () => {
     expect(textOf(inRow("a1", "unit-info"))).toMatch(/4 riders/);
   });
 
+  it("says only that reporting is paused when nothing is listed to be out of date", async () => {
+    await open([], { assetRules: { ...board([]).assetRules, enabled: false } });
+
+    expect(textOf(h.byTestId("equipment-paused"))).toBe("Reporting is paused.");
+    expect(h.byTestId("report-broken-one")).toBeNull();
+  });
+
   it("does not repeat a team mark's words under its label while paused", async () => {
     const marked = unitStatus({
       code: "TEAM_MAINTENANCE",

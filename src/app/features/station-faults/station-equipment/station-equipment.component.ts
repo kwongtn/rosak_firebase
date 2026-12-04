@@ -93,7 +93,9 @@ const LIFTS_INFO =
 
       @if (units(); as units) {
         @if (!actions.reportingOpen()) {
-          <p class="text-base font-medium" data-testid="equipment-paused">{{ text.paused }}</p>
+          <p class="text-base font-medium" data-testid="equipment-paused">
+            {{ units.length ? text.paused : text.pausedNoneListed }}
+          </p>
         }
 
         @if (banner(); as banner) {
