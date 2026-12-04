@@ -162,7 +162,9 @@ other components still use raw palette utilities.
   Right before the `FormData` is built, `withoutGps()` runs `stripGps` (lossless Exif GPS removal for
   JPEG, TIFF and PNG) once per queued file. `PhotoPickerComponent` accepts every image (`image/*` or an
   empty type); formats `stripGps` cannot clean (HEIC, WebP, AVIF, ...) upload as they are, GPS
-  included, by the owner's choice.
+  included, by the owner's choice. The endpoint answers `201` with an empty body, or with
+  `{"status": "AWAITING_REVIEW"}` for a photo it holds until a moderator checks it; the service
+  toasts that once per batch, the one message it shows itself.
 - `core/export/`: file downloads of data the page already holds. `csv.util.ts` (`toCsv` is pure and always
   emits a header row; `downloadCsv`) and `json.util.ts` (`downloadJson`) share one contract: the platform
   flag is a parameter and the download is a no-op on the server. Consumers: home's Pro lines widget (CSV),

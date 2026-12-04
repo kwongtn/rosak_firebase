@@ -3,6 +3,7 @@ import { HttpClient } from "@angular/common/http";
 import { Injectable, InjectionToken, inject, signal } from "@angular/core";
 import { firstValueFrom } from "rxjs";
 
+import { ToastService } from "../../ui/toast/toast.service";
 import { injectIsBrowser } from "../composables/is-browser";
 import { runWithConcurrency } from "../util/concurrency.util";
 import { environment } from "../../../environments/environment";
@@ -45,7 +46,8 @@ interface PendingUpload {
  * bounded concurrency (`runWithConcurrency`, which replaced `@supercharge/promise-pool` and keeps
  * its rule: a failing photo never stops the others). Rewritten on signals instead of RxJS
  * BehaviorSubjects; exposes counts only — callers (e.g. the spotting shell) decide how to surface
- * progress/completion in the UI, keeping this core service UI-library-agnostic.
+ * progress/completion in the UI, keeping this core service UI-library-agnostic. The one exception:
+ * it toasts a photo held for review, which only the upload's own answer says.
  *
  * Improved over both the old app and this file's own first pass: every queued item is also
  * persisted to IndexedDB (see upload-queue-db.ts) and reloaded on the next app start, so an
@@ -70,6 +72,7 @@ interface PendingUpload {
 export class ImageUploadService {
   private readonly http = inject(HttpClient);
   private readonly reportError = inject(UPLOAD_ERROR_REPORTER);
+  private readonly toast = inject(ToastService);
   private readonly isBrowser = injectIsBrowser();
 
   private pendingUploads: PendingUpload[] = [];
@@ -141,6 +144,7 @@ export class ImageUploadService {
     const batch = this.pendingUploads;
     this.pendingUploads = [];
     this.isUploading = true;
+    let held = 0;
 
     await runWithConcurrency(batch, environment.upload.concurrency, async (item) => {
       const { type, relatedId, file, dbId } = item;
@@ -156,7 +160,13 @@ export class ImageUploadService {
       try {
         body.append("image", await this.withoutGps(item));
         // The auth interceptor adds the viewer's token; a failed refresh lands in the catch below.
-        await firstValueFrom(this.http.post(`${environment.backendUrl}upload/`, body));
+        // The answer is empty, except for a photo the server holds until a moderator checks it.
+        const answer = await firstValueFrom(
+          this.http.post<{ status?: string } | null>(`${environment.backendUrl}upload/`, body),
+        );
+        if (answer?.status === "AWAITING_REVIEW") {
+          held += 1;
+        }
         this.pendingCount.update((n) => n - 1);
         this.recomputePercent();
         if (dbId !== undefined) {
@@ -173,6 +183,11 @@ export class ImageUploadService {
 
     this.isUploading = false;
     this.refreshCounts();
+    if (held === 1) {
+      this.toast.info("Photo sent", "It will show after a moderator checks it.");
+    } else if (held > 1) {
+      this.toast.info(`${held} photos sent`, "They will show after a moderator checks them.");
+    }
 
     if (this.pendingUploads.length === 0 && this.uploadInterval) {
       clearInterval(this.uploadInterval);

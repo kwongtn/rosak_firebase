@@ -6,6 +6,7 @@ import { ImageUploadService, UPLOAD_ERROR_REPORTER } from "./image-upload.servic
 import { ImageFile } from "./image-file";
 import { savePendingUpload } from "./upload-queue-db";
 import { environment } from "../../../environments/environment";
+import { ToastService } from "../../ui/toast/toast.service";
 
 /**
  * jsdom has no IndexedDB, so the real `deletePendingUpload` rejects when its
@@ -121,9 +122,11 @@ function jpegWithGps(): Uint8Array<ArrayBuffer> {
 
 describe("ImageUploadService", () => {
   let reportError: ReturnType<typeof vi.fn>;
+  let toast: { info: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     reportError = vi.fn();
+    toast = { info: vi.fn() };
     installIndexedDbMock();
     TestBed.configureTestingModule({
       providers: [
@@ -136,6 +139,7 @@ describe("ImageUploadService", () => {
           },
         },
         { provide: UPLOAD_ERROR_REPORTER, useValue: reportError },
+        { provide: ToastService, useValue: toast },
       ],
     });
   });
@@ -275,6 +279,58 @@ describe("ImageUploadService", () => {
       expect(read).toHaveBeenCalledTimes(2);
       const [sent] = sentImages();
       expect(new Uint8Array(await sent.arrayBuffer()).includes(0xab)).toBe(false);
+    });
+  });
+
+  describe("a photo held for review", () => {
+    const post = () => TestBed.inject(HttpClient).post as ReturnType<typeof vi.fn>;
+    /** What the endpoint answers: this body for a held photo, an empty one (`null`) otherwise. */
+    const HELD = { status: "AWAITING_REVIEW" };
+    const send = async (names: string[]): Promise<void> => {
+      const service = TestBed.inject(ImageUploadService);
+      (service as unknown as { pendingUploads: unknown[] }).pendingUploads = names.map((name) => ({
+        type: "INCIDENT_CALENDAR_INCIDENT",
+        relatedId: 1,
+        file: {
+          file: new File(["bytes"], name, { type: "image/jpeg" }),
+          toCompress: false,
+          isCompressed: true,
+        },
+      }));
+      await (service as unknown as { triggerUpload: () => Promise<void> }).triggerUpload();
+    };
+
+    it("says once that the photo will show after a moderator checks it", async () => {
+      post().mockReturnValue(of(HELD));
+
+      await send(["a.jpg"]);
+
+      expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+        "Photo sent",
+        "It will show after a moderator checks it.",
+      );
+      expect(TestBed.inject(ImageUploadService).pendingCount()).toBe(0);
+    });
+
+    it("says it once for a batch, counting only the held photos", async () => {
+      post().mockImplementation((_url: string, body: FormData) =>
+        of((body.get("image") as File).name === "b.jpg" ? null : HELD),
+      );
+
+      await send(["a.jpg", "b.jpg", "c.jpg"]);
+
+      expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+        "2 photos sent",
+        "They will show after a moderator checks them.",
+      );
+    });
+
+    it("says nothing about an ordinary upload, whose answer is empty", async () => {
+      post().mockReturnValue(of(null));
+
+      await send(["a.jpg"]);
+
+      expect(toast.info).not.toHaveBeenCalled();
     });
   });
 
