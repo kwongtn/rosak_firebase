@@ -651,4 +651,65 @@ describe("ImageUploadService over HTTP", () => {
     expect(uploads().pendingCount()).toBe(0);
     expect(await loadAllPendingUploads()).toEqual([]);
   });
+
+  describe("an answer that sending again cannot change", () => {
+    const gone = (r: TestRequest) => r.flush("Not Found", { status: 404, statusText: "Not Found" });
+    // What nginx answers for a body over its limit, before the backend sees it.
+    const tooLarge = (r: TestRequest) =>
+      r.flush("<html><center><h1>413 Request Entity Too Large</h1></center></html>", {
+        status: 413,
+        statusText: "Request Entity Too Large",
+      });
+
+    it.each([
+      ["404", gone, "The incident or spotting it was for no longer exists."],
+      ["413", tooLarge, "The photo is too large."],
+    ])(
+      "drops a photo refused with a %s, deletes its record and says so",
+      async (_s, refuse, why) => {
+        const [request] = await send("train.jpg");
+
+        refuse(request);
+        await settle();
+
+        expect(uploads().pendingCount()).toBe(0);
+        expect(uploads().percentUploaded()).toBe(100);
+        expect(await loadAllPendingUploads()).toEqual([]);
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith("Photo not sent", why);
+        // Never sent again: the queue has stopped.
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(30_000);
+        http.expectNone(URL);
+      },
+    );
+
+    it.each([
+      ["404", gone, "The incidents or spottings they were for no longer exist."],
+      ["413", tooLarge, "The photos are too large."],
+    ])("says it once for a batch with %s answers, counting them", async (_s, refuse, why) => {
+      const requests = await send("a.jpg", "b.jpg", "c.jpg");
+
+      refuse(requests[0]);
+      requests[1].flush(null, created);
+      refuse(requests[2]);
+      await settle();
+
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("2 photos not sent", why);
+      expect(uploads().pendingCount()).toBe(0);
+      expect(await loadAllPendingUploads()).toEqual([]);
+    });
+
+    it("gives each reason its own toast in a batch that has both", async () => {
+      const [first, second] = await send("a.jpg", "b.jpg");
+
+      gone(first);
+      tooLarge(second);
+      await settle();
+
+      expect(toast.error.mock.calls).toEqual([
+        ["Photo not sent", "The incident or spotting it was for no longer exists."],
+        ["Photo not sent", "The photo is too large."],
+      ]);
+    });
+  });
 });

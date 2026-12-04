@@ -1,4 +1,4 @@
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 
 import { Injectable, InjectionToken, inject, signal } from "@angular/core";
 import { firstValueFrom } from "rxjs";
@@ -42,12 +42,13 @@ interface PendingUpload {
 /**
  * App-wide photo upload queue, ported from src/app/services/image-upload.service.ts.
  * Same REST contract (`POST {backendUrl}upload/`, multipart `related_id`/`upload_type`/
- * `image`, `Firebase-Auth-Key` header from the auth interceptor), same unbounded-retry-on-error behavior, same
+ * `image`, `Firebase-Auth-Key` header from the auth interceptor), same unbounded-retry-on-error behavior
+ * except for a 404 or 413, which drop the photo, same
  * bounded concurrency (`runWithConcurrency`, which replaced `@supercharge/promise-pool` and keeps
  * its rule: a failing photo never stops the others). Rewritten on signals instead of RxJS
  * BehaviorSubjects; exposes counts only — callers (e.g. the spotting shell) decide how to surface
- * progress/completion in the UI, keeping this core service UI-library-agnostic. The one exception:
- * it toasts a photo held for review, which only the upload's own answer says.
+ * progress/completion in the UI, keeping this core service UI-library-agnostic. The exceptions:
+ * it toasts a photo held for review or refused, which only the upload's own answer says.
  *
  * Improved over both the old app and this file's own first pass: every queued item is also
  * persisted to IndexedDB (see upload-queue-db.ts) and reloaded on the next app start, so an
@@ -145,6 +146,8 @@ export class ImageUploadService {
     this.pendingUploads = [];
     this.isUploading = true;
     let held = 0;
+    let gone = 0;
+    let tooLarge = 0;
 
     await runWithConcurrency(batch, environment.upload.concurrency, async (item) => {
       const { type, relatedId, file, dbId } = item;
@@ -167,17 +170,27 @@ export class ImageUploadService {
         if (answer?.status === "AWAITING_REVIEW") {
           held += 1;
         }
-        this.pendingCount.update((n) => n - 1);
-        this.recomputePercent();
-        if (dbId !== undefined) {
-          // Awaited (not floating): callers awaiting triggerUpload() observe
-          // the cleanup outcome, so delete-failure reporting is deterministic.
-          await deletePendingUpload(dbId).catch((err) => this.reportError(err));
-        }
       } catch (err) {
-        // No retry limit/backoff — matches current production behavior.
-        this.pendingUploads.push(item);
-        throw err;
+        // 404: the incident or spotting it was for is gone. 413: nginx refused the size.
+        // shortcut: every other answer is retried every second forever, permanent ones too (a 400,
+        // say); upgrade to a bounded retry with backoff (audit F045) before more photo flows land.
+        if (!(err instanceof HttpErrorResponse && (err.status === 404 || err.status === 413))) {
+          this.pendingUploads.push(item);
+          throw err;
+        }
+        if (err.status === 404) {
+          gone += 1;
+        } else {
+          tooLarge += 1;
+        }
+      }
+      // Sent or refused, the photo is done with.
+      this.pendingCount.update((n) => n - 1);
+      this.recomputePercent();
+      if (dbId !== undefined) {
+        // Awaited (not floating): callers awaiting triggerUpload() observe
+        // the cleanup outcome, so delete-failure reporting is deterministic.
+        await deletePendingUpload(dbId).catch((err) => this.reportError(err));
       }
     });
 
@@ -188,6 +201,20 @@ export class ImageUploadService {
     } else if (held > 1) {
       this.toast.info(`${held} photos sent`, "They will show after a moderator checks them.");
     }
+    const notSent = (count: number, one: string, many: string): void => {
+      if (count > 0) {
+        this.toast.error(
+          count === 1 ? "Photo not sent" : `${count} photos not sent`,
+          count === 1 ? one : many,
+        );
+      }
+    };
+    notSent(
+      gone,
+      "The incident or spotting it was for no longer exists.",
+      "The incidents or spottings they were for no longer exist.",
+    );
+    notSent(tooLarge, "The photo is too large.", "The photos are too large.");
 
     if (this.pendingUploads.length === 0 && this.uploadInterval) {
       clearInterval(this.uploadInterval);

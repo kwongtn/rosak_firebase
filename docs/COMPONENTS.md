@@ -179,7 +179,10 @@ buttons use them; other components still use raw palette utilities.
   empty type); formats `stripGps` cannot clean (HEIC, WebP, AVIF, ...) upload as they are, GPS
   included, by the owner's choice. The endpoint answers `201` with an empty body, or with
   `{"status": "AWAITING_REVIEW"}` for a photo it holds until a moderator checks it; the service
-  toasts that once per batch, the one message it shows itself.
+  toasts that once per batch. A 404 (the incident or spotting the photo was for is gone) or a 413
+  (nginx refused the size) is final: the photo leaves the queue and IndexedDB, and the batch toasts
+  "Photo not sent" once per reason. Every other failure (status 0, 401, 403, 5xx, a 400) is sent
+  again every second with no limit (audit F045). These toasts are the only messages it shows itself.
 - `core/export/`: file downloads of data the page already holds. `csv.util.ts` (`toCsv` is pure and always
   emits a header row; `downloadCsv`) and `json.util.ts` (`downloadJson`) share one contract: the platform
   flag is a parameter and the download is a no-op on the server. Consumers: home's Pro lines widget (CSV),
