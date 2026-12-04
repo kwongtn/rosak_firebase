@@ -6,6 +6,23 @@ type Asset {
   shortDescription: String!
   longDescription: String!
   station: Station!
+  lineId: ID
+  levels: [StationLevel!]!
+  floorLabels: [String!]!
+  platforms: [String!]!
+  entrance: String!
+  goingUp: Boolean
+  insideGates: Boolean
+  isVerified: Boolean!
+  source: AssetSource!
+}
+
+type AssetClass {
+  code: String!
+  label: String!
+  stepFree: Boolean!
+  hasRatings: Boolean!
+  problems: [AssetProblem!]!
 }
 
 input AssetFilter {
@@ -18,6 +35,130 @@ input AssetFilter {
   OR: AssetFilter
   NOT: AssetFilter
   DISTINCT: Boolean
+}
+
+type AssetIssue {
+  id: ID!
+  severity: IssueSeverity!
+  problem: String!
+  position: Int!
+  state: IssueState!
+  resolution: IssueResolution
+
+  """Riders with a live "broken"; 0 means marked by a moderator."""
+  riderCount: Int!
+  openedAt: DateTime!
+  lastBrokenAt: DateTime!
+  lastEntryAt: DateTime!
+  confirmedAt: DateTime
+  firstWorkingAt: DateTime
+  closedAt: DateTime
+  asset: Asset!
+
+  """Riders' "broken" reports and votes."""
+  brokenReportCount: Int!
+
+  """Riders whose latest counted claim is "broken"."""
+  stillBrokenCount: Int!
+
+  """"Works" counting towards closing since the latest "broken"."""
+  worksCount: Int!
+
+  """BROKEN or WORKS: the button the viewer is counted on, else null."""
+  mySide: IssueEntryKind
+  phases: [IssuePhase!]!
+
+  """Oldest first; `first` is 1 to 200."""
+  entries(first: Int = 100): [IssueEntry!]!
+
+  """The viewer's latest live claim on this issue."""
+  myLastEntry: IssueEntry
+
+  """Null unless the viewer is a moderator."""
+  needsReview: Boolean
+}
+
+type AssetIssueConnection {
+  edges: [AssetIssueEdge!]!
+  pageInfo: AssetIssuePageInfo!
+}
+
+type AssetIssueEdge {
+  cursor: String!
+  node: AssetIssue!
+}
+
+type AssetIssuePageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+enum AssetKind {
+  ESCALATOR
+  LIFT
+}
+
+type AssetProblem {
+  code: String!
+  label: String!
+  blocksUse: Boolean!
+  countable: Boolean!
+  tellStaff: Boolean!
+}
+
+enum AssetReportError {
+  SIMILAR_UNIT
+  PROBLEM_REQUIRED
+  LIMIT_REACHED
+  UNDO_EXPIRED
+  UNDO_REFUSED
+  UNIT_GONE
+  DISABLED
+  BLOCKED
+  CHANGED
+}
+
+enum AssetReportOutcome {
+  RECORDED
+  RECORDED_NOT_COUNTED
+  ALREADY_SENT
+  SENT_TO_MODERATORS
+}
+
+type AssetReportResult {
+  issue: AssetIssue
+  entryId: ID
+  assetId: ID
+  joinedExisting: Boolean!
+  outcome: AssetReportOutcome
+  error: AssetReportError
+  similarAssetIds: [ID!]!
+}
+
+type AssetRules {
+  enabled: Boolean!
+  ridersToConfirm: Int!
+  ridersToClose: Int!
+  quietCloseHours: Int!
+  nudgeDaysReported: Int!
+  nudgeDaysConfirmed: Int!
+  unknownDaysReported: Int!
+  unknownDaysConfirmed: Int!
+  repeatHours: Int!
+  undoMinutes: Int!
+  newIssuesPerDay: Int!
+  entriesPerDay: Int!
+  minAccountAgeDays: Int!
+  closedShownHours: Int!
+  quietCloseShownDays: Int!
+  reviewAfterCloseHours: Int!
+  teamMarkReviewDays: Int!
+}
+
+enum AssetSource {
+  TEAM
+  RIDER
+  OSM
 }
 
 enum AssetStatus {
@@ -445,6 +586,62 @@ input IntRangeLookup {
   end: Int = null
 }
 
+type IssueEntry {
+  id: ID!
+  kind: IssueEntryKind!
+  at: DateTime!
+  byModerator: Boolean!
+  problem: String
+  isMine: Boolean!
+
+  """Moderators only; null for everyone else."""
+  labelSeen: String
+
+  """Moderators only; null for everyone else."""
+  locationHint: String
+}
+
+enum IssueEntryKind {
+  BROKEN
+  WORKS
+  AUTO_CLOSE
+  DISMISS
+}
+
+type IssuePhase {
+  state: IssueState!
+  startedAt: DateTime!
+  endedAt: DateTime
+  brokenCount: Int!
+  worksCount: Int!
+  riderCount: Int!
+}
+
+enum IssueResolution {
+  REPORTER
+  RIDERS
+  ONE_RIDER
+  STAFF
+  NO_OBJECTION
+  EXPIRED
+  INVALID
+  DUPLICATE
+  WITHDRAWN
+}
+
+enum IssueSeverity {
+  BLOCKS_USE
+  USABLE
+}
+
+enum IssueState {
+  REPORTED
+  CONFIRMED
+  FIX_REPORTED
+  RESOLVED
+  DISMISSED
+}
+
 """
 The `JSON` scalar type represents JSON values as specified by [ECMA-404](https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf).
 """
@@ -676,6 +873,9 @@ type MediasGroupByPeriodScalar {
 }
 
 type Mutation {
+  reportAssetProblem(input: ReportAssetProblemInput!): AssetReportResult!
+  reportAssetWorking(input: ReportAssetWorkingInput!): AssetReportResult!
+  retractAssetEntry(entryId: ID!): AssetReportResult!
   updateUser(input: UserInput!): UserScalar!
   requestVerificationCode: UserVerificationCodeScalar!
   deleteEvent(input: DeleteEventInput!): GenericMutationReturn!
@@ -717,6 +917,20 @@ type Mutation {
   registerPushToken(token: String!, lineIds: [ID!]!): GenericMutationReturn!
   unregisterPushToken(token: String!): GenericMutationReturn!
   triggerLineVehicleStatusSnapshot(input: TriggerInput!): GenericMutationReturn!
+}
+
+input NewUnitInput {
+  stationId: ID!
+  kind: AssetKind!
+  levels: [StationLevel!]!
+  floorLabels: [String!]
+  locationHint: String
+  lineId: ID
+  platforms: [String!]
+  entrance: String
+  goingUp: Boolean
+  insideGates: Boolean
+  isDifferentUnit: Boolean = false
 }
 
 """An object with a Globally Unique ID"""
@@ -784,6 +998,12 @@ type Query {
   stationLines(filters: StationLineFilter): [StationLine!]!
   vehicles(filters: VehicleFilter, order: VehicleOrder): [Vehicle!]!
   vehicleTypes(filters: VehicleTypeFilter): [VehicleType!]!
+  assetClasses: [AssetClass!]!
+  assetRules: AssetRules!
+  unitBoard(stationId: ID = null, lineId: ID = null, assetId: ID = null, problemsOnly: Boolean = false): [UnitStatus!]!
+  similarAssets(input: NewUnitInput!): [UnitStatus!]!
+  assetIssues(assetId: ID!, first: Int = 20, after: String = null): AssetIssueConnection!
+  canModerateAssets: Boolean!
   medias(
     filters: MediaFilter
     order: MediaOrder
@@ -827,6 +1047,22 @@ type Query {
   locations(filters: LocationFilter, order: LocationOrder, pagination: OffsetPaginationInput): [Location!]!
   buses(order: BusOrder, pagination: OffsetPaginationInput): [Bus!]!
   locationsCount(filters: LocationFilter): Int!
+}
+
+input ReportAssetProblemInput {
+  assetId: ID
+  newUnit: NewUnitInput
+  issueId: ID
+  problem: String
+  labelSeen: String
+  clientKey: UUID!
+}
+
+input ReportAssetWorkingInput {
+  assetId: ID!
+  issueId: ID
+  seenLastBrokenAt: DateTime
+  clientKey: UUID!
 }
 
 type SocialMediaLinkConnection {
@@ -965,6 +1201,14 @@ input StationIncidentFilter {
   DISTINCT: Boolean
 }
 
+enum StationLevel {
+  STREET
+  CONCOURSE
+  PLATFORM
+  LINK_BRIDGE
+  OTHER
+}
+
 type StationLine {
   id: ID!
   displayName: String!
@@ -1048,6 +1292,45 @@ input StrFilterLookup {
 
 input TriggerInput {
   force: Boolean
+}
+
+scalar UUID
+
+type UnitStatus {
+  asset: Asset!
+  code: UnitStatusCode!
+  teamMarkedAt: DateTime
+  expectedBackOn: Date
+  openIssues: [AssetIssue!]!
+  lastClosed: AssetIssue
+
+  """The viewer's latest claim, team claims included."""
+  myLastEntry: IssueEntry
+
+  """
+  False while a repeat is ignored; true signed out and on escalators (naming the other problem counts).
+  """
+  viewerCanSayBroken: Boolean!
+
+  """
+  False while a repeat is ignored, and when nothing is open and the unit has no team mark.
+  """
+  viewerCanSayWorks: Boolean!
+}
+
+enum UnitStatusCode {
+  TEAM_MAINTENANCE
+  STATUS_UNKNOWN
+  MAYBE_BROKEN
+  STOPPED_WALKABLE
+  BROKEN_CONFIRMED
+  REPORTED_BROKEN
+  CHECKED_WORKING
+  RIDERS_SAY_WORKS
+  REPORTER_SAYS_WORKS
+  ONE_RIDER_SAYS_WORKS
+  PROBLEM_REPORTED
+  NO_CURRENT_REPORTS
 }
 
 input UserInput {
