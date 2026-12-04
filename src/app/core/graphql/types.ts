@@ -36,9 +36,6 @@ export type PassengerStatus =
  * feed never returns it — not even through an explicit `status: HIDDEN` narrowing. */
 export type SocialMediaLinkStatus = "LIVE" | "PENDING_APPROVAL" | "HIDDEN";
 
-/** operation.enums.AssetStatus — whether a station asset (lift, escalator) is working. */
-export type AssetStatus = "IN_OPERATION" | "UNDER_MAINTENANCE";
-
 /** spotting.enums.SpottingWheelStatus */
 export type WheelStatus = "FRESH" | "NEAR_PERFECT" | "FLAT" | "WORN_OUT" | "WORRYING";
 

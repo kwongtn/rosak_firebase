@@ -1,6 +1,5 @@
 import { gql } from "../../../core/graphql/gql";
 import {
-  AssetStatus,
   IncidentSeverity,
   LineStatus,
   SpottingType,
@@ -422,10 +421,9 @@ export interface LineSpottingBoundsQueryData {
 
 /* ---------------------------------------------------------------------- *
  * Line.stations[].assets — station-level infrastructure (lifts, escalators…), for the
- * /spotting/:lineId/details "Station Assets" section. Read-only: `status` (IN_OPERATION /
- * UNDER_MAINTENANCE) is entered in the backend, and there is no mutation for volunteers to report
- * or change it. Never select `Asset.stations` here: it fails at runtime (the model's FK is
- * singular, the schema field is a list).
+ * /spotting/:lineId/details "Station Assets" section. Labels only: never select `status` (the
+ * team-set field nobody keeps up to date; riders' reports live on the station page) or
+ * `Asset.stations` (it fails at runtime: the model's FK is singular, the schema field is a list).
  * ---------------------------------------------------------------------- */
 
 export const LINE_STATION_ASSETS_QUERY = gql`
@@ -438,7 +436,6 @@ export const LINE_STATION_ASSETS_QUERY = gql`
         assets {
           id
           assetType
-          status
           officialid
           shortDescription
         }
@@ -453,8 +450,7 @@ export interface LineStationAssetsQueryVars {
 
 export type AssetType = "ESCALATOR" | "LIFT";
 
-/** A station asset's kind in plain words; shared by the line page's assets section and the station
- * page. */
+/** A station asset's kind in plain words, for the line page's assets section. */
 export const ASSET_TYPE_LABEL: Record<AssetType, string> = {
   LIFT: "Lift",
   ESCALATOR: "Escalator",
@@ -463,7 +459,6 @@ export const ASSET_TYPE_LABEL: Record<AssetType, string> = {
 interface StationAsset {
   id: string;
   assetType: AssetType;
-  status: AssetStatus;
   officialid: string | null;
   shortDescription: string | null;
 }

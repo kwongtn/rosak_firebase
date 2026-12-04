@@ -11,8 +11,7 @@ import { StationAssetsSectionComponent } from "./station-assets-section.componen
 
 type Station = LineStationAssetsQueryData["lines"][number]["stations"][number];
 
-/** A line whose first station has one working lift and one escalator out of service, and whose
- *  second has no assets: the three cases the section has to tell apart. */
+/** A line whose first station has a lift and an escalator, and whose second has no assets. */
 const STATIONS: Station[] = [
   {
     id: "1",
@@ -21,14 +20,12 @@ const STATIONS: Station[] = [
       {
         id: "a1",
         assetType: "LIFT",
-        status: "IN_OPERATION",
         officialid: "KJ15-L1",
         shortDescription: "Lift to Platform 1",
       },
       {
         id: "a2",
         assetType: "ESCALATOR",
-        status: "UNDER_MAINTENANCE",
         officialid: "KJ15-E4",
         shortDescription: null,
       },
@@ -91,7 +88,7 @@ describe("StationAssetsSectionComponent", () => {
     return [...root().querySelectorAll<HTMLElement>('[data-testid="station-asset"]')];
   }
 
-  it("asks for each asset's status, and never selects Asset.stations (it errors at runtime)", async () => {
+  it("never asks for a status or Asset.stations (it errors at runtime)", async () => {
     const req = httpMock.expectOne(
       (r) => r.method === "POST" && r.body.query.includes("LineStationAssets"),
     );
@@ -99,45 +96,36 @@ describe("StationAssetsSectionComponent", () => {
 
     const assetFields = assetFieldsOf(req.request.body.query);
     expect(assetFields).toEqual(
-      expect.arrayContaining(["id", "assetType", "status", "officialid", "shortDescription"]),
+      expect.arrayContaining(["id", "assetType", "officialid", "shortDescription"]),
     );
+    // The team-set status is gone from the web: what riders report lives on the station page.
+    expect(assetFields).not.toContain("status");
     expect(assetFields).not.toContain("stations");
     req.flush({ data: { lines: [{ id: "4", stations: [] }] } });
     await fixture.whenStable();
   });
 
-  it("shows each asset's status beside it, in service or out of service", async () => {
+  it("labels each asset by kind and name, with no state", async () => {
     await answerWith(STATIONS);
 
     const [lift, escalator] = assetRows();
     expect(assetRows()).toHaveLength(2);
-    expect(textOf(lift)).toBe("Lift Lift to Platform 1 Status: In service");
-    expect(textOf(escalator)).toBe("Escalator KJ15-E4 Status: Out of service");
-    // One badge per asset, inside that asset's own row rather than in a summary elsewhere.
-    expect(lift.querySelectorAll("asset-status-badge")).toHaveLength(1);
-    expect(escalator.querySelectorAll("asset-status-badge")).toHaveLength(1);
+    expect(textOf(lift)).toBe("Lift Lift to Platform 1");
+    expect(textOf(escalator)).toBe("Escalator KJ15-E4");
+    expect(textOf(root())).not.toMatch(/In service|Out of service|set by the MLPTF team/);
   });
 
-  it("says the team sets the status, not live rider reports, and drops the old promise", async () => {
-    await answerWith(STATIONS);
+  it("says nothing for a line with no assets but 'No assets recorded yet.' (the local database has none)", async () => {
+    await answerWith([
+      { id: "1", displayName: "KL Sentral", assets: [] },
+      { id: "2", displayName: "Pasar Seni", assets: [] },
+    ]);
 
-    const note = root().querySelector('[data-testid="asset-status-note"]');
-    expect(textOf(note)).toBe(
-      "Each asset's status is set by the MLPTF team, not reported live by riders, so it can lag behind a breakdown.",
-    );
-    expect(textOf(root())).not.toContain("coming soon");
-    // Not in the pinned header: a sentence there would make the sticky bar taller on a phone.
-    expect(note?.closest(".sticky")).toBeNull();
+    expect(assetRows()).toHaveLength(0);
+    expect(textOf(root()).match(/No assets recorded yet\./g)).toHaveLength(2);
   });
 
-  it("has no note while the first load is pending: there is no status yet to qualify", () => {
-    expect(root().querySelector("[hlmskeleton]")).not.toBeNull();
-    expect(root().querySelector('[data-testid="asset-status-note"]')).toBeNull();
-
-    httpMock.expectOne((r) => r.method === "POST").flush({ data: { lines: [] } });
-  });
-
-  it("has no note when the request failed", async () => {
+  it("offers a retry when the request failed", async () => {
     httpMock
       .expectOne((r) => r.method === "POST" && r.body.query.includes("LineStationAssets"))
       .flush({ message: "boom" }, { status: 500, statusText: "Server Error" });
@@ -146,19 +134,6 @@ describe("StationAssetsSectionComponent", () => {
     fixture.detectChanges();
 
     expect(root().querySelector("app-retry-banner")).not.toBeNull();
-    expect(root().querySelector('[data-testid="asset-status-note"]')).toBeNull();
-  });
-
-  it("renders no status badge and no note for a line with no assets (the local database has none)", async () => {
-    await answerWith([
-      { id: "1", displayName: "KL Sentral", assets: [] },
-      { id: "2", displayName: "Pasar Seni", assets: [] },
-    ]);
-
-    expect(assetRows()).toHaveLength(0);
-    expect(root().querySelectorAll("asset-status-badge")).toHaveLength(0);
-    expect(root().querySelector('[data-testid="asset-status-note"]')).toBeNull();
-    expect(textOf(root()).match(/No assets recorded yet\./g)).toHaveLength(2);
   });
 
   it("keeps a station with no assets next to ones that have them", async () => {
