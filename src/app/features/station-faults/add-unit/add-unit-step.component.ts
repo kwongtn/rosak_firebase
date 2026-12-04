@@ -421,13 +421,13 @@ export class AddUnitStepComponent {
   protected readonly directions = [
     { value: true, label: "Going up" },
     { value: false, label: "Going down" },
-    { value: null, label: "Not sure" },
-  ];
+    { value: NOT_SURE, label: "Not sure" },
+  ] as const;
   protected readonly gates = [
     { value: true, label: "Inside" },
     { value: false, label: "Outside" },
-    { value: null, label: "Not sure" },
-  ];
+    { value: NOT_SURE, label: "Not sure" },
+  ] as const;
 
   protected readonly moreOpen = signal(false);
   /** Errors show from the first send tap on, and follow the rider's corrections after it. */

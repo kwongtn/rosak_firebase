@@ -126,9 +126,30 @@ describe("checkAddUnit", () => {
 
   it("leaves out 'Not sure' and the direction of a lift", () => {
     const { input } = check(
-      lift({ lineId: NOT_SURE, platforms: [NOT_SURE], entrance: NOT_SURE, goingUp: true }),
+      lift({
+        lineId: NOT_SURE,
+        platforms: [NOT_SURE],
+        entrance: NOT_SURE,
+        goingUp: true,
+        insideGates: NOT_SURE,
+      }),
     );
     expect(input).toEqual({ stationId: "7", kind: "LIFT", levels: ["STREET", "CONCOURSE"] });
+  });
+
+  it("starts with no answer in any group, 'Not sure' included", () => {
+    const form = emptyAddUnit();
+    expect([form.goingUp, form.insideGates, form.entrance, form.lineId]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("sends an escalator's 'Not sure' direction as nothing", () => {
+    const { input } = check(lift({ kind: "ESCALATOR", problem: "STOPPED", goingUp: NOT_SURE }), 2);
+    expect(input).not.toHaveProperty("goingUp");
   });
 
   it("drops a duplicate platform", () => {

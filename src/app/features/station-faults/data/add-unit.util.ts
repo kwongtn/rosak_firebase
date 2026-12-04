@@ -20,9 +20,9 @@ export interface AddUnitForm {
   /** An entrance letter, `OTHER`, `NOT_SURE` or null. */
   entrance: string | null;
   entranceOther: string;
-  /** Escalators only. */
-  goingUp: boolean | null;
-  insideGates: boolean | null;
+  /** Escalators only. `NOT_SURE` and null (not answered) send nothing. */
+  goingUp: boolean | typeof NOT_SURE | null;
+  insideGates: boolean | typeof NOT_SURE | null;
   floorLabels: string;
   locationHint: string;
 }
@@ -139,8 +139,8 @@ export function checkAddUnit(
   if (form.lineId && form.lineId !== NOT_SURE) input.lineId = form.lineId;
   if (uniquePlatforms.length > 0) input.platforms = uniquePlatforms;
   if (entrance) input.entrance = entrance;
-  if (form.kind === "ESCALATOR" && form.goingUp !== null) input.goingUp = form.goingUp;
-  if (form.insideGates !== null) input.insideGates = form.insideGates;
+  if (form.kind === "ESCALATOR" && typeof form.goingUp === "boolean") input.goingUp = form.goingUp;
+  if (typeof form.insideGates === "boolean") input.insideGates = form.insideGates;
   if (floorLabels.length > 0) input.floorLabels = floorLabels;
   if (locationHint) input.locationHint = locationHint;
   return { input, problem, errors };
