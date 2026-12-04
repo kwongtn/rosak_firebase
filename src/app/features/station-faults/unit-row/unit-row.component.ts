@@ -98,7 +98,7 @@ let nextId = 0;
                 {{ worksQuestionText() }}
               </p>
               <!-- "Yes" is not where the thumb just tapped: It works now sits on the right. -->
-              <div class="flex gap-3">
+              <div class="flex max-w-lg gap-3">
                 <button
                   hlmBtn
                   size="xl"
@@ -132,7 +132,7 @@ let nextId = 0;
               >
                 What is wrong with it now?
               </p>
-              <div class="flex flex-wrap gap-3">
+              <div class="flex max-w-lg flex-wrap gap-3">
                 @for (problem of problems(); track problem.code) {
                   <button
                     hlmBtn
@@ -169,7 +169,7 @@ let nextId = 0;
               >
                 {{ text.stillBrokenQuestion }}
               </p>
-              <div class="flex gap-3">
+              <div class="flex max-w-lg gap-3">
                 <button
                   hlmBtn
                   size="xl"
@@ -194,7 +194,7 @@ let nextId = 0;
           }
           @default {
             @if (issue(); as issue) {
-              <div class="flex gap-3" data-testid="vote-buttons">
+              <div class="flex max-w-lg gap-3" data-testid="vote-buttons">
                 <button
                   #brokenButton
                   hlmBtn
