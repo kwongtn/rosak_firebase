@@ -428,6 +428,27 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(inRow("a1", "retry")).toBeNull();
   });
 
+  it("drops another account's 'Not sent' when the account changes, and keeps it for its owner", async () => {
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+    expect(inRow("a1", "retry")).not.toBeNull();
+
+    h.auth.user.set({ uid: "u2" });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(inRow("a1", "retry")).toBeNull();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("");
+
+    h.auth.user.set({ uid: "u1" });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(inRow("a1", "retry")).not.toBeNull();
+  });
+
   it("brings back a kept send after a reload, and asks 'Is it still broken?' when it is over an hour old", async () => {
     localStorage.setItem(
       PENDING_SEND_KEY,

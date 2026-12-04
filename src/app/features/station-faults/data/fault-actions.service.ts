@@ -186,10 +186,20 @@ export class FaultActionsService {
       clearInterval(tick);
       document.removeEventListener("visibilitychange", onVisible);
     });
-    // The account's unsent taps at this station come back as "Not sent" after a reload.
+    // The account's unsent taps at this station come back as "Not sent" after a reload. A kept
+    // tap belongs to the account that made it: another account (or none) never sees or sends it.
+    let shownFor: string | null = null;
     effect(() => {
-      const uid = this.auth.user()?.uid;
+      const uid = this.auth.user()?.uid ?? null;
       const station = this.station();
+      if (shownFor !== null && shownFor !== uid) {
+        untracked(() =>
+          this._rows.update(
+            (rows) => new Map([...rows].filter(([, state]) => state.kind !== "not-sent")),
+          ),
+        );
+      }
+      shownFor = uid;
       if (!uid || !station) return;
       const kept = pendingAt(readStorageItem("local", PENDING_SEND_KEY), uid, station.id);
       untracked(() =>
