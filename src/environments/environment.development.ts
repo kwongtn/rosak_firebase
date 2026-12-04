@@ -22,6 +22,9 @@ export const environment: Environment = {
   fcm: {
     vapidKey: runtimeConfig.fcmVapidKey,
   },
+  assetFaults: {
+    contactAddress: runtimeConfig.assetContactAddress,
+  },
   // Same project as prod (see environment.ts's own comment on why one shared project rather
   // than a second one to provision) — *not* disabled here the way the old app's dev
   // environment disables Sentry outright. A missing dsn would leave "Report a bug"

@@ -23,6 +23,9 @@ const FALLBACK = {
   // The Web Push (VAPID) public key of the Firebase project, for the line alerts (core/push). Empty
   // until one is generated (see apphosting.yaml), and the alert bell then renders disabled.
   fcmVapidKey: "",
+  // Where a blocked account can write (station equipment faults, owner decision Q9). Empty until the
+  // owner sets ASSET_CONTACT_ADDRESS in apphosting.yaml; the sentence leaves it out while empty.
+  assetContactAddress: "",
 };
 
 function resolveUploadConcurrency(raw) {
@@ -53,6 +56,7 @@ export function resolveRuntimeConfig(env) {
     environmentName: env["ENVIRONMENT_NAME"] || FALLBACK.environmentName,
     uploadConcurrency: resolveUploadConcurrency(env["UPLOAD_CONCURRENCY"]),
     fcmVapidKey: env["FCM_VAPID_KEY"] || FALLBACK.fcmVapidKey,
+    assetContactAddress: env["ASSET_CONTACT_ADDRESS"] || FALLBACK.assetContactAddress,
   };
 }
 

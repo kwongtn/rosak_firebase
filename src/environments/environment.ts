@@ -24,6 +24,9 @@ export const environment: Environment = {
   fcm: {
     vapidKey: runtimeConfig.fcmVapidKey,
   },
+  assetFaults: {
+    contactAddress: runtimeConfig.assetContactAddress,
+  },
   sentry: {
     // Same project the old app reports to (see the repo root's own environment.prod.ts) —
     // errors from both apps land in one place during the side-by-side rewrite period,

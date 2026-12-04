@@ -30,6 +30,12 @@ export interface Environment {
      * generate-runtime-config.mjs). Empty means alerts are not set up: the bell renders disabled. */
     vapidKey: string;
   };
+  /** Station equipment faults (`features/station-faults`). */
+  assetFaults: {
+    /** Where a blocked account can write, from the `ASSET_CONTACT_ADDRESS` build variable (see
+     * generate-runtime-config.mjs). Empty means not set: the message leaves it out. */
+    contactAddress: string;
+  };
   sentry: {
     /** `undefined` makes the SDK a safe no-op (see environment.development.ts) — local dev
      * doesn't need its own separate enable/disable flag on top of this. */

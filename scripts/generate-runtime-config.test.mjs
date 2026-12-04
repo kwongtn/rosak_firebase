@@ -16,6 +16,7 @@ describe("resolveRuntimeConfig", () => {
     assert.equal(config.environmentName, "production");
     assert.equal(config.uploadConcurrency, 5);
     assert.equal(config.fcmVapidKey, "");
+    assert.equal(config.assetContactAddress, "");
     assert.equal(warn.mock.callCount(), 0);
   });
 
@@ -28,6 +29,7 @@ describe("resolveRuntimeConfig", () => {
       ENVIRONMENT_NAME: "staging",
       UPLOAD_CONCURRENCY: "8",
       FCM_VAPID_KEY: "vapid",
+      ASSET_CONTACT_ADDRESS: "help@example.org",
     });
     assert.deepEqual(config, {
       backendUrl: "https://staging.example/",
@@ -37,6 +39,7 @@ describe("resolveRuntimeConfig", () => {
       environmentName: "staging",
       uploadConcurrency: 8,
       fcmVapidKey: "vapid",
+      assetContactAddress: "help@example.org",
     });
     assert.equal(warn.mock.callCount(), 0);
   });
@@ -50,6 +53,7 @@ describe("resolveRuntimeConfig", () => {
       ENVIRONMENT_NAME: "",
       UPLOAD_CONCURRENCY: "",
       FCM_VAPID_KEY: "",
+      ASSET_CONTACT_ADDRESS: "",
     });
     assert.deepEqual(config, resolveRuntimeConfig({}));
     assert.equal(warn.mock.callCount(), 0);
