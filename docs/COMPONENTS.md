@@ -95,9 +95,13 @@ through `hlm()`, so a `gap-3 p-4` or `rounded-full` on them wins; the other card
 static host classes (known conflicts, handled by the consumer: `!text-end` on `hlmTh` in the incident
 history table, `flex-row` on `hlmCardHeader` on the about page). `styles.css` defines `--success`, `--warning` and `--info` with `-foreground`
 variants, light and dark, as `bg-success`, `text-info-foreground` and so on: `--X` is the accent for
-an icon, dot, fill or large text, `--X-foreground` is small text on a `bg-X/15` tint (not on a solid `bg-X`, unlike `--primary-foreground`). Red is the
-existing `--destructive`. Badge variants, toast icons, the home hero and the vote buttons use them;
-other components still use raw palette utilities.
+an icon, dot, fill or large text, `--X-foreground` is small text on a `bg-X/15` tint (not on a solid `bg-X`, unlike `--primary-foreground`). Red is
+`--destructive` for text on the page, a card or a popover, and `--destructive-foreground` for text on a
+`bg-destructive/N` tint (the badge, the destructive button, the error box and the retry banner).
+`--input` is the form-control border (input, select, checkbox) and keeps 3:1 against those surfaces;
+`--border` stays the decorative divider. `src/app/ui/theme-contrast.spec.ts` measures every one of
+these pairs from `styles.css` in both themes. Badge variants, toast icons, the home hero and the vote
+buttons use them; other components still use raw palette utilities.
 
 **Cross-cutting core** (`src/app/core/*`, no per-feature doc):
 

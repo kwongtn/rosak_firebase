@@ -514,14 +514,15 @@ describe("HomeRefreshControlComponent", () => {
     expect(updatingLabel()?.textContent?.trim()).toBe("Updating");
     expect(confirmation()).toBeNull();
 
-    // Settled with no error: the label is green…
+    // Settled with no error: the label is green, one shade darker than the tick so the 12px text
+    // keeps 4.5:1 on the page (audit F055: green-600 measured 3.3:1)…
     store.isRefreshing.set(false);
     fixture.detectChanges();
     expect(updatingLabel()).toBeNull();
     const shown = confirmation();
     expect(shown?.textContent?.trim()).toBe("Updated");
     expect(shown?.getAttribute("role")).toBe("status");
-    expect(shown?.className).toContain("text-green-600");
+    expect(shown?.className).toContain("text-green-700");
     expect(shown?.className).toContain("dark:text-green-400");
     // …and so is the tick beside it (the only svg in the row while the confirmation is up).
     const icon = button().querySelector("svg");

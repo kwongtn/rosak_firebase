@@ -22,7 +22,7 @@ export interface RetryableResource {
     <div
       class="border-destructive/30 bg-destructive/5 flex flex-col items-start gap-2 rounded-lg border p-4"
     >
-      <p class="text-destructive text-sm">{{ message() }}</p>
+      <p class="text-destructive-foreground text-sm">{{ message() }}</p>
       @if (resource().retryCountdownSec(); as countdown) {
         <p class="text-muted-foreground text-xs">Retrying in {{ countdown }}s…</p>
       }

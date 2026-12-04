@@ -138,7 +138,7 @@ const RING_CIRCUMFERENCE = Math.round(2 * Math.PI * RING_RADIUS * 100) / 100;
         </span>
       } @else if (_showRefreshed()) {
         <span
-          class="text-green-600 dark:text-green-400 text-xs"
+          class="text-green-700 dark:text-green-400 text-xs"
           data-testid="line-refresh-confirmation"
           role="status"
         >

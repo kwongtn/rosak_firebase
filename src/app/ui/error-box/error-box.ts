@@ -12,7 +12,7 @@ import { HlmButton } from "../button/button";
   imports: [HlmButton],
   template: `
     <div
-      class="border-destructive/40 bg-destructive/5 text-destructive flex items-start gap-2.5 rounded-lg border p-3"
+      class="border-destructive/40 bg-destructive/5 text-destructive-foreground flex items-start gap-2.5 rounded-lg border p-3"
       role="alert"
     >
       <svg

@@ -161,6 +161,7 @@
 @theme inline {
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -227,6 +228,9 @@ body {
   --accent: oklch(0.93 0.03 255);
   --accent-foreground: oklch(0.25 0.03 255);
   --destructive: oklch(0.577 0.245 27.325);
+  /* Destructive text on a `bg-destructive/N` tint (badge, button, error box): red-800, 4.5:1 there
+     up to a /30 tint. Plain `text-destructive` stays for text on the page, a card or a popover. */
+  --destructive-foreground: oklch(0.444 0.177 26.899);
   /* Status colours (Tailwind green/amber/blue, mapped to `bg-success`, `text-warning`, ...). `--X` is
      the accent: an icon, a dot, a fill or large text on a card (3:1 there, except light `--warning`,
      a fill/dot colour at 2.1:1). `--X-foreground` is small text on a `bg-X/15` tint, dark enough for
@@ -242,7 +246,9 @@ body {
   --brand: #ee7104;
   --brand-foreground: #ffffff;
   --border: oklch(0.9 0.02 255);
-  --input: oklch(0.9 0.02 255);
+  /* Form-control borders (input, select, checkbox): a field's border is its only visible boundary,
+     so it keeps 3:1 against the page, a card and a popover (WCAG 1.4.11). Dividers use --border. */
+  --input: oklch(0.6 0.02 255);
   --ring: oklch(0.55 0.19 255);
   --sidebar: oklch(0.97 0.012 255);
   --sidebar-foreground: oklch(0.18 0.02 255);
@@ -272,6 +278,7 @@ body {
   --accent: oklch(0.32 0.045 255);
   --accent-foreground: oklch(0.96 0.01 255);
   --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.808 0.114 19.571); /* red-300 */
   /* Lifted for the dark card, like --destructive: the accent is the 400 shade, the tint text the 300. */
   --success: oklch(0.792 0.209 151.711); /* green-400 */
   --success-foreground: oklch(0.871 0.15 154.449); /* green-300 */
@@ -284,7 +291,7 @@ body {
   --brand: #f79331;
   --brand-foreground: #1a0f04;
   --border: oklch(1 0.02 255 / 12%);
-  --input: oklch(1 0.02 255 / 16%);
+  --input: oklch(0.6 0.02 255);
   --ring: oklch(0.6 0.12 255);
   --sidebar: oklch(0.22 0.025 255);
   --sidebar-foreground: oklch(0.96 0.01 255);

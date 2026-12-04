@@ -830,7 +830,7 @@ a RELOAD completing": `graphqlResource.isLoading` is pristine-only, so the contr
      click: up during ANY non-initial refresh (click, beat, any reload). Sole exclusion: the pristine
      initial load (`isLoading() || isLoadingLastWeek()`) — a first paint is not a refresh.
   2. **Updated** (`line-refresh-confirmation`, `role="status"`, `text-green-600 dark:text-green-400` on
-     tick and label) after ANY refresh observed in flight settles without error — the beat's included (a
+     the tick, `text-green-700` on the 12px label so it keeps 4.5:1) after ANY refresh observed in flight settles without error — the beat's included (a
      reader who watched the row change is owed what a clicker gets) — kept **500ms**
      (`REFRESHED_VISIBLE_MS`; a 2s flash on a 30s beat showed one time in fifteen, reading as a
      lingering status). The pristine first load confirms nothing: data never on screen cannot be stale.
