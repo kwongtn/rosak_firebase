@@ -1,0 +1,541 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectNoAxeViolations } from "../../../../testing/axe";
+import { faultAsset, faultIssue, unitStatus } from "../../../../testing/fault-fixtures";
+import {
+  STATION,
+  board,
+  createEquipment,
+  fakeAuth,
+  result,
+  textOf,
+  type Harness,
+} from "../../../../testing/fault-harness";
+import type { UnitStatus } from "../data/fault.queries";
+import { PENDING_SEND_KEY } from "../data/pending-send.util";
+
+/** 19:00 in Kuala Lumpur on 4 Dec 2026: the fixtures' issue was last reported an hour ago. */
+const NOW = new Date("2026-12-04T19:00:00+08:00");
+
+const brokenLift = (over: Partial<UnitStatus> = {}): UnitStatus =>
+  unitStatus({
+    asset: faultAsset({
+      id: "a1",
+      lineId: "4",
+      shortDescription: "KJ: Ticket level to platform 2",
+    }),
+    code: "BROKEN_CONFIRMED",
+    openIssues: [faultIssue()],
+    viewerCanSayWorks: true,
+    ...over,
+  });
+const quietLift = unitStatus({
+  asset: faultAsset({ id: "a2", shortDescription: "Ticket level to platform 1" }),
+});
+const quietEscalator = unitStatus({
+  asset: faultAsset({
+    id: "e1",
+    assetType: "ESCALATOR",
+    shortDescription: "Street to ticket level",
+  }),
+});
+const stoppedEscalator = unitStatus({
+  asset: faultAsset({
+    id: "e2",
+    assetType: "ESCALATOR",
+    shortDescription: "Ticket level to platform",
+  }),
+  code: "STOPPED_WALKABLE",
+  openIssues: [
+    faultIssue({ id: "i2", problem: "STOPPED", state: "REPORTED", stillBrokenCount: 1 }),
+  ],
+});
+
+let h: Harness;
+/** Whether this test already built its harness (with its own auth); `open` builds one otherwise. */
+let built = false;
+
+function use(harness: Harness): void {
+  h = harness;
+  built = true;
+}
+
+beforeEach(() => {
+  built = false;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  localStorage.clear();
+});
+
+afterEach(() => {
+  h?.http.verify();
+  vi.useRealTimers();
+});
+
+async function open(units: UnitStatus[], over: Parameters<typeof board>[1] = {}): Promise<void> {
+  if (!built) use(createEquipment());
+  await h.settle();
+  h.expectOp("StationBoard").flush({ data: board(units, over) });
+  await h.settle();
+}
+
+function row(id: string): HTMLElement {
+  const el = h.root().querySelector<HTMLElement>(`[data-testid="unit-row"][data-unit="${id}"]`);
+  if (!el) throw new Error(`no row for ${id}`);
+  return el;
+}
+
+function inRow(id: string, testId: string): HTMLElement | null {
+  return row(id).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+}
+
+describe("StationEquipmentComponent: before the board arrives", () => {
+  it("renders only 'Checking rider reports…' on the server, and reads nothing there", async () => {
+    h = createEquipment({ platform: "server" });
+    await h.settle();
+
+    expect(textOf(h.byTestId("equipment-checking"))).toBe("Checking rider reports…");
+    expect(textOf(h.byTestId("station-equipment"))).not.toContain("No current reports");
+    expect(h.byTestId("trapped-toggle")).not.toBeNull();
+    h.http.expectNone(() => true);
+  });
+
+  it("reads the board in the browser, for this station, and says 'Checking' until it lands", async () => {
+    h = createEquipment();
+    await h.settle();
+
+    expect(textOf(h.byTestId("equipment-checking"))).toBe("Checking rider reports…");
+    const request = h.expectOp("StationBoard");
+    expect(request.request.body.variables).toEqual({ stationId: "7" });
+    request.flush({ data: board([quietLift]) });
+    await h.settle();
+    expect(h.byTestId("equipment-checking")).toBeNull();
+  });
+
+  it("never falls back to 'No current reports' when the board fails", async () => {
+    h = createEquipment();
+    await h.settle();
+    h.expectOp("StationBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    expect(textOf(h.root().querySelector("app-retry-banner"))).toContain("Couldn't load reports.");
+    expect(textOf(h.byTestId("station-equipment"))).not.toContain("No current reports");
+  });
+});
+
+describe("StationEquipmentComponent: the board", () => {
+  it("lists lifts first with problems first, and collapses quiet escalators", async () => {
+    await open([stoppedEscalator, quietEscalator, quietLift, brokenLift()]);
+
+    const lifts = h.byTestId("lifts")!;
+    const liftNames = [...lifts.querySelectorAll('[data-testid="unit-name"]')].map(textOf);
+    expect(liftNames).toEqual(["KJ: Ticket level to platform 2", "Ticket level to platform 1"]);
+
+    const escalators = h.byTestId("escalators")!;
+    expect(textOf(escalators.querySelector("h3"))).toBe(
+      "Escalators (not for wheelchairs or prams)",
+    );
+    expect(escalators.querySelectorAll('[data-testid="unit-row"]')).toHaveLength(1);
+    const toggle = h.byTestId("escalators-toggle")!;
+    expect(textOf(toggle)).toBe("Show 1 with no current reports");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await h.click(toggle);
+    expect(escalators.querySelectorAll('[data-testid="unit-row"]')).toHaveLength(2);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(textOf(h.byTestId("equipment-incomplete"))).toBe("This list may be incomplete.");
+  });
+
+  it("names the lifts out and the lifts that may not work together, with the operator to ask", async () => {
+    const maybe = unitStatus({
+      asset: faultAsset({ id: "a3", lineId: "4", shortDescription: "Street to ticket level" }),
+      code: "REPORTED_BROKEN",
+      openIssues: [faultIssue({ id: "i3", state: "REPORTED", stillBrokenCount: 1 })],
+    });
+    const out2 = brokenLift({
+      asset: faultAsset({ id: "a4", lineId: "4", shortDescription: "B" }),
+    });
+    await open([brokenLift(), out2, maybe]);
+
+    const banner = h.byTestId("lift-banner")!;
+    expect(banner.getAttribute("data-tone")).toBe("out");
+    expect(textOf(h.byTestId("lift-banner-text"))).toBe(
+      "2 lifts here are out of service. 1 more may not be working. You may need to use stairs.",
+    );
+    expect(textOf(banner.querySelector('[data-testid="operator-contact"]'))).toContain(
+      "Ask Rapid KL before you travel. At the station now? Ask staff for help.",
+    );
+    expect(banner.querySelector('[data-testid="operator-call"]')?.getAttribute("href")).toBe(
+      "tel:+60378852585",
+    );
+  });
+
+  it("has no banner while every lift is quiet", async () => {
+    await open([quietLift]);
+    expect(h.byTestId("lift-banner")).toBeNull();
+  });
+
+  it("says no lifts are listed when only escalators are", async () => {
+    await open([quietEscalator]);
+    expect(textOf(h.byTestId("lifts-none"))).toBe("No lifts are listed here yet.");
+  });
+
+  it("says the station is not listed yet, with Trapped and 'Report a broken one'", async () => {
+    await open([]);
+
+    expect(textOf(h.byTestId("equipment-none"))).toContain(
+      "We have not listed this station's lifts and escalators yet, so we cannot tell you if they work.",
+    );
+    expect(
+      h.byTestId("equipment-none")?.querySelector('[data-testid="trapped-toggle"]'),
+    ).not.toBeNull();
+    expect(textOf(h.byTestId("report-broken-one"))).toBe("Report a broken one");
+    expect(h.byTestId("equipment-incomplete")).toBeNull();
+  });
+
+  it("shows the lifts heading with its ⓘ, Trapped in a lift? and the caveat", async () => {
+    await open([quietLift]);
+
+    const lifts = h.byTestId("lifts")!;
+    expect(textOf(lifts.querySelector("h3"))).toBe("Lifts");
+    expect(lifts.querySelector("app-info-popover")).not.toBeNull();
+    expect(textOf(lifts)).toContain(
+      "Reported by riders, not the operator. A lift with no reports may still be broken.",
+    );
+    const toggle = lifts.querySelector<HTMLElement>('[data-testid="trapped-toggle"]')!;
+    const panel = lifts.querySelector<HTMLElement>('[data-testid="trapped-panel"]')!;
+    expect(panel.hidden).toBe(true);
+    await h.click(toggle);
+    expect(panel.hidden).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.querySelector('[data-testid="trapped-call"]')?.getAttribute("href")).toBe(
+      "tel:999",
+    );
+  });
+
+  it("hides every rider button while reporting is paused, and shows the numbers as text", async () => {
+    await open([brokenLift(), quietLift], {
+      assetRules: { ...board([]).assetRules, enabled: false },
+    });
+
+    expect(textOf(h.byTestId("equipment-paused"))).toBe(
+      "Reporting is paused. These may be out of date.",
+    );
+    expect(h.allByTestId("vote-broken")).toHaveLength(0);
+    expect(h.allByTestId("report-broken")).toHaveLength(0);
+    expect(h.byTestId("report-problem")).toBeNull();
+    expect(textOf(inRow("a1", "unit-info"))).toMatch(/4 riders/);
+  });
+
+  it("keeps the buttons for a moderator while reporting is paused", async () => {
+    await open([brokenLift()], {
+      assetRules: { ...board([]).assetRules, enabled: false },
+      canModerateAssets: true,
+    });
+    expect(h.byTestId("vote-broken")).not.toBeNull();
+    expect(h.byTestId("report-problem")).not.toBeNull();
+  });
+
+  it("has no structural accessibility violation", async () => {
+    await open([brokenLift(), quietLift, stoppedEscalator, quietEscalator]);
+    await expectNoAxeViolations(h.fixture);
+  });
+});
+
+describe("StationEquipmentComponent: a unit's row", () => {
+  it.each([
+    ["CHECKED_WORKING", "green"],
+    ["RIDERS_SAY_WORKS", "grey"],
+    ["REPORTER_SAYS_WORKS", "grey"],
+    ["ONE_RIDER_SAYS_WORKS", "grey"],
+    ["NO_CURRENT_REPORTS", "grey"],
+    ["BROKEN_CONFIRMED", "red"],
+    ["REPORTED_BROKEN", "amber"],
+  ] as const)("colours %s %s: only a checked unit is green", async (code, tone) => {
+    await open([unitStatus({ code })]);
+    expect(inRow("a1", "unit-state")?.getAttribute("data-tone")).toBe(tone);
+  });
+
+  it("shows the server's tallies on the buttons and the viewer's side selected", async () => {
+    await open([
+      brokenLift({
+        openIssues: [
+          faultIssue({
+            stillBrokenCount: 4,
+            worksCount: 1,
+            mySide: "BROKEN",
+            myLastEntry: { id: "v:9", kind: "BROKEN", at: "2026-12-04T16:00:00.000000" },
+          }),
+        ],
+      }),
+    ]);
+
+    const broken = inRow("a1", "vote-broken")!;
+    const works = inRow("a1", "vote-works")!;
+    expect(textOf(broken)).toBe("Still broken · 4");
+    expect(textOf(works)).toBe("It works now · 1");
+    expect(broken.getAttribute("aria-pressed")).toBe("true");
+    expect(works.getAttribute("aria-pressed")).toBe("false");
+    expect(textOf(inRow("a1", "your-vote"))).toBe("Your vote, 3 h ago");
+    expect(broken.getAttribute("aria-label")).toMatch(/^Still broken, 4 riders, your vote, lift /);
+    expect(broken.getAttribute("aria-describedby")).toContain(inRow("a1", "your-vote")!.id);
+  });
+
+  it("says when an earlier 'It works now' is not counted, and leaves that side unselected", async () => {
+    await open([
+      brokenLift({
+        openIssues: [
+          faultIssue({
+            mySide: null,
+            myLastEntry: { id: "v:8", kind: "WORKS", at: "2026-12-04T18:30:00.000000" },
+          }),
+        ],
+      }),
+    ]);
+    expect(inRow("a1", "vote-works")?.getAttribute("aria-pressed")).toBe("false");
+    expect(textOf(inRow("a1", "works-not-counted"))).toBe(
+      "Your earlier 'It works now' is not counted.",
+    );
+  });
+
+  it("marks a button aria-disabled, still focusable, while a tap would be ignored", async () => {
+    await open([brokenLift({ viewerCanSayBroken: false })]);
+    const broken = inRow("a1", "vote-broken")!;
+    expect(broken.getAttribute("aria-disabled")).toBe("true");
+    expect(broken.hasAttribute("disabled")).toBe(false);
+    await h.click(broken);
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+  });
+
+  it("sends 'Still broken' with the open issue, and changes the tally only when the server answers", async () => {
+    await open([brokenLift()]);
+    const broken = inRow("a1", "vote-broken")!;
+
+    await h.click(broken);
+    const sent = h.expectOp("ReportAssetProblem");
+    expect(sent.request.body.variables.input).toEqual({
+      assetId: "a1",
+      issueId: "i1",
+      clientKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sending");
+    expect(inRow("a1", "vote-broken")?.getAttribute("aria-disabled")).toBe("true");
+    expect(textOf(inRow("a1", "vote-broken"))).toBe("Still broken · 4");
+
+    sent.flush({ data: { reportAssetProblem: result({ joinedExisting: true }) } });
+    await h.settle();
+    expect(textOf(inRow("a1", "vote-broken"))).toBe("Still broken · 4");
+    h.expectOp("StationBoard").flush({
+      data: board([
+        brokenLift({ openIssues: [faultIssue({ stillBrokenCount: 5, mySide: "BROKEN" })] }),
+      ]),
+    });
+    await h.settle();
+    expect(textOf(inRow("a1", "vote-broken"))).toBe("Still broken · 5");
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sent. Your report is counted.");
+  });
+
+  it("says a new issue started when the shown issue had just closed", async () => {
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ joinedExisting: false }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+      "That issue had just closed, so your report starts a new one.",
+    );
+  });
+
+  it("asks before 'It works now', moves focus to the question and back on 'No'", async () => {
+    await open([brokenLift()]);
+    const works = inRow("a1", "vote-works")!;
+
+    await h.click(works);
+    const question = inRow("a1", "works-question")!;
+    expect(textOf(question)).toBe("Did you just use this lift, or see it working?");
+    expect(document.activeElement).toBe(question);
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+
+    await h.click(inRow("a1", "works-no"));
+    expect(inRow("a1", "works-question")).toBeNull();
+    expect(document.activeElement).toBe(inRow("a1", "vote-works"));
+
+    await h.click(inRow("a1", "vote-works"));
+    await h.click(inRow("a1", "works-yes"));
+    const sent = h.expectOp("ReportAssetWorking");
+    expect(sent.request.body.variables.input).toEqual({
+      assetId: "a1",
+      issueId: "i1",
+      clientKey: expect.any(String),
+    });
+    sent.flush({ data: { reportAssetWorking: result() } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+  });
+
+  it("a moderator's 'It works now' carries the lastBrokenAt it was shown", async () => {
+    await open([brokenLift()], { canModerateAssets: true });
+    await h.click(inRow("a1", "vote-works"));
+    expect(textOf(inRow("a1", "works-question"))).toBe(
+      "Did you or the operator check it? Riders will see it as working.",
+    );
+    await h.click(inRow("a1", "works-yes"));
+    const sent = h.expectOp("ReportAssetWorking");
+    expect(sent.request.body.variables.input.seenLastBrokenAt).toBe("2026-12-04T18:00:00.123456");
+    sent.flush({ data: { reportAssetWorking: result() } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+  });
+
+  it("keeps a send that got no answer as 'Not sent', and Retry reuses its key", async () => {
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+    const first = h.expectOp("ReportAssetProblem");
+    const key = first.request.body.variables.input.clientKey;
+    first.error(new ProgressEvent("error"));
+    await h.settle();
+
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+      "Not sent: 'Broken' for lift KJ: Ticket level to platform 2.",
+    );
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toContain(key);
+    expect(inRow("a1", "retry")?.getAttribute("aria-label")).toBe(
+      "Retry: 'Broken' for lift KJ: Ticket level to platform 2",
+    );
+
+    await h.click(inRow("a1", "retry"));
+    const again = h.expectOp("ReportAssetProblem");
+    expect(again.request.body.variables.input.clientKey).toBe(key);
+    again.flush({ data: { reportAssetProblem: result({ joinedExisting: true }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+  });
+
+  it("Discard drops a kept send", async () => {
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+    await h.click(inRow("a1", "discard"));
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    expect(inRow("a1", "retry")).toBeNull();
+  });
+
+  it("brings back a kept send after a reload, and asks 'Is it still broken?' when it is over an hour old", async () => {
+    localStorage.setItem(
+      PENDING_SEND_KEY,
+      JSON.stringify({
+        u1: {
+          "7/a1": {
+            kind: "BROKEN",
+            stationId: "7",
+            unitKey: "a1",
+            unitText: "lift KJ: Ticket level to platform 2",
+            assetType: "LIFT",
+            input: { assetId: "a1", issueId: "i1", clientKey: "k-old" },
+            tappedAt: NOW.getTime() - 2 * 3_600_000,
+          },
+        },
+      }),
+    );
+    await open([brokenLift()]);
+
+    await h.click(inRow("a1", "retry"));
+    expect(textOf(inRow("a1", "still-broken-question"))).toBe("Is it still broken?");
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+    await h.click(inRow("a1", "still-broken-yes"));
+    const sent = h.expectOp("ReportAssetProblem");
+    expect(sent.request.body.variables.input.clientKey).toBe("k-old");
+    sent.flush({ data: { reportAssetProblem: result({ joinedExisting: true }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+  });
+
+  it("signs a signed-out rider in from the tap, then sends", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockImplementation(async () => {
+      auth.isLoggedIn.set(true);
+      auth.user.set({ uid: "u1" });
+      return { uid: "u1" };
+    });
+    use(createEquipment({ auth }));
+    await open([brokenLift()]);
+    expect(textOf(inRow("a1", "signed-out-hint"))).toBe(
+      "Sign in with Google to vote. Other riders never see your name.",
+    );
+
+    inRow("a1", "vote-broken")!.click();
+    // The popup opens inside the tap, before anything is awaited.
+    expect(auth.login).toHaveBeenCalledTimes(1);
+    await h.settle();
+    // Signing in reads the board again, for the viewer's own side.
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    const sent = h.expectOp("ReportAssetProblem");
+    sent.flush({ data: { reportAssetProblem: result({ joinedExisting: true }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+  });
+
+  it("says 'not signed in' with Try again and Copy link when sign-in ends without a user", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockResolvedValue(undefined);
+    use(createEquipment({ auth }));
+    await open([brokenLift()]);
+
+    await h.click(inRow("a1", "vote-broken"));
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Not sent: you are not signed in.");
+    expect(inRow("a1", "try-again")).not.toBeNull();
+    expect(textOf(row("a1"))).toContain(
+      "Inside Telegram or WhatsApp? Copy the link and open it in your browser.",
+    );
+    expect(inRow("a1", "copy-link")).not.toBeNull();
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+
+    await h.click(inRow("a1", "try-again"));
+    expect(auth.login).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers Undo on the viewer's own entry inside the undo window", async () => {
+    const mine = brokenLift({
+      openIssues: [faultIssue({ mySide: "BROKEN" })],
+      myLastEntry: { id: "r:abc", kind: "BROKEN", at: "2026-12-04T18:55:00.000000" },
+    });
+    await open([mine]);
+
+    await h.click(inRow("a1", "undo"));
+    const undo = h.expectOp("RetractAssetEntry");
+    expect(undo.request.body.variables).toEqual({ entryId: "r:abc" });
+    undo.flush({ data: { retractAssetEntry: result({ entryId: null }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Undone. Your report was removed.");
+  });
+
+  it("has no Undo once the window has passed", async () => {
+    await open([
+      brokenLift({
+        myLastEntry: { id: "r:abc", kind: "BROKEN", at: "2026-12-04T18:00:00.000000" },
+      }),
+    ]);
+    expect(inRow("a1", "undo")).toBeNull();
+  });
+
+  it("reads the board again when the tab becomes visible", async () => {
+    await open([quietLift]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([quietLift]) });
+    await h.settle();
+  });
+});

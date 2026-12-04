@@ -1,0 +1,471 @@
+import {
+  DestroyRef,
+  ErrorHandler,
+  Injectable,
+  Injector,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  type Signal,
+} from "@angular/core";
+
+import { AuthService } from "../../../core/auth/auth.service";
+import { injectIsBrowser } from "../../../core/composables/is-browser";
+import {
+  GraphQLClient,
+  GraphQLRequestError,
+  graphqlResource,
+} from "../../../core/graphql/graphql-client";
+import { isRetryableSendFailure } from "../../../core/offline/report-outbox.service";
+import {
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from "../../../core/util/web-storage.util";
+import { environment } from "../../../../environments/environment";
+import {
+  REPORT_ASSET_PROBLEM_MUTATION,
+  REPORT_ASSET_WORKING_MUTATION,
+  RETRACT_ASSET_ENTRY_MUTATION,
+  STATION_BOARD_QUERY,
+  type AssetReportResult,
+  type NewUnitInput,
+  type ReportAssetProblemData,
+  type ReportAssetProblemInput,
+  type ReportAssetWorkingData,
+  type ReportAssetWorkingInput,
+  type RetractAssetEntryData,
+  type StationBoardQueryData,
+  type StationBoardQueryVars,
+  type UnitStatus,
+} from "./fault.queries";
+import type { StationLineRef } from "./operator-contacts";
+import {
+  NEW_UNIT_KEY,
+  PENDING_SEND_KEY,
+  pendingAt,
+  withPending,
+  withoutPending,
+  type PendingSend,
+} from "./pending-send.util";
+import {
+  FAULT_TEXT,
+  classLabel,
+  errorText,
+  openIssue,
+  outcomeText,
+  spokenUnit,
+} from "./status-labels.util";
+
+/** The station the board is for: what the station page already read. */
+export interface FaultStation {
+  id: string;
+  displayName: string;
+  lines: ReadonlyArray<StationLineRef & { displayName: string }>;
+}
+
+/** One tap's send, built at the tap (its `clientKey` included) and kept as is for a retry. */
+export type SendDraft = Omit<PendingSend, "stationId" | "tappedAt">;
+
+/** What a unit's row (and the sheet showing it) says about the rider's latest action. */
+export type RowState =
+  | { kind: "signing-in" }
+  | { kind: "sending"; action: "BROKEN" | "WORKS" | "UNDO" }
+  /** A server answer, worded; shown on the row, not only announced. */
+  | { kind: "message"; text: string }
+  /** The send did not reach the server: "Not sent. Retry · Discard". Kept on the device. */
+  | { kind: "not-sent"; pending: PendingSend }
+  /** Sign-in ended without a user: "Try again", then "Copy link". */
+  | { kind: "not-signed-in"; draft: SendDraft; note: string | null };
+
+/** How long a write may take before it counts as not sent (a dead link never answers). */
+const SEND_TIMEOUT_MS = 20_000;
+/** How long to wait for the session after the sign-in popup returned a user. */
+const SIGN_IN_SETTLE_MS = 5_000;
+/** The minute tick of every "x min ago". */
+const TICK_MS = 60_000;
+
+/** Resolves `true` once `read()` is true, or `false` after `timeoutMs`. */
+function whenTrue(read: () => boolean, injector: Injector, timeoutMs: number): Promise<boolean> {
+  if (untracked(read)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const ref = effect(
+      () => {
+        if (read() && !settled) {
+          settled = true;
+          clearTimeout(timer);
+          queueMicrotask(() => ref.destroy());
+          resolve(true);
+        }
+      },
+      { injector, manualCleanup: true },
+    );
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        ref.destroy();
+        resolve(false);
+      }
+    }, timeoutMs);
+  });
+}
+
+/**
+ * The station equipment board and every write a rider makes on it (provided by
+ * `StationEquipmentComponent`, so the rows and the report sheet share one board and one set of row
+ * states).
+ *
+ * - The board is read in the browser only, with the viewer's token once signed in, and again after
+ *   the rider's own action, on sign-in or sign-out, and when the tab becomes visible.
+ * - A write gets its `clientKey` at the tap. Signed out, `login()` runs inside the click (a popup
+ *   needs the tap's activation), then the write waits for the session.
+ * - Before a write goes out it is kept in `localStorage` for the signed-in account, one per unit. A
+ *   send that gets no answer stays there as "Not sent. Retry · Discard"; nothing is ever resent by
+ *   itself, and Retry reuses the same key, so a send that did land is not doubled.
+ * - Numbers change only when the server answers: no optimistic tallies.
+ */
+@Injectable()
+export class FaultActionsService {
+  private readonly auth = inject(AuthService);
+  private readonly client = inject(GraphQLClient);
+  private readonly errorHandler = inject(ErrorHandler);
+  private readonly injector = inject(Injector);
+  private readonly isBrowser = injectIsBrowser();
+
+  private readonly _source = signal<Signal<FaultStation> | null>(null);
+  readonly station = computed(() => this._source()?.() ?? null);
+
+  readonly board = graphqlResource<StationBoardQueryData, StationBoardQueryVars>(
+    () => {
+      const station = this.station();
+      if (!this.isBrowser || !station) return undefined;
+      // Read again on sign-in or sign-out, so `mySide` and `viewerCanSay…` follow the viewer.
+      void this.auth.user();
+      return { query: STATION_BOARD_QUERY, variables: { stationId: station.id } };
+    },
+    { authenticated: true },
+  );
+
+  readonly units = computed(() => this.board.data()?.unitBoard ?? null);
+  readonly rules = computed(() => this.board.data()?.assetRules ?? null);
+  readonly classes = computed(() => this.board.data()?.assetClasses ?? []);
+  readonly isModerator = computed(() => this.board.data()?.canModerateAssets === true);
+  /** Riders may report and vote; moderators may also while reporting is paused. */
+  readonly reportingOpen = computed(() => this.rules()?.enabled === true || this.isModerator());
+
+  private readonly _authKnown = signal(false);
+  /** False until Firebase has restored or ruled out a session: the buttons wait for it, so a
+   *  signed-in rider never gets a sign-in popup. */
+  readonly authKnown = this._authKnown.asReadonly();
+  readonly isSignedIn = computed(() => this.auth.isLoggedIn());
+
+  private readonly _now = signal(Date.now());
+  /** Epoch ms, ticking every minute in the browser. */
+  readonly now = this._now.asReadonly();
+
+  private readonly _rows = signal<ReadonlyMap<string, RowState>>(new Map());
+  private readonly _acted = signal<ReadonlySet<string>>(new Set());
+  /** Units the rider acted on in this page view: they never collapse until a reload. */
+  readonly acted = this._acted.asReadonly();
+
+  constructor() {
+    if (!this.isBrowser) return;
+    void this.auth.whenReady.then(() => this._authKnown.set(true));
+    const tick = setInterval(() => this._now.set(Date.now()), TICK_MS);
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible" && this.station()) {
+        this._now.set(Date.now());
+        this.board.reload();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisible);
+    });
+    // The account's unsent taps at this station come back as "Not sent" after a reload.
+    effect(() => {
+      const uid = this.auth.user()?.uid;
+      const station = this.station();
+      if (!uid || !station) return;
+      const kept = pendingAt(readStorageItem("local", PENDING_SEND_KEY), uid, station.id);
+      untracked(() =>
+        kept.forEach((pending) => {
+          if (!this._rows().has(pending.unitKey)) {
+            this.setRow(pending.unitKey, { kind: "not-sent", pending });
+          }
+        }),
+      );
+    });
+  }
+
+  /** Called once by the component that provides this service. */
+  bind(station: Signal<FaultStation>): void {
+    this._source.set(station);
+  }
+
+  rowState(unitKey: string): RowState | null {
+    return this._rows().get(unitKey) ?? null;
+  }
+
+  unit(assetId: string): UnitStatus | null {
+    return this.units()?.find((unit) => unit.asset.id === assetId) ?? null;
+  }
+
+  /** "Report broken" or "Still broken" (with the open issue), built at the tap. */
+  brokenDraft(unit: UnitStatus, extra: { problem?: string; labelSeen?: string } = {}): SendDraft {
+    const issue = openIssue(unit);
+    const input: ReportAssetProblemInput = {
+      assetId: unit.asset.id,
+      ...(issue ? { issueId: issue.id } : {}),
+      ...(extra.problem ? { problem: extra.problem } : {}),
+      ...(extra.labelSeen ? { labelSeen: extra.labelSeen } : {}),
+      clientKey: crypto.randomUUID(),
+    };
+    return this.draft("BROKEN", unit, input);
+  }
+
+  /** "It works now", built at the tap. A moderator's carries the `lastBrokenAt` the screen showed. */
+  worksDraft(unit: UnitStatus): SendDraft {
+    const issue = openIssue(unit);
+    const input: ReportAssetWorkingInput = {
+      assetId: unit.asset.id,
+      ...(issue ? { issueId: issue.id } : {}),
+      ...(issue && this.isModerator() ? { seenLastBrokenAt: issue.lastBrokenAt } : {}),
+      clientKey: crypto.randomUUID(),
+    };
+    return this.draft("WORKS", unit, input);
+  }
+
+  /** A unit that is not listed, reported broken. */
+  newUnitDraft(newUnit: NewUnitInput, extra: { problem?: string; labelSeen?: string }): SendDraft {
+    return {
+      kind: "BROKEN",
+      unitKey: NEW_UNIT_KEY,
+      unitText: `new ${classLabel(newUnit.kind).toLowerCase()}`,
+      assetType: newUnit.kind,
+      input: {
+        newUnit,
+        ...(extra.problem ? { problem: extra.problem } : {}),
+        ...(extra.labelSeen ? { labelSeen: extra.labelSeen } : {}),
+        clientKey: crypto.randomUUID(),
+      },
+    };
+  }
+
+  private draft(
+    kind: "BROKEN" | "WORKS",
+    unit: UnitStatus,
+    input: ReportAssetProblemInput | ReportAssetWorkingInput,
+  ): SendDraft {
+    return {
+      kind,
+      unitKey: unit.asset.id,
+      unitText: spokenUnit(unit.asset),
+      assetType: unit.asset.assetType,
+      input,
+    };
+  }
+
+  /**
+   * Signs a signed-out rider in. Call it from the click handler before any `await`: `login()`
+   * opens a popup, which needs the tap's activation. `false` when sign-in ended without a user.
+   */
+  async ensureSignedIn(unitKey: string): Promise<boolean> {
+    if (this.auth.isLoggedIn()) return true;
+    const login = this.auth.login();
+    this.setRow(unitKey, { kind: "signing-in" });
+    const user = await login;
+    const signedIn =
+      user !== undefined &&
+      (await whenTrue(() => this.auth.isLoggedIn(), this.injector, SIGN_IN_SETTLE_MS));
+    if (signedIn) this.clearRow(unitKey);
+    return signedIn;
+  }
+
+  /** Sign-in ended without a user before a send that needed it: "Try again" and "Copy link". */
+  notSignedIn(draft: SendDraft): void {
+    this.setRow(draft.unitKey, { kind: "not-signed-in", draft, note: null });
+  }
+
+  /**
+   * Sends one tap. Resolves to the server's answer (already worded on the row), or `null` when it
+   * was not sent: not signed in, or no answer (the row then offers Retry and Discard).
+   */
+  async send(draft: SendDraft, tappedAt = Date.now()): Promise<AssetReportResult | null> {
+    const station = this.station();
+    if (!station) return null;
+    this.markActed(draft.unitKey);
+    if (!(await this.ensureSignedIn(draft.unitKey))) {
+      this.notSignedIn(draft);
+      return null;
+    }
+    const uid = this.auth.user()?.uid ?? null;
+    const pending: PendingSend = { ...draft, stationId: station.id, tappedAt };
+    // shortcut: without a Firebase uid (the e2e auth override) nothing is kept across a reload.
+    if (uid) this.writePending((raw) => withPending(raw, uid, pending));
+    this.setRow(draft.unitKey, { kind: "sending", action: draft.kind });
+    let result: AssetReportResult;
+    try {
+      result = await this.write(draft);
+    } catch (err) {
+      this.setRow(draft.unitKey, { kind: "not-sent", pending });
+      this.report(err);
+      return null;
+    }
+    if (uid) {
+      this.writePending((raw) => withoutPending(raw, uid, station.id, draft.unitKey));
+    }
+    const earlierAt = this.unit(draft.unitKey)?.myLastEntry?.at ?? null;
+    this.setRow(draft.unitKey, {
+      kind: "message",
+      text: this.resultText(draft, result, earlierAt),
+    });
+    await this.refresh();
+    return result;
+  }
+
+  /** Retry of a kept send: the same input and key. The caller asks its question first. */
+  retry(pending: PendingSend): Promise<AssetReportResult | null> {
+    const { kind, unitKey, unitText, assetType, input } = pending;
+    return this.send({ kind, unitKey, unitText, assetType, input }, pending.tappedAt);
+  }
+
+  /** Drops a kept send for good. */
+  discard(pending: PendingSend): void {
+    const uid = this.auth.user()?.uid;
+    if (uid) {
+      this.writePending((raw) => withoutPending(raw, uid, pending.stationId, pending.unitKey));
+    }
+    this.clearRow(pending.unitKey);
+  }
+
+  /** Undo of the viewer's own entry, within the undo window. `unitKey` names the row it shows on. */
+  async undo(unitKey: string, entryId: string): Promise<boolean> {
+    const key = unitKey;
+    this.markActed(key);
+    this.setRow(key, { kind: "sending", action: "UNDO" });
+    try {
+      const { retractAssetEntry: result } = await this.client.request<RetractAssetEntryData>(
+        RETRACT_ASSET_ENTRY_MUTATION,
+        { entryId },
+        undefined,
+        { quiet: true, timeout: SEND_TIMEOUT_MS },
+      );
+      this.setRow(key, {
+        kind: "message",
+        text: result.error ? this.errorText(result) : FAULT_TEXT.undone,
+      });
+      await this.refresh();
+      return !result.error;
+    } catch (err) {
+      this.setRow(key, {
+        kind: "message",
+        text: FAULT_TEXT.notUndone,
+      });
+      this.report(err);
+      return false;
+    }
+  }
+
+  /** Copies the page's link for a rider whose in-app browser cannot sign in. */
+  async copyLink(unitKey: string): Promise<void> {
+    const state = this.rowState(unitKey);
+    if (state?.kind !== "not-signed-in") return;
+    let note: string = FAULT_TEXT.linkCopied;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+    } catch {
+      // Some in-app browsers refuse the clipboard; the rider is told where to copy it instead.
+      note = FAULT_TEXT.linkNotCopied;
+    }
+    this.setRow(unitKey, { ...state, note });
+  }
+
+  clearRow(unitKey: string): void {
+    this._rows.update((rows) => {
+      const next = new Map(rows);
+      next.delete(unitKey);
+      return next;
+    });
+  }
+
+  /** Reads the board again and resolves once the answer has landed. */
+  async refresh(): Promise<void> {
+    this.board.reload();
+    await whenTrue(() => !this.board.isFetching(), this.injector, SEND_TIMEOUT_MS);
+  }
+
+  private async write(draft: SendDraft): Promise<AssetReportResult> {
+    const options = { quiet: true, timeout: SEND_TIMEOUT_MS };
+    if (draft.kind === "WORKS") {
+      const data = await this.client.request<ReportAssetWorkingData>(
+        REPORT_ASSET_WORKING_MUTATION,
+        { input: draft.input },
+        undefined,
+        options,
+      );
+      return data.reportAssetWorking;
+    }
+    const data = await this.client.request<ReportAssetProblemData>(
+      REPORT_ASSET_PROBLEM_MUTATION,
+      { input: draft.input },
+      undefined,
+      options,
+    );
+    return data.reportAssetProblem;
+  }
+
+  /** The row's words for a server answer (spec 9.3, and `joinedExisting` from the 1a-2 review). */
+  private resultText(
+    draft: SendDraft,
+    result: AssetReportResult,
+    earlierAt: string | null,
+  ): string {
+    if (result.error) return this.errorText(result);
+    if (!result.outcome) return FAULT_TEXT.changed;
+    if (result.outcome !== "RECORDED" || draft.kind === "WORKS") {
+      return outcomeText(result.outcome, { earlierAt, now: Date.now() });
+    }
+    const shownIssue = "issueId" in draft.input && draft.input.issueId !== undefined;
+    if (shownIssue && !result.joinedExisting) return FAULT_TEXT.issueHadClosed;
+    if (shownIssue) return FAULT_TEXT.counted;
+    if (result.joinedExisting) return FAULT_TEXT.joinedAnother;
+    const page = `Sent. Your report is on the ${this.station()?.displayName ?? "station"} page.`;
+    return draft.unitKey === NEW_UNIT_KEY ? `${page} ${FAULT_TEXT.newUnitChecked}` : page;
+  }
+
+  private errorText(result: AssetReportResult): string {
+    return errorText(result.error ?? "CHANGED", {
+      earlierAt: null,
+      now: Date.now(),
+      rules: this.rules(),
+      contactAddress: environment.assetFaults.contactAddress,
+    });
+  }
+
+  private setRow(unitKey: string, state: RowState): void {
+    this._rows.update((rows) => new Map(rows).set(unitKey, state));
+  }
+
+  private markActed(unitKey: string): void {
+    if (!this._acted().has(unitKey)) this._acted.update((set) => new Set(set).add(unitKey));
+  }
+
+  private writePending(next: (raw: string | null) => string | null): void {
+    const value = next(readStorageItem("local", PENDING_SEND_KEY));
+    if (value === null) removeStorageItem("local", PENDING_SEND_KEY);
+    else writeStorageItem("local", PENDING_SEND_KEY, value);
+  }
+
+  /** A dropped link or a refused GraphQL request (already sent to Sentry by the client) is the
+   *  rider's "Not sent"; anything else is a bug and goes to the ErrorHandler too. */
+  private report(err: unknown): void {
+    if (!isRetryableSendFailure(err) && !(err instanceof GraphQLRequestError)) {
+      this.errorHandler.handleError(err);
+    }
+  }
+}

@@ -1,0 +1,608 @@
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideCheck, lucideUndo2 } from "@ng-icons/lucide";
+
+import { klInstant } from "../../../core/time/kl-date";
+import { HlmButton } from "../../../ui/button/button";
+import { FaultActionsService } from "../data/fault-actions.service";
+import type { AssetReportResult, UnitStatus } from "../data/fault.queries";
+import type { PendingSend } from "../data/pending-send.util";
+import {
+  FAULT_TEXT,
+  classLabel,
+  evidenceText,
+  expectedBackLine,
+  openIssue,
+  spokenUnit,
+  uncheckedLine,
+  unitName,
+  updatedLine,
+  voteName,
+  voteText,
+  worksNeededLine,
+  worksNotCounted,
+  worksQuestion,
+  yourVoteLine,
+} from "../data/status-labels.util";
+import { UnitStateComponent } from "../unit-state/unit-state.component";
+
+/** The 44px buttons; `aria-disabled` keeps a button focusable while it would do nothing. */
+const ACTION =
+  "min-w-0 flex-1 whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+
+/** An inline question that replaces the buttons until it is answered. */
+type Question =
+  | { kind: "works"; retry: PendingSend | null }
+  | { kind: "problem" }
+  | { kind: "still-broken"; pending: PendingSend };
+
+let nextId = 0;
+
+/**
+ * One lift or escalator: its name, its state in words, icon and colour (spec 9.1), and the buttons
+ * of spec 9.2. On an open issue: **Still broken** and **It works now**, each with the server's
+ * tally, the viewer's side selected and the lines that explain it. The tallies change only when the
+ * server answers. **It works now** asks its question first ("Yes" sits away from the thumb), and an
+ * escalator's **Still broken** asks which problem. **Report broken** goes to the report sheet.
+ */
+@Component({
+  selector: "app-unit-row",
+  imports: [NgIcon, HlmButton, UnitStateComponent],
+  providers: [provideIcons({ lucideCheck, lucideUndo2 })],
+  template: `
+    <div
+      class="flex flex-col gap-2"
+      [class]="inSheet() ? '' : 'border-border bg-card rounded-lg border p-3'"
+      data-testid="unit-row"
+      [attr.data-unit]="unit().asset.id"
+    >
+      <p class="text-base font-semibold" [id]="ids.name" data-testid="unit-name">
+        @if (showClass()) {
+          <span class="text-muted-foreground font-normal">{{ kindLabel() }} · </span>
+        }
+        {{ name() }}
+      </p>
+      @if (showHint() && unit().asset.longDescription) {
+        <p class="text-muted-foreground text-sm" data-testid="unit-hint">
+          {{ unit().asset.longDescription }}
+        </p>
+      }
+      <app-unit-state [unit]="unit()" />
+      @for (line of infoLines(); track line) {
+        <p class="text-muted-foreground text-sm" data-testid="unit-info">{{ line }}</p>
+      }
+
+      @if (actions.reportingOpen()) {
+        @switch (question()?.kind) {
+          @case ("works") {
+            <div role="group" [attr.aria-labelledby]="ids.question" class="flex flex-col gap-2">
+              <p
+                #questionText
+                [id]="ids.question"
+                tabindex="-1"
+                class="text-base font-medium outline-none"
+                data-testid="works-question"
+              >
+                {{ worksQuestionText() }}
+              </p>
+              <!-- "Yes" is not where the thumb just tapped: It works now sits on the right. -->
+              <div class="flex gap-3">
+                <button
+                  hlmBtn
+                  size="xl"
+                  [class]="action"
+                  (click)="confirmWorks()"
+                  data-testid="works-yes"
+                >
+                  Yes, it works
+                </button>
+                <button
+                  hlmBtn
+                  size="xl"
+                  variant="outline"
+                  [class]="action"
+                  (click)="closeQuestion('works')"
+                  data-testid="works-no"
+                >
+                  No, go back
+                </button>
+              </div>
+            </div>
+          }
+          @case ("problem") {
+            <div role="group" [attr.aria-labelledby]="ids.question" class="flex flex-col gap-2">
+              <p
+                #questionText
+                [id]="ids.question"
+                tabindex="-1"
+                class="text-base font-medium outline-none"
+                data-testid="problem-question"
+              >
+                What is wrong with it now?
+              </p>
+              <div class="flex flex-wrap gap-3">
+                @for (problem of problems(); track problem.code) {
+                  <button
+                    hlmBtn
+                    size="xl"
+                    variant="outline"
+                    [class]="action"
+                    (click)="sendBroken(problem.code)"
+                    data-testid="problem-choice"
+                  >
+                    {{ problem.label }}
+                  </button>
+                }
+                <button
+                  hlmBtn
+                  size="xl"
+                  variant="ghost"
+                  [class]="action"
+                  (click)="closeQuestion('broken')"
+                  data-testid="problem-back"
+                >
+                  Go back
+                </button>
+              </div>
+            </div>
+          }
+          @case ("still-broken") {
+            <div role="group" [attr.aria-labelledby]="ids.question" class="flex flex-col gap-2">
+              <p
+                #questionText
+                [id]="ids.question"
+                tabindex="-1"
+                class="text-base font-medium outline-none"
+                data-testid="still-broken-question"
+              >
+                {{ text.stillBrokenQuestion }}
+              </p>
+              <div class="flex gap-3">
+                <button
+                  hlmBtn
+                  size="xl"
+                  [class]="action"
+                  (click)="confirmStillBroken()"
+                  data-testid="still-broken-yes"
+                >
+                  Yes, send it
+                </button>
+                <button
+                  hlmBtn
+                  size="xl"
+                  variant="outline"
+                  [class]="action"
+                  (click)="discardAsked()"
+                  data-testid="still-broken-no"
+                >
+                  No, discard it
+                </button>
+              </div>
+            </div>
+          }
+          @default {
+            @if (issue(); as issue) {
+              <div class="flex gap-3" data-testid="vote-buttons">
+                <button
+                  #brokenButton
+                  hlmBtn
+                  size="xl"
+                  variant="outline"
+                  [class]="action"
+                  [attr.aria-pressed]="issue.mySide === 'BROKEN'"
+                  [attr.aria-disabled]="!canSayBroken() || null"
+                  [attr.aria-label]="brokenName()"
+                  [attr.aria-describedby]="describedBy()"
+                  (click)="onStillBroken()"
+                  data-testid="vote-broken"
+                >
+                  @if (issue.mySide === "BROKEN") {
+                    <ng-icon name="lucideCheck" class="size-4" aria-hidden="true" />
+                  }
+                  {{ brokenText() }}
+                </button>
+                <button
+                  #worksButton
+                  hlmBtn
+                  size="xl"
+                  variant="outline"
+                  [class]="action"
+                  [attr.aria-pressed]="issue.mySide === 'WORKS'"
+                  [attr.aria-disabled]="!canSayWorks() || null"
+                  [attr.aria-label]="worksName()"
+                  [attr.aria-describedby]="describedBy()"
+                  (click)="onWorks()"
+                  data-testid="vote-works"
+                >
+                  @if (issue.mySide === "WORKS") {
+                    <ng-icon name="lucideCheck" class="size-4" aria-hidden="true" />
+                  }
+                  {{ worksText() }}
+                </button>
+              </div>
+            } @else {
+              <div class="flex flex-wrap gap-3">
+                @if (!inSheet()) {
+                  <button
+                    #brokenButton
+                    hlmBtn
+                    size="xl"
+                    [class]="action + ' max-w-60'"
+                    [attr.aria-disabled]="!canSayBroken() || null"
+                    [attr.aria-label]="'Report broken, ' + spoken()"
+                    [attr.aria-describedby]="describedBy()"
+                    (click)="onReportBroken()"
+                    data-testid="report-broken"
+                  >
+                    Report broken
+                  </button>
+                }
+                @if (unit().code === "TEAM_MAINTENANCE") {
+                  <button
+                    #worksButton
+                    hlmBtn
+                    size="xl"
+                    variant="outline"
+                    [class]="action + ' max-w-60'"
+                    [attr.aria-disabled]="!canSayWorks() || null"
+                    [attr.aria-label]="'It works now, ' + spoken()"
+                    [attr.aria-describedby]="describedBy()"
+                    (click)="onWorks()"
+                    data-testid="vote-works"
+                  >
+                    It works now
+                  </button>
+                }
+              </div>
+            }
+            <div class="flex flex-col gap-1 text-sm">
+              @for (line of voteLines(); track line.id) {
+                <p [id]="line.id" class="text-muted-foreground" [attr.data-testid]="line.testId">
+                  {{ line.text }}
+                </p>
+              }
+            </div>
+            @if (undoEntry(); as entry) {
+              <button
+                hlmBtn
+                size="xl"
+                variant="ghost"
+                class="self-start aria-disabled:opacity-50"
+                [attr.aria-disabled]="busy() || null"
+                [attr.aria-label]="undoName(entry.kind)"
+                (click)="onUndo(entry.id)"
+                data-testid="undo"
+              >
+                <ng-icon name="lucideUndo2" class="size-4" aria-hidden="true" />
+                Undo
+              </button>
+            }
+          }
+        }
+      }
+
+      <!-- Exists before its text changes, so every result is announced, and stays on screen. -->
+      <p
+        role="status"
+        class="text-base"
+        [class.sr-only]="!statusText()"
+        [id]="ids.status"
+        data-testid="unit-status-line"
+      >
+        {{ statusText() }}
+      </p>
+      @switch (rowState()?.kind) {
+        @case ("not-sent") {
+          <div class="flex flex-wrap gap-3">
+            <button
+              hlmBtn
+              size="xl"
+              (click)="onRetry()"
+              [attr.aria-label]="'Retry: ' + notSentWhat()"
+              data-testid="retry"
+            >
+              Retry
+            </button>
+            <button
+              hlmBtn
+              size="xl"
+              variant="outline"
+              (click)="onDiscard()"
+              [attr.aria-label]="'Discard: ' + notSentWhat()"
+              data-testid="discard"
+            >
+              Discard
+            </button>
+          </div>
+        }
+        @case ("not-signed-in") {
+          <div class="flex flex-col gap-2">
+            <button
+              hlmBtn
+              size="xl"
+              class="self-start"
+              (click)="onTryAgain()"
+              data-testid="try-again"
+            >
+              Try again
+            </button>
+            <p class="text-base">{{ text.copyLinkHint }}</p>
+            <button
+              hlmBtn
+              size="xl"
+              variant="outline"
+              class="self-start"
+              (click)="actions.copyLink(unit().asset.id)"
+              data-testid="copy-link"
+            >
+              Copy link
+            </button>
+          </div>
+        }
+      }
+    </div>
+  `,
+})
+export class UnitRowComponent {
+  readonly unit = input.required<UnitStatus>();
+  /** Lead the name with its class ("Lift · …"), as the report sheet's list does. */
+  readonly showClass = input(false);
+  /** Show the moderator's "how to find it": only where two units would share a name. */
+  readonly showHint = input(false);
+  /** In the report sheet: no card, and no **Report broken** (the sheet's own form sends it). */
+  readonly inSheet = input(false);
+  /** **Report broken** was tapped: the host opens (or moves) the report sheet to this unit. */
+  readonly reportBroken = output<void>();
+  /** The server took a vote from this row (the sheet then shows its Sent step). */
+  readonly sent = output<{ kind: "BROKEN" | "WORKS"; result: AssetReportResult }>();
+
+  protected readonly actions = inject(FaultActionsService);
+  private readonly injector = inject(Injector);
+  protected readonly text = FAULT_TEXT;
+  protected readonly action = ACTION;
+
+  private readonly n = nextId++;
+  protected readonly ids = {
+    name: `unit-${this.n}-name`,
+    question: `unit-${this.n}-question`,
+    status: `unit-${this.n}-status`,
+  };
+
+  private readonly brokenButton = viewChild<ElementRef<HTMLElement>>("brokenButton");
+  private readonly worksButton = viewChild<ElementRef<HTMLElement>>("worksButton");
+  private readonly questionText = viewChild<ElementRef<HTMLElement>>("questionText");
+
+  protected readonly question = signal<Question | null>(null);
+
+  protected readonly issue = computed(() => openIssue(this.unit()));
+  protected readonly name = computed(() => unitName(this.unit().asset));
+  protected readonly kindLabel = computed(() => classLabel(this.unit().asset.assetType));
+  protected readonly spoken = computed(() => spokenUnit(this.unit().asset));
+  private readonly teamMarked = computed(() => this.unit().code === "TEAM_MAINTENANCE");
+
+  /** "Updated 20 min ago" (with the riders as text while reporting is paused), the return date and
+   *  the unchecked line. */
+  protected readonly infoLines = computed(() => {
+    const unit = this.unit();
+    const now = this.actions.now();
+    const updated = this.actions.reportingOpen()
+      ? updatedLine(unit, now)
+      : (evidenceText(unit, now) ?? updatedLine(unit, now));
+    return [updated, expectedBackLine(unit, now), uncheckedLine(unit.asset)].filter(
+      (line): line is string => line !== null,
+    );
+  });
+
+  protected readonly rowState = computed(() => this.actions.rowState(this.unit().asset.id));
+  protected readonly busy = computed(() => {
+    const kind = this.rowState()?.kind;
+    return kind === "sending" || kind === "signing-in" || !this.actions.authKnown();
+  });
+  protected readonly canSayBroken = computed(() => this.unit().viewerCanSayBroken && !this.busy());
+  protected readonly canSayWorks = computed(() => this.unit().viewerCanSayWorks && !this.busy());
+
+  protected readonly brokenText = computed(() =>
+    voteText("BROKEN", this.issue()?.stillBrokenCount ?? 0),
+  );
+  protected readonly worksText = computed(() => voteText("WORKS", this.issue()?.worksCount ?? 0));
+  protected readonly brokenName = computed(() => {
+    const issue = this.issue();
+    return voteName(
+      "BROKEN",
+      issue?.stillBrokenCount ?? 0,
+      issue?.mySide === "BROKEN",
+      this.unit().asset,
+    );
+  });
+  protected readonly worksName = computed(() => {
+    const issue = this.issue();
+    return voteName("WORKS", issue?.worksCount ?? 0, issue?.mySide === "WORKS", this.unit().asset);
+  });
+
+  /** The lines under the buttons, read out with each button (`aria-describedby`). */
+  protected readonly voteLines = computed(() => {
+    const issue = this.issue();
+    const rules = this.actions.rules();
+    const now = this.actions.now();
+    const lines: Array<{ id: string; text: string; testId: string }> = [];
+    const add = (text: string | null, testId: string): void => {
+      if (text) lines.push({ id: `unit-${this.n}-${testId}`, text, testId });
+    };
+    if (issue) {
+      add(yourVoteLine(issue, now), "your-vote");
+      add(worksNotCounted(issue) ? FAULT_TEXT.worksNotCounted : null, "works-not-counted");
+      add(rules ? worksNeededLine(issue, rules, this.teamMarked()) : null, "works-needed");
+    }
+    if (this.actions.authKnown() && !this.actions.isSignedIn()) {
+      add(FAULT_TEXT.signedOutHint, "signed-out-hint");
+    }
+    return lines;
+  });
+  protected readonly describedBy = computed(
+    () => [...this.voteLines().map((line) => line.id), this.ids.status].join(" ") || null,
+  );
+
+  /** The viewer's own latest entry, while it can still be undone. */
+  protected readonly undoEntry = computed(() => {
+    const entry = this.unit().myLastEntry;
+    const minutes = this.actions.rules()?.undoMinutes;
+    if (!entry || minutes === undefined || (entry.kind !== "BROKEN" && entry.kind !== "WORKS")) {
+      return null;
+    }
+    const at = klInstant(entry.at);
+    return !Number.isNaN(at) && this.actions.now() - at < minutes * 60_000 ? entry : null;
+  });
+
+  protected readonly statusText = computed(() => {
+    const state = this.rowState();
+    switch (state?.kind) {
+      case "signing-in":
+        return "Signing in…";
+      case "sending":
+        return FAULT_TEXT.sending;
+      case "message":
+        return state.text;
+      case "not-sent":
+        return `Not sent: ${this.notSentWhat()}.`;
+      case "not-signed-in":
+        return state.note ? `${FAULT_TEXT.notSignedIn} ${state.note}` : FAULT_TEXT.notSignedIn;
+      default:
+        return "";
+    }
+  });
+
+  /** "'Still broken' for lift KJ: …", what a kept send was. */
+  protected readonly notSentWhat = computed(() => {
+    const state = this.rowState();
+    if (state?.kind !== "not-sent") return "";
+    const what = state.pending.kind === "WORKS" ? "'It works now'" : "'Broken'";
+    return `${what} for ${state.pending.unitText}`;
+  });
+
+  protected readonly worksQuestionText = computed(() =>
+    worksQuestion(this.unit().asset.assetType, this.actions.isModerator(), this.teamMarked()),
+  );
+  protected readonly problems = computed(() => this.problemsOf(this.unit().asset.assetType));
+
+  protected undoName(kind: string): string {
+    return kind === "WORKS"
+      ? `Undo your 'It works now' on ${this.spoken()}`
+      : `Undo your report on ${this.spoken()}`;
+  }
+
+  protected onStillBroken(): void {
+    if (!this.canSayBroken()) return;
+    // An escalator names its problem; a lift needs no dialog (spec 7.3).
+    if (this.problems().length > 1) {
+      this.ask({ kind: "problem" });
+      return;
+    }
+    this.track(this.actions.send(this.actions.brokenDraft(this.unit())), "BROKEN");
+  }
+
+  protected sendBroken(problem: string): void {
+    const draft = this.actions.brokenDraft(this.unit(), { problem });
+    this.closeQuestion("broken");
+    this.track(this.actions.send(draft), "BROKEN");
+  }
+
+  protected onReportBroken(): void {
+    if (this.canSayBroken()) this.reportBroken.emit();
+  }
+
+  protected onWorks(): void {
+    if (this.canSayWorks()) this.ask({ kind: "works", retry: null });
+  }
+
+  protected confirmWorks(): void {
+    const question = this.question();
+    if (question?.kind !== "works") return;
+    // The key is made at this tap (the one that sends), or reused from the send being retried.
+    const retry = question.retry;
+    const draft = retry ? null : this.actions.worksDraft(this.unit());
+    this.closeQuestion("works");
+    this.track(retry ? this.actions.retry(retry) : this.actions.send(draft!), "WORKS");
+  }
+
+  protected confirmStillBroken(): void {
+    const question = this.question();
+    if (question?.kind !== "still-broken") return;
+    this.closeQuestion("broken");
+    this.track(this.actions.retry(question.pending), question.pending.kind);
+  }
+
+  protected discardAsked(): void {
+    const question = this.question();
+    if (question?.kind === "still-broken") this.actions.discard(question.pending);
+    this.closeQuestion("broken");
+  }
+
+  protected onUndo(entryId: string): void {
+    if (!this.busy()) void this.actions.undo(this.unit().asset.id, entryId);
+  }
+
+  protected onRetry(): void {
+    const state = this.rowState();
+    if (state?.kind !== "not-sent") return;
+    const pending = state.pending;
+    if (pending.kind === "WORKS") {
+      this.ask({ kind: "works", retry: pending });
+    } else if (Date.now() - pending.tappedAt > 3_600_000) {
+      this.ask({ kind: "still-broken", pending });
+    } else {
+      this.track(this.actions.retry(pending), pending.kind);
+    }
+  }
+
+  protected onDiscard(): void {
+    const state = this.rowState();
+    if (state?.kind === "not-sent") this.actions.discard(state.pending);
+    this.focusLater(() => this.brokenButton() ?? this.worksButton());
+  }
+
+  protected onTryAgain(): void {
+    const state = this.rowState();
+    if (state?.kind === "not-signed-in")
+      this.track(this.actions.send(state.draft), state.draft.kind);
+  }
+
+  /** Tells the host when the server took the send. */
+  private track(send: Promise<AssetReportResult | null>, kind: "BROKEN" | "WORKS"): void {
+    void send.then((result) => {
+      if (result) this.sent.emit({ kind, result });
+    });
+  }
+
+  /** Shows a question and moves focus to it (spec 9.4). */
+  private ask(question: Question): void {
+    this.question.set(question);
+    this.focusLater(() => this.questionText());
+  }
+
+  /** Hides the question and gives focus back to the button that asked it. */
+  protected closeQuestion(back: "works" | "broken"): void {
+    this.question.set(null);
+    this.focusLater(() =>
+      back === "works" ? (this.worksButton() ?? this.brokenButton()) : this.brokenButton(),
+    );
+  }
+
+  private focusLater(target: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  private problemsOf(assetType: string) {
+    return this.actions.classes().find((c) => c.code === assetType)?.problems ?? [];
+  }
+}

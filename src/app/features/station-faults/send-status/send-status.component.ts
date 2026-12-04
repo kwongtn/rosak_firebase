@@ -1,0 +1,139 @@
+import { Component, computed, inject, input, output, signal } from "@angular/core";
+
+import { HlmButton } from "../../../ui/button/button";
+import { FaultActionsService } from "../data/fault-actions.service";
+import type { AssetReportResult } from "../data/fault.queries";
+import { FAULT_TEXT } from "../data/status-labels.util";
+
+/** A "broken" kept for over an hour is asked about before it goes again (spec 9.3). */
+const STALE_MS = 3_600_000;
+
+/**
+ * Where a send outside a unit row stands (a report of a unit that is not listed yet): "Sending",
+ * the server's answer, "Not sent. Retry · Discard", or "Not sent: you are not signed in." with
+ * **Try again** and **Copy link** (spec 7.3, 9.3). The status line exists before its text changes,
+ * so every change is announced, and it stays on screen.
+ */
+@Component({
+  selector: "app-send-status",
+  imports: [HlmButton],
+  template: `
+    <div class="flex flex-col gap-2" data-testid="send-status">
+      <p role="status" class="text-base" [class.sr-only]="!text()" data-testid="send-status-line">
+        {{ text() }}
+      </p>
+      @switch (state()?.kind) {
+        @case ("not-sent") {
+          @if (stale()) {
+            <p class="text-base font-medium" data-testid="send-status-question">
+              {{ fault.stillBrokenQuestion }}
+            </p>
+          }
+          <div class="flex flex-wrap gap-3">
+            <button
+              hlmBtn
+              size="xl"
+              class="aria-disabled:opacity-50"
+              [attr.aria-disabled]="retrying() || null"
+              (click)="retry()"
+              data-testid="send-status-retry"
+            >
+              {{ stale() ? "Yes, send it" : "Retry" }}<span class="sr-only">: {{ what() }}</span>
+            </button>
+            <button
+              hlmBtn
+              size="xl"
+              variant="outline"
+              (click)="discard()"
+              data-testid="send-status-discard"
+            >
+              {{ stale() ? "No, discard it" : "Discard"
+              }}<span class="sr-only">: {{ what() }}</span>
+            </button>
+          </div>
+        }
+        @case ("not-signed-in") {
+          <button
+            hlmBtn
+            size="xl"
+            class="self-start"
+            (click)="tryAgain()"
+            data-testid="send-status-try-again"
+          >
+            Try again
+          </button>
+          <p class="text-base">{{ fault.copyLinkHint }}</p>
+          <button
+            hlmBtn
+            size="xl"
+            variant="outline"
+            class="self-start"
+            (click)="actions.copyLink(unitKey())"
+            data-testid="send-status-copy-link"
+          >
+            Copy link
+          </button>
+        }
+      }
+    </div>
+  `,
+})
+export class SendStatusComponent {
+  readonly unitKey = input.required<string>();
+  /** The server took a retried send. */
+  readonly sent = output<AssetReportResult>();
+
+  protected readonly actions = inject(FaultActionsService);
+  protected readonly fault = FAULT_TEXT;
+  protected readonly retrying = signal(false);
+
+  protected readonly state = computed(() => this.actions.rowState(this.unitKey()));
+  protected readonly what = computed(() => {
+    const state = this.state();
+    return state?.kind === "not-sent" ? `your report of a ${state.pending.unitText}` : "";
+  });
+  protected readonly stale = computed(() => {
+    const state = this.state();
+    return state?.kind === "not-sent" && this.actions.now() - state.pending.tappedAt > STALE_MS;
+  });
+  protected readonly text = computed(() => {
+    const state = this.state();
+    switch (state?.kind) {
+      case "signing-in":
+        return "Signing in…";
+      case "sending":
+        return FAULT_TEXT.sending;
+      case "message":
+        return state.text;
+      case "not-sent":
+        return `Not sent: ${this.what()}.`;
+      case "not-signed-in":
+        return state.note ? `${FAULT_TEXT.notSignedIn} ${state.note}` : FAULT_TEXT.notSignedIn;
+      default:
+        return "";
+    }
+  });
+
+  protected retry(): void {
+    const state = this.state();
+    if (state?.kind !== "not-sent" || this.retrying()) return;
+    this.retrying.set(true);
+    void this.actions.retry(state.pending).then((result) => {
+      this.retrying.set(false);
+      if (result) this.sent.emit(result);
+    });
+  }
+
+  protected discard(): void {
+    const state = this.state();
+    if (state?.kind === "not-sent") this.actions.discard(state.pending);
+  }
+
+  protected tryAgain(): void {
+    const state = this.state();
+    if (state?.kind !== "not-signed-in") return;
+    void this.actions.send(state.draft).then((result) => {
+      if (result) this.sent.emit(result);
+    });
+  }
+}

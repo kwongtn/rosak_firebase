@@ -303,6 +303,11 @@ export const FAULT_TEXT = {
   liftOnly: "Faults that do not stop you using it cannot be reported yet.",
   newUnitChecked: "A moderator will check the new entry.",
   undone: "Undone. Your report was removed.",
+  notUndone: "Not undone. Check your connection and try Undo again.",
+  changed: "This changed. Check again.",
+  counted: "Sent. Your report is counted.",
+  issueHadClosed: "That issue had just closed, so your report starts a new one.",
+  joinedAnother: "Sent. Another rider had just reported it too, so your report adds to theirs.",
 } as const;
 
 /** What a server answer tells the rider, by outcome or error (spec 9.3). */
