@@ -55,7 +55,8 @@ shared by `<app-nav>` and `<app-compact-nav>`, so a change to one reaches both. 
 opened. While it is closed its focus trap is off and its panel is `inert`, so nothing in it can take
 focus or reach a screen reader. While open the panel is a modal dialog (`role="dialog"`, `aria-modal`)
 named by the heading marked `hlmSheetTitle` (`ui/sheet/sheet.spec.ts` fails for a sheet without one),
-and `hlmSheetHeader` renders the one Close button, top right. Focus moves in on every open and goes
+and the sheet renders one Close button over the header's top-right corner, last in the DOM so that
+opening focuses the first control (as shadcn's sheet does). Focus moves in on every open and goes
 back on close to what had it at open (past a sheet that handed over to another, as the report
 chooser does), unless the page already moved it out of the sheet.
 Every open `HlmSheet` holds the root `ScrollLock` (`ui/sheet/scroll-lock.ts`) once, so the page
@@ -69,7 +70,7 @@ unlocks only when the last open sheet lets go, whatever order they open and clos
 copy of the definition, so the description is there before the panel opens (a spec reading a host's
 `textContent` sees that copy too). `HlmIconButton` (`<button hlmIconBtn aria-label="…">`, `ui/icon-button/icon-button.ts`) is the bare
 round icon-only button (`size-8`, hover tint, focus ring, always `type="button"`) behind every sheet's "Close"
-button (`hlmSheetHeader`) and `<button app-report-bug-button>` (a host directive there); a consumer `class` (`size-7`, `-mr-1.5`)
+button (`HlmSheet`) and `<button app-report-bug-button>` (a host directive there); a consumer `class` (`size-7`, `-mr-1.5`)
 overrides its defaults through `hlm()`. It needs `aria-label` or `aria-labelledby` and logs a dev-mode
 `console.warn` without one; `hlmBtn size="icon"` stays the bordered/filled form. There is no Helm primitive yet for
 dropdown menu panels, segmented filter chips or dashed empty-state boxes: those stay hand-written class strings

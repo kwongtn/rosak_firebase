@@ -62,18 +62,19 @@ const openers = new WeakMap<Element, HTMLElement>();
  * in the accessibility tree.
  *
  * While open, the panel is a modal dialog (audit F029): `role="dialog"`, `aria-modal`, named by the
- * `hlmSheetTitle` heading, with a Close button in `hlmSheetHeader`. The role and `aria-modal` are
- * dropped while closed, so a hidden sheet never claims to be a modal. The trap's auto-capture moves
- * focus in on every open; on close, focus goes back to whatever had it when the sheet opened, unless
- * the page has already moved it somewhere outside the sheet. Content is never destroyed on close, so
- * drafts in a sheet's form survive closing it.
+ * `hlmSheetTitle` heading, with a Close button over the header's top-right corner. The button comes
+ * last in the DOM (shadcn's order), so auto-capture focuses the first control. The role and
+ * `aria-modal` are dropped while closed, so a hidden sheet never claims to be a modal. The trap's
+ * auto-capture moves focus in on every open; on close, focus goes back to whatever had it when the
+ * sheet opened, unless the page has already moved it somewhere outside the sheet. Content is never
+ * destroyed on close, so drafts in a sheet's form survive closing it.
  *
  * Layering: the scrim is `z-[48]` and the panel `z-50`. The sticky `AppNav` is `z-[45]` (see
  * app-nav.component.ts), so the scrim has to outrank it to dim the nav, and stay under the panel.
  */
 @Component({
   selector: "hlm-sheet",
-  imports: [A11yModule],
+  imports: [A11yModule, HlmIconButton],
   host: {
     "[class.pointer-events-none]": "!open()",
     "(document:keydown.escape)": "onEscape()",
@@ -97,6 +98,26 @@ const openers = new WeakMap<Element, HTMLElement>();
         [attr.aria-labelledby]="_title()?.id ?? null"
       >
         <ng-content />
+        <!-- Last, so the trap's auto-capture lands on the first control, not on Close. -->
+        <button
+          hlmIconBtn
+          class="absolute top-4 right-3.5"
+          aria-label="Close"
+          title="Close"
+          (click)="close()"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            class="size-4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
       </div>
     }
   `,
@@ -195,40 +216,16 @@ export class HlmSheet implements OnDestroy {
 }
 
 /**
- * The sheet's top bar: the title (`hlmSheetTitle`), any controls the consumer adds, and the sheet's
- * own Close button, pinned top-right so it sits where the old per-sheet close buttons did. The right
- * padding keeps the consumer's content clear of it.
+ * The sheet's top bar: the title (`hlmSheetTitle`) and any controls the consumer adds. The sheet's
+ * Close button is pinned over its top-right corner, where the old per-sheet close buttons sat; the
+ * right padding keeps the consumer's content clear of it.
  */
 @Component({
   selector: "[hlmSheetHeader]",
-  imports: [HlmIconButton],
-  template: `
-    <ng-content />
-    <button
-      hlmIconBtn
-      class="absolute top-4 right-3.5"
-      aria-label="Close"
-      title="Close"
-      (click)="sheet.close()"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        class="size-4"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        aria-hidden="true"
-      >
-        <path d="M18 6 6 18M6 6l12 12" />
-      </svg>
-    </button>
-  `,
-  host: { class: "relative border-b p-5 pr-14" },
+  template: "<ng-content />",
+  host: { class: "border-b p-5 pr-14" },
 })
-export class HlmSheetHeader {
-  protected readonly sheet = inject(HlmSheet);
-}
+export class HlmSheetHeader {}
 
 @Component({
   selector: "[hlmSheetBody]",

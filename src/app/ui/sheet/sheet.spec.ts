@@ -209,7 +209,7 @@ describe("HlmSheet as a modal dialog", () => {
   const byTestId = (id: string) => host().querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
   const panel = () => byTestId("inside").parentElement!;
   const closeButton = () =>
-    host().querySelector<HTMLButtonElement>('[hlmSheetHeader] button[aria-label="Close"]');
+    host().querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]');
 
   async function setOpen(open: boolean): Promise<void> {
     fixture.componentInstance.open.set(open);
@@ -236,7 +236,7 @@ describe("HlmSheet as a modal dialog", () => {
     expect(panel().hasAttribute("inert")).toBe(true);
   });
 
-  it("has a Close button in its header that closes it", async () => {
+  it("has a Close button that closes it", async () => {
     await setOpen(true);
     expect(closeButton()).not.toBeNull();
 
@@ -245,6 +245,16 @@ describe("HlmSheet as a modal dialog", () => {
     await fixture.whenStable();
 
     expect(fixture.componentInstance.open()).toBe(false);
+  });
+
+  // The trap's auto-capture focuses the first tabbable element. Close first would pull focus off a
+  // field the form focuses itself (the spotting sheet), and the combobox's deferred blur then shut
+  // the list the rider's next click opened. Last in the DOM, as shadcn's sheet has it.
+  it("puts Close after its content, so opening focuses the first control rather than Close", async () => {
+    await setOpen(true);
+
+    const after = byTestId("inside").compareDocumentPosition(closeButton()!);
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("closes on Escape", async () => {

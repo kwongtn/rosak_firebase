@@ -119,7 +119,11 @@ test("the report chooser hands over to a line sheet, whose Close returns focus t
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect.poll(() => focusInDialog(page)).toBe(true);
 
-  await tabTo(page, '[role="dialog"] button[aria-label="Close"]');
+  // Opening focuses the sheet's first control; Close is last, one Shift+Tab back round the trap.
+  const close = lineSheet.getByRole("button", { name: "Close" });
+  await expect(close).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(close).toBeFocused();
   await page.keyboard.press("Enter");
 
   await expect(lineSheet).toBeHidden();
