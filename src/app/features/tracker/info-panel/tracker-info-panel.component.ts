@@ -118,7 +118,9 @@ function highlightJson(json: string): string {
     >
       <div hlmSheetHeader class="flex items-center justify-between gap-2">
         <h2 hlmSheetTitle class="text-base font-semibold">{{ label() }}</h2>
-        <div class="flex shrink-0 items-center gap-1">
+        <!-- -my-1: fits the 32px button into the title's 24px line, so it centres on the same line
+             as the sheet's Close (top-4); left to grow the row it sat 4px lower. -->
+        <div class="-my-1 flex shrink-0 items-center gap-1">
           <button
             hlmIconBtn
             [attr.aria-label]="fullscreen() ? 'Exit full screen' : 'Full screen'"

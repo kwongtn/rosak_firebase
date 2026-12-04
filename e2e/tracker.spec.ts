@@ -136,6 +136,41 @@ test("an open vehicle popup survives a refresh with its new data, and a closed o
   await expect(popup).toBeHidden();
 });
 
+test("the feed info panel's Full screen button sits on the line of the sheet's Close", async ({
+  page,
+}) => {
+  await page.route(KTMB_FEED, (route) =>
+    route.fulfill({ contentType: "application/x-protobuf", headers: CORS, body: vehicleFeed() }),
+  );
+  await page.route("https://api.mapbox.com/**", (route) =>
+    route.fulfill({ json: { version: 8, sources: {}, layers: [] }, headers: CORS }),
+  );
+  await page.goto("/tracker");
+  const card = page.locator("app-status-card");
+  await card
+    .locator("label")
+    .filter({ hasText: /^KTMB$/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await card.getByRole("button", { name: "KTMB — feed info" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "KTMB" });
+  await expect(dialog).toBeVisible();
+  const middle = (button: string): Promise<number> =>
+    dialog.getByRole("button", { name: button, exact: true }).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.top + box.height / 2;
+    });
+  // Both as a bottom sheet and full screen (where the button turns into Exit full screen).
+  expect(await middle("Full screen")).toBeCloseTo(await middle("Close"), 0);
+  await dialog.getByRole("button", { name: "Full screen", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+  await expect
+    .poll(async () => Math.abs((await middle("Exit full screen")) - (await middle("Close"))))
+    .toBeLessThan(0.5);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 412, height: 839 } });
 
