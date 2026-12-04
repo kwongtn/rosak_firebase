@@ -83,6 +83,12 @@ export class ImageUploadService {
   readonly pendingCount = signal(0);
   readonly totalCount = signal(0);
   readonly percentUploaded = signal(0);
+  /**
+   * Photos of the current run (from a queue that was empty until the queue is empty again) that the
+   * server held for review or refused. Raised before `pendingCount` drops, so a reader that sees the
+   * run end sees it too; the nav then skips "All your photos have been uploaded".
+   */
+  readonly heldOrRefusedCount = signal(0);
 
   constructor() {
     if (!this.isBrowser) {
@@ -101,8 +107,7 @@ export class ImageUploadService {
             file: { file: s.file, toCompress: false, isCompressed: true } satisfies ImageFile,
           })),
         );
-        this.totalCount.update((n) => n + saved.length);
-        this.refreshCounts();
+        this.countAdded(saved.length);
         this.startInterval();
       })
       .catch((err) => {
@@ -115,8 +120,7 @@ export class ImageUploadService {
   addToQueue(relatedId: number | string, file: ImageFile, type: PendingUploadType): void {
     const entry: PendingUpload = { relatedId, file, type };
     this.pendingUploads.push(entry);
-    this.totalCount.update((n) => n + 1);
-    this.refreshCounts();
+    this.countAdded(1);
 
     // Only a photo that is ready is saved: a resumed record is sent as it is, never compressed.
     if (this.isBrowser && (!file.toCompress || file.isCompressed)) {
@@ -169,6 +173,7 @@ export class ImageUploadService {
         );
         if (answer?.status === "AWAITING_REVIEW") {
           held += 1;
+          this.heldOrRefusedCount.update((n) => n + 1);
         }
       } catch (err) {
         // 404: the incident or spotting it was for is gone. 413: nginx refused the size.
@@ -183,6 +188,7 @@ export class ImageUploadService {
         } else {
           tooLarge += 1;
         }
+        this.heldOrRefusedCount.update((n) => n + 1);
       }
       // Sent or refused, the photo is done with.
       this.pendingCount.update((n) => n - 1);
@@ -248,6 +254,15 @@ export class ImageUploadService {
     });
     item.file = { ...item.file, file: clean };
     return clean;
+  }
+
+  /** Counts in photos just put on the queue: on a queue that was empty, they start a new run. */
+  private countAdded(added: number): void {
+    if (this.pendingCount() === 0) {
+      this.heldOrRefusedCount.set(0);
+    }
+    this.totalCount.update((n) => n + added);
+    this.refreshCounts();
   }
 
   private refreshCounts(): void {

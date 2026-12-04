@@ -183,6 +183,9 @@ buttons use them; other components still use raw palette utilities.
   (nginx refused the size) is final: the photo leaves the queue and IndexedDB, and the batch toasts
   "Photo not sent" once per reason. Every other failure (status 0, 401, 403, 5xx, a 400) is sent
   again every second with no limit (audit F045). These toasts are the only messages it shows itself.
+  `heldOrRefusedCount` counts the held and refused photos of the current run (reset when a photo
+  lands on an empty queue, raised before `pendingCount` drops); `<app-nav>` toasts "Uploads
+  complete" when `pendingCount` returns to 0 only if that count is 0.
 - `core/export/`: file downloads of data the page already holds. `csv.util.ts` (`toCsv` is pure and always
   emits a header row; `downloadCsv`) and `json.util.ts` (`downloadJson`) share one contract: the platform
   flag is a parameter and the download is a no-op on the server. Consumers: home's Pro lines widget (CSV),

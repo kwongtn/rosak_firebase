@@ -220,11 +220,12 @@ export class AppNavComponent {
   constructor() {
     // Fires once, on the pending→0 edge, regardless of which page actually queued the
     // upload(s) — this is the one thing mounted everywhere an upload could plausibly still be
-    // running, so it's the natural place to tell the user it's now safe to close the tab.
+    // running, so it's the natural place to tell the user it's now safe to close the tab. Not after
+    // a run where a photo was held for review or refused: the service has toasted those instead.
     let wasUploading = false;
     effect(() => {
       const pending = this.uploads.pendingCount();
-      if (pending === 0 && wasUploading) {
+      if (pending === 0 && wasUploading && this.uploads.heldOrRefusedCount() === 0) {
         this.toast.success(
           "Uploads complete",
           "All your photos have been uploaded — you can close this tab now.",

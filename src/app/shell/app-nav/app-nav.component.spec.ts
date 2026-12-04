@@ -1,4 +1,10 @@
-import { Component, output, provideZonelessChangeDetection, signal } from "@angular/core";
+import {
+  Component,
+  WritableSignal,
+  output,
+  provideZonelessChangeDetection,
+  signal,
+} from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Router, provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,10 +43,14 @@ interface RenderOptions {
 
 describe("AppNavComponent", () => {
   const load = vi.fn<() => Promise<unknown>>();
+  let uploads: { pendingCount: WritableSignal<number>; heldOrRefusedCount: WritableSignal<number> };
+  let toast: { success: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     load.mockReset();
     load.mockResolvedValue({});
+    uploads = { pendingCount: signal(0), heldOrRefusedCount: signal(0) };
+    toast = { success: vi.fn() };
   });
 
   afterEach(() => {
@@ -68,8 +78,8 @@ describe("AppNavComponent", () => {
           provideRouter([{ path: "**", component: TestPage }]),
           // Stubs, not the real services: see compact-nav.component.spec.ts on the shared registry.
           { provide: AuthService, useValue: { isLoggedIn: signal(admin), isAdmin: signal(admin) } },
-          { provide: ImageUploadService, useValue: { pendingCount: signal(0) } },
-          { provide: ToastService, useValue: { success: vi.fn() } },
+          { provide: ImageUploadService, useValue: uploads },
+          { provide: ToastService, useValue: toast },
           { provide: LOAD_TRACKER, useValue: load },
         ],
       })
@@ -203,6 +213,40 @@ describe("AppNavComponent", () => {
       expect(types).toContain("scroll");
       expect(types).not.toContain("resize");
       expect(observed).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the photo uploads finish", () => {
+    /** Runs one upload run in the stub: photos queued, then the queue empties. */
+    async function finishRun(
+      fixture: ComponentFixture<AppNavComponent>,
+      heldOrRefused: number,
+    ): Promise<void> {
+      uploads.pendingCount.set(2);
+      await settle(fixture);
+      // Raised before the queue drops to zero, as the service does.
+      uploads.heldOrRefusedCount.set(heldOrRefused);
+      uploads.pendingCount.set(0);
+      await settle(fixture);
+    }
+
+    it("says every photo is uploaded after a run that sent them all", async () => {
+      const fixture = await renderNav();
+
+      await finishRun(fixture, 0);
+
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Uploads complete",
+        "All your photos have been uploaded — you can close this tab now.",
+      );
+    });
+
+    it("does not say so after a run that held a photo for review or refused one", async () => {
+      const fixture = await renderNav();
+
+      await finishRun(fixture, 1);
+
+      expect(toast.success).not.toHaveBeenCalled();
     });
   });
 

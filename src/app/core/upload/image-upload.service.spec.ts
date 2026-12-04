@@ -581,9 +581,8 @@ describe("ImageUploadService over HTTP", () => {
       );
     }
     await vi.advanceTimersByTimeAsync(1000);
-    const requests = http.match(URL);
-    expect(requests).toHaveLength(names.length);
-    return requests;
+    // With any photo still waiting from before: those are in the batch too.
+    return http.match(URL);
   }
 
   /** Lets the batch finish once its answers are in. */
@@ -710,6 +709,43 @@ describe("ImageUploadService over HTTP", () => {
         ["Photo not sent", "The incident or spotting it was for no longer exists."],
         ["Photo not sent", "The photo is too large."],
       ]);
+    });
+  });
+
+  // The nav reads it to skip "All your photos have been uploaded" after such a run.
+  describe("the count of photos held or refused", () => {
+    it("counts this run's held and refused photos, and starts over with the next run", async () => {
+      const [held, sent, refused] = await send("a.jpg", "b.jpg", "c.jpg");
+      held.flush({ status: "AWAITING_REVIEW" }, created);
+      sent.flush(null, created);
+      refused.flush("Not Found", { status: 404, statusText: "Not Found" });
+      await settle();
+
+      expect(uploads().heldOrRefusedCount()).toBe(2);
+
+      const [next] = await send("d.jpg");
+      expect(uploads().heldOrRefusedCount()).toBe(0);
+      next.flush(null, created);
+      await settle();
+      expect(uploads().heldOrRefusedCount()).toBe(0);
+    });
+
+    it("keeps counting while a photo of the run still waits, whatever is queued meanwhile", async () => {
+      const [held, failed] = await send("a.jpg", "b.jpg");
+      held.flush({ status: "AWAITING_REVIEW" }, created);
+      failed.flush("", { status: 503, statusText: "Service Unavailable" });
+      await settle();
+
+      const requests = await send("c.jpg");
+      expect(requests).toHaveLength(2);
+      const [retried, added] = requests;
+      expect(uploads().heldOrRefusedCount()).toBe(1);
+      retried.flush(null, created);
+      added.flush(null, created);
+      await settle();
+
+      expect(uploads().pendingCount()).toBe(0);
+      expect(uploads().heldOrRefusedCount()).toBe(1);
     });
   });
 });
