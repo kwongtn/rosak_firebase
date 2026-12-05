@@ -2,6 +2,7 @@ import {
   DestroyRef,
   ErrorHandler,
   Injectable,
+  InjectionToken,
   Injector,
   computed,
   effect,
@@ -123,6 +124,18 @@ function whenTrue(read: () => boolean, injector: Injector, timeoutMs: number): P
   });
 }
 
+/**
+ * Sends still on their way, by `clientKey`, resolving to the server's answer or `null` for none.
+ * Root-wide, as each page has its own service: a page opened while a send is out (History tapped
+ * right after a vote, or Back) shows it as sending, not "Not sent".
+ * shortcut: one browser tab. A second tab opened mid-send still says "Not sent" (its Retry reuses
+ * the key, so nothing is doubled); share this through storage if that comes up.
+ */
+const SENDS_IN_FLIGHT = new InjectionToken<Map<string, Promise<AssetReportResult | null>>>(
+  "asset-fault-sends-in-flight",
+  { providedIn: "root", factory: () => new Map() },
+);
+
 /** A unit as anyone may see it: no side, no claim to undo, and both buttons tappable (the server
  *  answers a repeat with "You already reported this"). */
 function withoutViewer(unit: UnitStatus): UnitStatus {
@@ -157,6 +170,9 @@ export class FaultActionsService {
   private readonly errorHandler = inject(ErrorHandler);
   private readonly injector = inject(Injector);
   private readonly isBrowser = injectIsBrowser();
+  private readonly inFlight = inject(SENDS_IN_FLIGHT);
+  /** This page was left: a send still out is followed by whichever page restores it. */
+  private destroyed = false;
 
   private readonly _source = signal<Signal<FaultStation | undefined> | null>(null);
   readonly station = computed(() => this._source()?.() ?? null);
@@ -224,6 +240,8 @@ export class FaultActionsService {
   readonly acted = this._acted.asReadonly();
 
   constructor() {
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => (this.destroyed = true));
     if (!this.isBrowser) return;
     void this.auth.whenReady.then(() => this._authKnown.set(true));
     const tick = setInterval(() => this._now.set(Date.now()), TICK_MS);
@@ -234,7 +252,7 @@ export class FaultActionsService {
       }
     };
     document.addEventListener("visibilitychange", onVisible);
-    inject(DestroyRef).onDestroy(() => {
+    destroyRef.onDestroy(() => {
       clearInterval(tick);
       document.removeEventListener("visibilitychange", onVisible);
     });
@@ -256,14 +274,24 @@ export class FaultActionsService {
       shownFor = uid;
       if (!uid || !station) return;
       const kept = pendingAt(readStorageItem("local", PENDING_SEND_KEY), uid, station.id);
-      untracked(() =>
-        kept.forEach((pending) => {
-          if (!this._rows().has(pending.unitKey)) {
-            this.markActed(pending.unitKey);
-            this.setRow(pending.unitKey, { kind: "not-sent", pending });
-          }
-        }),
-      );
+      untracked(() => kept.forEach((pending) => this.restore(pending)));
+    });
+  }
+
+  /** A kept tap back on screen: still sending while this tab's request is out, else "Not sent". */
+  private restore(pending: PendingSend): void {
+    if (this._rows().has(pending.unitKey)) return;
+    this.markActed(pending.unitKey);
+    const answer = this.inFlight.get(pending.input.clientKey);
+    if (!answer) {
+      this.setRow(pending.unitKey, { kind: "not-sent", pending });
+      return;
+    }
+    this.setRow(pending.unitKey, { kind: "sending", action: pending.kind });
+    // This page may have read the board before the server had the send: read it again either way
+    // (`follow` does after an answer).
+    void this.follow(pending, answer).then((result) => {
+      if (!result && !this.destroyed) this.board.reload();
     });
   }
 
@@ -362,7 +390,8 @@ export class FaultActionsService {
 
   /**
    * Sends one tap. Resolves to the server's answer (already worded on the row), or `null` when it
-   * was not sent: not signed in, or no answer (the row then offers Retry and Discard).
+   * was not sent (not signed in, or no answer: the row then offers Retry and Discard) or when this
+   * page was left before the answer.
    */
   async send(draft: SendDraft, tappedAt = Date.now()): Promise<AssetReportResult | null> {
     const station = this.station();
@@ -377,24 +406,55 @@ export class FaultActionsService {
     // shortcut: without a Firebase uid (the e2e auth override) nothing is kept across a reload.
     if (uid) this.writePending((raw) => withPending(raw, uid, pending));
     this.setRow(draft.unitKey, { kind: "sending", action: draft.kind });
-    let result: AssetReportResult;
-    try {
-      result = await this.write(draft);
-    } catch (err) {
-      this.setRow(draft.unitKey, { kind: "not-sent", pending });
-      this.report(err);
+    return this.follow(pending, this.deliver(pending, uid));
+  }
+
+  /**
+   * The write, seen to its end even after the page that made it is gone: the kept tap is dropped
+   * once the server answers. `null` when it got no answer.
+   */
+  private deliver(pending: PendingSend, uid: string | null): Promise<AssetReportResult | null> {
+    const key = pending.input.clientKey;
+    const answer = this.write(pending)
+      .then(
+        (result) => {
+          if (uid) {
+            this.writePending((raw) =>
+              withoutPending(raw, uid, pending.stationId, pending.unitKey),
+            );
+          }
+          return result;
+        },
+        (err: unknown) => {
+          this.report(err);
+          return null;
+        },
+      )
+      .finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, answer);
+    return answer;
+  }
+
+  /**
+   * Words a send's answer on this page's row and reads the board again: the page that sent it, or
+   * one that restored the tap while it was out. `null` when there is no answer, or this page was
+   * left meanwhile.
+   */
+  private async follow(
+    pending: PendingSend,
+    answer: Promise<AssetReportResult | null>,
+  ): Promise<AssetReportResult | null> {
+    const result = await answer;
+    if (this.destroyed) return null;
+    const { unitKey } = pending;
+    if (!result) {
+      this.setRow(unitKey, { kind: "not-sent", pending });
       return null;
     }
-    if (uid) {
-      this.writePending((raw) => withoutPending(raw, uid, station.id, draft.unitKey));
-    }
-    const earlierAt = this.unit(draft.unitKey)?.myLastEntry?.at ?? null;
-    this.setRow(draft.unitKey, {
-      kind: "message",
-      text: this.resultText(draft, result, earlierAt),
-    });
+    const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
+    this.setRow(unitKey, { kind: "message", text: this.resultText(pending, result, earlierAt) });
     await this.refresh();
-    return result;
+    return this.destroyed ? null : result;
   }
 
   /** Retry of a kept send: the same input and key. The caller asks its question first. */
