@@ -240,6 +240,27 @@ describe("ReportSheetComponent: Not in this list", () => {
     expect(ticked).toEqual(["Not sure"]);
   });
 
+  it("offers the platforms and entrances already listed at the station, plus Other and Not sure", async () => {
+    const withPlaces = [
+      unitStatus({ asset: faultAsset({ id: "a2", platforms: ["2"], entrance: "" }) }),
+      unitStatus({ asset: faultAsset({ id: "a3", platforms: ["10", "1A", "2"], entrance: "B" }) }),
+      unitStatus({ asset: faultAsset({ id: "a4", platforms: [], entrance: "A" }) }),
+    ];
+    await addStep(withPlaces);
+    const labels = (testId: string): string[] =>
+      h.allByTestId(testId).map((input) => textOf(input.closest("label")));
+    expect(labels("add-platform")).toEqual(["1A", "2", "10", "Other", "Not sure"]);
+    expect(labels("add-entrance")).toEqual(["A", "B", "Other", "Not sure"]);
+  });
+
+  it("offers only Other and Not sure where nothing is listed yet", async () => {
+    await addStep([]);
+    const labels = (testId: string): string[] =>
+      h.allByTestId(testId).map((input) => textOf(input.closest("label")));
+    expect(labels("add-platform")).toEqual(["Other", "Not sure"]);
+    expect(labels("add-entrance")).toEqual(["Other", "Not sure"]);
+  });
+
   it("asks the line only at a station with more than one", async () => {
     await addStep();
     expect(h.allByTestId("add-line").map((input) => textOf(input.closest("label")))).toEqual([

@@ -19,6 +19,7 @@ import {
   NOT_SURE,
   OTHER,
   checkAddUnit,
+  listedPlaces,
   toggleChoice,
   type AddUnitField,
   type AddUnitForm,
@@ -43,9 +44,6 @@ const LEVELS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "OTHER", label: "Another level" },
   { value: NOT_SURE, label: "Not sure" },
 ];
-const PLATFORMS = ["1", "2"];
-const ENTRANCES = ["A", "B"];
-
 /** The fields in screen order, for focusing the first one with an error. */
 const ORDER: readonly AddUnitField[] = [
   "kind",
@@ -178,7 +176,7 @@ let nextId = 0;
           <p [id]="ids + '-platforms-error'" [class]="error">{{ errors().platforms }}</p>
         }
         <div class="flex flex-wrap gap-3">
-          @for (choice of platformChoices; track choice.value) {
+          @for (choice of platformChoices(); track choice.value) {
             <label [class]="chip">
               <input
                 type="checkbox"
@@ -217,7 +215,7 @@ let nextId = 0;
           <p [id]="ids + '-entrance-error'" [class]="error">{{ errors().entrance }}</p>
         }
         <div class="flex flex-wrap gap-3">
-          @for (choice of entranceChoices; track choice.value) {
+          @for (choice of entranceChoices(); track choice.value) {
             <label [class]="chip">
               <input
                 type="radio"
@@ -408,16 +406,12 @@ export class AddUnitStepComponent {
     { value: "LIFT", label: "Lift" },
     { value: "ESCALATOR", label: "Escalator" },
   ] as const;
-  protected readonly platformChoices = [
-    ...PLATFORMS.map((value) => ({ value, label: value })),
-    { value: OTHER, label: "Other" },
-    { value: NOT_SURE, label: "Not sure" },
-  ];
-  protected readonly entranceChoices = [
-    ...ENTRANCES.map((value) => ({ value, label: value })),
-    { value: OTHER, label: "Other" },
-    { value: NOT_SURE, label: "Not sure" },
-  ];
+  /** The station's listed platforms and entrances (spec 6.3); "Other" opens a box for the rest. */
+  private readonly places = computed(() =>
+    listedPlaces((this.actions.units() ?? []).map((unit) => unit.asset)),
+  );
+  protected readonly platformChoices = computed(() => withOtherAndNotSure(this.places().platforms));
+  protected readonly entranceChoices = computed(() => withOtherAndNotSure(this.places().entrances));
   protected readonly directions = [
     { value: true, label: "Going up" },
     { value: false, label: "Going down" },
@@ -488,6 +482,14 @@ export class AddUnitStepComponent {
     const group = error?.closest("fieldset, div");
     group?.querySelector<HTMLElement>("input")?.focus();
   }
+}
+
+function withOtherAndNotSure(values: readonly string[]): Array<{ value: string; label: string }> {
+  return [
+    ...values.map((value) => ({ value, label: value })),
+    { value: OTHER, label: "Other" },
+    { value: NOT_SURE, label: "Not sure" },
+  ];
 }
 
 function errorIdOf(field: AddUnitField): string {

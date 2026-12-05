@@ -1,4 +1,4 @@
-import type { AssetKind, NewUnitInput, StationLevel } from "./fault.queries";
+import type { AssetKind, FaultAsset, NewUnitInput, StationLevel } from "./fault.queries";
 
 /** The "Not sure" choice in every group; it clears the group's other choices. */
 export const NOT_SURE = "NOT_SURE";
@@ -60,6 +60,19 @@ export function emptyAddUnit(): AddUnitForm {
     insideGates: null,
     floorLabels: "",
     locationHint: "",
+  };
+}
+
+/** The platforms and entrance letters already listed at the station (spec 6.3), each once, in
+ *  reading order ("1A", "2", "10"). The form offers these, plus "Other" and "Not sure". */
+export function listedPlaces(assets: ReadonlyArray<Pick<FaultAsset, "platforms" | "entrance">>): {
+  platforms: string[];
+  entrances: string[];
+} {
+  const order = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
+  return {
+    platforms: [...new Set(assets.flatMap((asset) => asset.platforms))].sort(order),
+    entrances: [...new Set(assets.map((asset) => asset.entrance).filter(Boolean))].sort(order),
   };
 }
 

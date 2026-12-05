@@ -89,6 +89,7 @@ What riders and moderators of this site report about the station's units (it is 
 - **It works now** asks first (a moderator's send carries the issue's `lastBrokenAt` as shown), and an escalator's **Still broken** asks which problem.
 - **Still broken?** shows over the vote buttons when the open issue's `lastEntryAt` is at least `assetRules.nudgeDaysReported` days old (`nudgeDaysConfirmed` once the issue was ever confirmed), while the viewer can tap either button (`stillBrokenDue` in `status-labels.util.ts`). The unit page gets it from the same row.
 - **Undo** shows on the viewer's latest "broken" or "works" for `assetRules.undoMinutes`.
+- The add-unit form's platform and entrance chips are the ones already listed at the station (`listedPlaces` in `add-unit.util.ts`), plus "Other" (a short box) and "Not sure"; a station with none listed offers only those two.
 - `longDescription` ("how to find it") shows on the page only where two units of a class share a name, and always on the sheet's chosen unit.
 - **Trapped in a lift?** is English only. Its wording needs a safety review before release.
 

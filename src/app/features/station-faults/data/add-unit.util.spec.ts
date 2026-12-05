@@ -4,6 +4,7 @@ import {
   NOT_SURE,
   checkAddUnit,
   emptyAddUnit,
+  listedPlaces,
   toggleChoice,
   type AddUnitForm,
 } from "./add-unit.util";
@@ -211,5 +212,22 @@ describe("checkAddUnit", () => {
     expect(input?.platforms).toHaveLength(8);
     expect(input?.floorLabels).toHaveLength(6);
     expect(input?.locationHint).toHaveLength(120);
+  });
+});
+
+describe("listedPlaces: the platform and entrance choices already at the station (spec 6.3)", () => {
+  it("lists each once, in reading order, skipping units with none", () => {
+    expect(
+      listedPlaces([
+        { platforms: ["2", "10"], entrance: "B" },
+        { platforms: ["1A", "2"], entrance: "" },
+        { platforms: [], entrance: "A" },
+        { platforms: ["2"], entrance: "B" },
+      ]),
+    ).toEqual({ platforms: ["1A", "2", "10"], entrances: ["A", "B"] });
+  });
+
+  it("is empty for a station with no units", () => {
+    expect(listedPlaces([])).toEqual({ platforms: [], entrances: [] });
   });
 });
