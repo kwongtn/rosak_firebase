@@ -66,6 +66,7 @@ import {
   topIssue,
 } from "../data/timeline.util";
 import { GoneSendComponent } from "../gone-send/gone-send.component";
+import { ModeratorToolsComponent } from "../moderation/moderator-tools.component";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
 import { TimelineComponent } from "../timeline/timeline.component";
@@ -105,6 +106,9 @@ const SUMMARY =
  * history are one browser read (`FaultActionsService` bound to this unit), refreshed after the
  * rider's own action and when the tab comes back. A unit not listed at this station answers 404
  * with "That unit is no longer listed." and a link to the station.
+ *
+ * A moderator by that read also gets **More** (spec 7.10; `ModeratorToolsComponent`, loaded
+ * lazily), which stays when the unit goes under it, for the dismissal's **Undo**.
  */
 @Component({
   selector: "app-unit-page",
@@ -124,6 +128,7 @@ const SUMMARY =
     TrappedInLiftComponent,
     UnitRowComponent,
     InfoPopover,
+    ModeratorToolsComponent,
   ],
   providers: [
     FaultActionsService,
@@ -221,46 +226,65 @@ const SUMMARY =
                   Go to {{ station.displayName }}
                 </a>
               </div>
-            } @else {
-              @if (unit(); as unit) {
-                <!-- A failed re-read keeps the last state: it must not pass for the current one. -->
-                @if (actions.board.hasError()) {
-                  <app-retry-banner [resource]="actions.board" [message]="text.notRefreshed" />
-                }
-                @if (!actions.reportingOpen() && !pausedSaidByRow()) {
-                  <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
-                }
-                <app-unit-row
-                  [unit]="rowUnit() ?? unit"
-                  [onPage]="true"
-                  (reportBroken)="openSheet(unit)"
-                >
-                  @if (headline(); as line) {
-                    <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
-                  }
-                  @if (reportCount(); as line) {
-                    <div class="flex flex-wrap items-center gap-x-2">
-                      <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
-                      <app-info-popover
-                        label="These numbers"
-                        ariaLabel="About these numbers"
-                        [content]="tallyInfo"
-                        [link]="methodologyLink"
-                        testId="tally-popover"
-                        data-testid="unit-report-info"
-                      />
-                    </div>
-                  }
-                </app-unit-row>
-              } @else if (actions.board.hasError()) {
-                <app-retry-banner [resource]="actions.board" message="Couldn't load reports." />
-              } @else if (asset()) {
-                <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
-                <p class="text-base" role="status" data-testid="unit-checking">
-                  Checking rider reports…
-                </p>
+            } @else if (unit(); as unit) {
+              <!-- A failed re-read keeps the last state: it must not pass for the current one. -->
+              @if (actions.board.hasError()) {
+                <app-retry-banner [resource]="actions.board" [message]="text.notRefreshed" />
               }
+              @if (!actions.reportingOpen() && !pausedSaidByRow()) {
+                <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
+              }
+              <app-unit-row
+                [unit]="rowUnit() ?? unit"
+                [onPage]="true"
+                (reportBroken)="openSheet(unit)"
+              >
+                @if (headline(); as line) {
+                  <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
+                }
+                @if (reportCount(); as line) {
+                  <div class="flex flex-wrap items-center gap-x-2">
+                    <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
+                    <app-info-popover
+                      label="These numbers"
+                      ariaLabel="About these numbers"
+                      [content]="tallyInfo"
+                      [link]="methodologyLink"
+                      testId="tally-popover"
+                      data-testid="unit-report-info"
+                    />
+                  </div>
+                }
+              </app-unit-row>
+            } @else if (actions.board.hasError()) {
+              <app-retry-banner [resource]="actions.board" message="Couldn't load reports." />
+            } @else if (asset()) {
+              <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
+              <p class="text-base" role="status" data-testid="unit-checking">
+                Checking rider reports…
+              </p>
+            }
 
+            <!-- Why the moderator's controls went; exists before it is said (spec 9.4). -->
+            <p
+              #refusalLine
+              role="status"
+              tabindex="-1"
+              class="text-base font-medium outline-none"
+              [class.sr-only]="!actions.moderationRefusal()"
+              data-testid="mod-refusal"
+            >
+              {{ actions.moderationRefusal() }}
+            </p>
+            @if (actions.isModerator()) {
+              @for (key of moderatedUnit(); track key) {
+                @defer (on immediate) {
+                  <app-moderator-tools [assetId]="key" [issues]="moderatedIssues()" />
+                }
+              }
+            }
+
+            @if (!notListed()) {
               <!-- Spec 7.12, from the identity read: also while reports load or fail. -->
               @if (contactsShown() && operators().length > 0) {
                 <app-operator-contact
@@ -471,6 +495,7 @@ export class UnitPage {
   private readonly row = viewChild(UnitRowComponent);
   private readonly goneMessage = viewChild<ElementRef<HTMLElement>>("goneMessage");
   private readonly stationLink = viewChild<ElementRef<HTMLElement>>("stationLink");
+  private readonly refusalLine = viewChild<ElementRef<HTMLElement>>("refusalLine");
   private readonly earlierSummary = viewChild<ElementRef<HTMLElement>>("earlierSummary");
   private readonly issueSummaries = viewChildren<ElementRef<HTMLElement>>("issueSummary");
 
@@ -531,6 +556,14 @@ export class UnitPage {
     return first && !first.hasNextPage ? first : (this.olderHere()?.pageInfo ?? first);
   });
   protected readonly earlier = computed(() => earlierIssues(this.listed(), this.top()));
+  /** The moderator's part is this unit's own: another unit gets another. */
+  protected readonly moderatedUnit = computed(() => [this.assetId()]);
+  /** Every issue a moderator may have to mark reviewed. */
+  protected readonly moderatedIssues = computed<TimelineIssue[]>(() => {
+    const unit = this.unit();
+    const own = unit ? [...unit.openIssues, ...(unit.lastClosed ? [unit.lastClosed] : [])] : [];
+    return [...own, ...this.listed()];
+  });
   /** The connection has no total, so with more to read the count says "N+". */
   protected readonly olderHidden = computed(() => this.pageInfo()?.hasNextPage === true);
 
@@ -555,6 +588,18 @@ export class UnitPage {
 
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
+    });
+    // A refused moderator's controls go with whatever had the focus: it goes to why.
+    effect(() => {
+      if (!this.actions.moderationRefusal()) return;
+      untracked(() =>
+        afterNextRender(
+          () => {
+            if (focusIsLost()) this.refusalLine()?.nativeElement.focus();
+          },
+          { injector: this.injector },
+        ),
+      );
     });
     // The board knows first when the flag was switched off since it was read (cached HTML, an open
     // page): read it again.
