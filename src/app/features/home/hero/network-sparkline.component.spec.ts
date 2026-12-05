@@ -112,8 +112,8 @@ describe("NetworkSparklineComponent", () => {
     expect(root.querySelectorAll('[data-testid="sparkline-bar"]')).toHaveLength(24);
     const bars = [...root.querySelectorAll<HTMLElement>('[data-testid="sparkline-bar"]')];
     // Counts 1, 2, 3 then twenty-one quiet hours, so the busiest hour is full height and the first is
-    // the scaled-down one.
-    expect(bars[0]?.style.height).toBe("33.33333333333333%");
+    // the scaled-down one. The CSSOM rounds a number as it serializes it, as browsers do.
+    expect(bars[0]?.style.height).toBe("33.3333%");
     expect(bars[2]?.style.height).toBe("100%");
     expect(bars[3]?.style.height).toBe("0%");
     // Hours are named in Malaysia time, and the axis names the window at both ends.
