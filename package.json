@@ -65,7 +65,7 @@
     "clsx": "^2.1.1",
     "compression": "^1.8.2",
     "express": "^5.1.0",
-    "firebase": "^13.1.0",
+    "firebase": "^13.4.0",
     "gtfs-realtime-bindings": "^2.2.0",
     "jszip": "^3.10.1",
     "marked": "^18.0.9",
