@@ -200,7 +200,8 @@ export async function rateLimit(uid: string, env: "staging" | "main"): Promise<v
 }
 
 function parseRequestBody(req: express.Request): Record<string, unknown> {
-  const body = req.body;
+  // express 5 leaves req.body undefined when nothing was parsed; express 4 gave {}.
+  const body = req.body === undefined ? {} : req.body;
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new ValidationError("Request body must be a JSON object");
   }
