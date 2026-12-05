@@ -448,10 +448,14 @@ export class FaultActionsService {
     answer: Promise<AssetReportResult | null>,
   ): Promise<AssetReportResult | null> {
     const result = await answer;
+    // A repeat is worded with the age of the claim it repeats, which a board read before that
+    // claim (a stale page) does not hold: read again first.
+    const repeat = result?.outcome === "ALREADY_SENT";
+    if (repeat && !this.destroyed) await this.refresh();
     if (this.destroyed) return null;
     const { unitKey } = pending;
     // The answer belongs to the account that tapped: whoever looks now sees none of it, and a
-    // "Not sent" stays kept for its owner (spec 9.3).
+    // "Not sent" stays kept for its owner (spec 9.3). Checked after the last wait before wording.
     if ((this.auth.user()?.uid ?? null) !== uid) {
       this.clearRow(unitKey);
       return null;
@@ -460,10 +464,6 @@ export class FaultActionsService {
       this.setRow(unitKey, { kind: "not-sent", pending });
       return null;
     }
-    // A repeat is worded with the age of the claim it repeats, which a board read before that
-    // claim (a stale page) does not hold: read again first.
-    const repeat = result.outcome === "ALREADY_SENT";
-    if (repeat) await this.refresh();
     const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
     this.setRow(unitKey, { kind: "message", text: this.resultText(pending, result, earlierAt) });
     if (!repeat) await this.refresh();

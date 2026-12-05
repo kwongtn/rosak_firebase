@@ -162,4 +162,24 @@ describe("FaultActionsService: the account changes while a send is out", () => {
     expect(localStorage.getItem(PENDING_SEND_KEY)).toContain('"u1"');
     station.leave();
   });
+
+  it("shows nothing to the next viewer when the account changes while a repeat is re-read", async () => {
+    const station = await page();
+    void station.actions.send(station.actions.brokenDraft(UNIT));
+    await settle();
+    op("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: "ALREADY_SENT", entryId: null }) },
+    });
+    await settle();
+    // The read a repeat waits for, before it is worded: the account change replaces it.
+    expect(op("StationBoard").cancelled).toBe(false);
+
+    auth.user.set({ uid: "u2" });
+    await settle();
+    station.read();
+    await settle();
+
+    expect(station.actions.rowState("42")).toBeNull();
+    station.leave();
+  });
 });
