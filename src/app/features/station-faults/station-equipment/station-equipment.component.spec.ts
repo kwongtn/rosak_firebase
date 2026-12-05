@@ -1342,6 +1342,83 @@ describe("StationEquipmentComponent: focus after a row's own button goes (spec 9
   });
 });
 
+describe("StationEquipmentComponent: the answer is brought into view (spec 9.4)", () => {
+  // jsdom has no scrollIntoView: record what it would be asked to show.
+  let shown: Array<[Element, unknown]>;
+  beforeEach(() => {
+    shown = [];
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value(this: Element, options: unknown) {
+        shown.push([this, options]);
+      },
+    });
+  });
+  afterEach(() => Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+
+  const mine = { id: "r:abc", kind: "BROKEN" as const, at: "2026-12-04T18:55:00.000000" };
+  const nearest = { block: "nearest" };
+  const statusOf = (id: string): [Element, unknown] => [inRow(id, "unit-status-line")!, nearest];
+
+  async function answer(op: string, field: string, units: UnitStatus[]): Promise<void> {
+    h.expectOp(op).flush({ data: { [field]: result({ entryId: null }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board(units) });
+    await h.settle();
+  }
+
+  it("shows a vote's answer once it is in", async () => {
+    await open([brokenLift()]);
+    await press(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "BLOCKED", entryId: null }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    expect(textOf(inRow("a1", "unit-status-line"))).toContain("cannot report equipment");
+    expect(shown.at(-1)).toEqual(statusOf("a1"));
+  });
+
+  it("shows an Undo's answer", async () => {
+    await open([brokenLift({ myLastEntry: mine })]);
+    await press(inRow("a1", "undo"));
+    await answer("RetractAssetEntry", "retractAssetEntry", [brokenLift()]);
+
+    expect(shown.at(-1)).toEqual(statusOf("a1"));
+  });
+
+  it("shows a Retry's answer, and Retry and Discard when it is not sent again", async () => {
+    keep({
+      kind: "BROKEN",
+      unitKey: "a1",
+      unitText: "lift KJ: Ticket level to platform 2",
+      assetType: "LIFT",
+      input: { assetId: "a1", issueId: "i1", clientKey: "k-a1" },
+    });
+    await open([brokenLift()]);
+    // A kept send restored with the page scrolls nothing: the rider did not ask for it.
+    expect(shown).toEqual([]);
+
+    await press(inRow("a1", "retry"));
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+
+    // The status line last, so it wins when both do not fit; the buttons first, so they show too.
+    expect(shown).toEqual([[inRow("a1", "retry")!.parentElement!, nearest], statusOf("a1")]);
+  });
+
+  it("leaves the page where it is when the rider has moved elsewhere", async () => {
+    await open([brokenLift(), quietLift]);
+    await press(inRow("a1", "vote-broken"));
+    inRow("a2", "unit-history")!.focus();
+    await answer("ReportAssetProblem", "reportAssetProblem", [brokenLift(), quietLift]);
+
+    expect(shown).toEqual([]);
+  });
+});
+
 describe("StationEquipmentComponent: an answer that arrives after its row is gone", () => {
   // Angular warns (NG0953) when a destroyed component emits.
   let warnings: string[];

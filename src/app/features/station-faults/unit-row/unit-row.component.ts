@@ -327,7 +327,7 @@ let nextId = 0;
       <!-- Retry and Discard wait while a question about the same send is open. -->
       @switch (question() ? null : rowState()?.kind) {
         @case ("not-sent") {
-          <div class="flex flex-wrap gap-3">
+          <div #answerActions class="flex flex-wrap gap-3">
             <button
               hlmBtn
               size="xl"
@@ -350,7 +350,7 @@ let nextId = 0;
           </div>
         }
         @case ("not-signed-in") {
-          <div class="flex flex-col gap-2">
+          <div #answerActions class="flex flex-col gap-2">
             <button
               hlmBtn
               size="xl"
@@ -420,6 +420,8 @@ export class UnitRowComponent {
   private readonly worksButton = viewChild<ElementRef<HTMLElement>>("worksButton");
   private readonly questionText = viewChild<ElementRef<HTMLElement>>("questionText");
   private readonly statusLine = viewChild<ElementRef<HTMLElement>>("statusLine");
+  private readonly answerActions = viewChild<ElementRef<HTMLElement>>("answerActions");
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly nameLine = viewChild<ElementRef<HTMLElement>>("nameLine");
 
   protected readonly question = signal<Question | null>(null);
@@ -624,7 +626,10 @@ export class UnitRowComponent {
 
   protected onUndo(entryId: string): void {
     if (this.busy()) return;
-    void this.actions.undo(this.unit().asset.id, entryId).then(() => this.keepFocus());
+    void this.actions.undo(this.unit().asset.id, entryId).then(() => {
+      this.keepFocus();
+      this.showAnswer();
+    });
   }
 
   protected onRetry(): void {
@@ -662,6 +667,7 @@ export class UnitRowComponent {
       if (this.destroyRef.destroyed) return;
       if (result) this.sent.emit({ kind, result });
       this.keepFocus();
+      this.showAnswer();
     });
   }
 
@@ -686,6 +692,25 @@ export class UnitRowComponent {
     afterNextRender(
       () => {
         if (document.activeElement === document.body) this.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /**
+   * A tap's answer can land under the sticky report bar, or past the end of the sheet: bring it into
+   * view, with its Retry and Discard. A rider who has moved elsewhere is left there.
+   */
+  private showAnswer(): void {
+    if (this.destroyRef.destroyed) return;
+    afterNextRender(
+      () => {
+        const active = document.activeElement;
+        const elsewhere = !!active && active !== document.body && !this.host.contains(active);
+        if (elsewhere || !this.statusText()) return;
+        // jsdom has no scrollIntoView. The status line goes last: it wins when both do not fit.
+        this.answerActions()?.nativeElement.scrollIntoView?.({ block: "nearest" });
+        this.statusLine()?.nativeElement.scrollIntoView?.({ block: "nearest" });
       },
       { injector: this.injector },
     );
