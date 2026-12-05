@@ -247,6 +247,45 @@ describe("a note with a report (the report sheet)", () => {
   });
 });
 
+describe("a note added on the sheet's Sent step", () => {
+  it("is offered for the report just sent, and answered there", async () => {
+    await open();
+    await openSheetOn("a2");
+    await h.click(sheetEl("sheet-send"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ assetId: "a2", entryId: "r:mine" }) },
+    });
+    await h.settle();
+    const claim = (canAdd: boolean): UnitStatus => {
+      const mine = { ...MINE, viewerCanAddNote: canAdd };
+      return unitStatus({
+        ...quietLift,
+        code: "REPORTED_BROKEN",
+        myLastEntry: mine,
+        openIssues: [faultIssue({ mySide: "BROKEN", myLastEntry: mine })],
+      });
+    };
+    await refreshed([brokenLift, claim(true), markedLift]);
+
+    await h.click(sheetEl("add-note"));
+    await type(sheetEl("note-input"), "Doors stay shut");
+    await h.click(sheetEl("send-note"));
+    const write = h.expectOp("AddMyAssetNote");
+    expect((write.request.body as { variables: unknown }).variables).toMatchObject({
+      entryId: "r:mine",
+      note: "Doors stay shut",
+    });
+    write.flush({ data: { addMyAssetNote: result({ entryId: "n:1" }) } });
+    await h.settle();
+    await refreshed([brokenLift, claim(false), markedLift]);
+
+    expect(textOf(sheetEl("sheet-sent-text"))).toBe("Your note is added.");
+    expect(sheetEl("add-note")).toBeNull();
+    // The form had focus and is gone: Done takes it.
+    expect(document.activeElement).toBe(sheetEl("sheet-done"));
+  });
+});
+
 describe("a note added after a vote, from the row voted on", () => {
   it("is offered at once, and sent for that claim", async () => {
     await open([brokenLift]);
