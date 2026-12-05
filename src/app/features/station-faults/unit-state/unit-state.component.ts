@@ -82,7 +82,8 @@ export class UnitStateComponent {
   protected readonly stateClass = computed(() =>
     hlm(
       badgeVariants({ variant: TONE[this.label().tone] }),
-      "items-start justify-start gap-2 rounded-md px-2 py-1 text-base whitespace-normal",
+      // The badge never leaves its card: at 200% text it shrinks, and a long word may break.
+      "min-w-0 shrink items-start justify-start gap-2 rounded-md px-2 py-1 text-base wrap-anywhere whitespace-normal",
     ),
   );
 }

@@ -43,9 +43,10 @@ import {
 import { UnitStateComponent } from "../unit-state/unit-state.component";
 
 /** The 44px buttons; `aria-disabled` keeps a button focusable while it would do nothing. A selected
- *  side stays at full strength while disabled: it says "your vote", so it must stay readable. */
+ *  side stays at full strength while disabled: it says "your vote", so it must stay readable.
+ *  Never narrower than its longest word, so the row wraps them under each other at 200% text. */
 const ACTION =
-  "min-w-0 flex-1 whitespace-normal aria-disabled:cursor-not-allowed [&[aria-disabled=true]:not([aria-pressed=true])]:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+  "min-w-min flex-1 whitespace-normal aria-disabled:cursor-not-allowed [&[aria-disabled=true]:not([aria-pressed=true])]:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
 
 /** An inline question that replaces the buttons until it is answered. */
 type Question =
@@ -113,7 +114,7 @@ let nextId = 0;
                 {{ worksQuestionText() }}
               </p>
               <!-- "Yes" is not where the thumb just tapped: It works now sits on the right. -->
-              <div class="flex max-w-lg gap-3">
+              <div class="flex max-w-lg flex-wrap gap-3">
                 <button
                   hlmBtn
                   size="xl"
@@ -184,7 +185,7 @@ let nextId = 0;
               >
                 {{ text.stillBrokenQuestion }}
               </p>
-              <div class="flex max-w-lg gap-3">
+              <div class="flex max-w-lg flex-wrap gap-3">
                 <button
                   hlmBtn
                   size="xl"
@@ -212,7 +213,7 @@ let nextId = 0;
               @if (askStillBroken()) {
                 <p class="text-base font-medium" data-testid="still-broken-nudge">Still broken?</p>
               }
-              <div class="flex max-w-lg gap-3" data-testid="vote-buttons">
+              <div class="flex max-w-lg flex-wrap gap-3" data-testid="vote-buttons">
                 <button
                   #brokenButton
                   hlmBtn

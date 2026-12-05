@@ -238,6 +238,17 @@ describe("StationEquipmentComponent: the board", () => {
     expect(banner.querySelector('[data-testid="operator-call"]')?.getAttribute("href")).toBe(
       "tel:+60378852585",
     );
+    expect(banner.querySelector("app-operator-contact")?.classList).not.toContain("hidden");
+  });
+
+  it("leaves no empty block in the banner for a line with no known operator", async () => {
+    await open([
+      brokenLift({ asset: faultAsset({ id: "a5", lineId: "99", shortDescription: "Bridge" }) }),
+    ]);
+
+    // Hidden, not only empty: an empty flex item still takes the banner's gap.
+    const block = h.byTestId("lift-banner")!.querySelector("app-operator-contact")!;
+    expect(block.classList).toContain("hidden");
   });
 
   it("has no banner while every lift is quiet", async () => {

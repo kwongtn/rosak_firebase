@@ -20,6 +20,8 @@ import {
   selector: "app-operator-contact",
   imports: [NgIcon, HlmButton],
   providers: [provideIcons({ lucideMessageCircle, lucidePhone })],
+  // With no one to ask, nothing at all: an empty block would still take its parent's flex gap.
+  host: { "[class.hidden]": "mode() === 'ask' && operators().length === 0" },
   template: `
     <div class="flex flex-col gap-2 text-base" data-testid="operator-contact">
       @if (mode() === "tell") {

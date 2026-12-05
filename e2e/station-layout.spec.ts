@@ -1,0 +1,213 @@
+/**
+ * Product spec 9.4 in a real browser, on the station page, its report sheet and a unit page: at
+ * 200% text (the root font size doubled) and down to 320px nothing leaves its button, its badge,
+ * its card or the screen (WCAG 1.4.4, 1.4.10). Also the lift banner's spacing.
+ */
+import type { Locator, Page } from "@playwright/test";
+
+import { loginAs } from "./helpers/auth";
+import { configureMock, expect, routeGraphQLToMock, test } from "./helpers/mock-graphql";
+import {
+  brokenLift,
+  closedTimeline,
+  ESCALATOR,
+  faultAsset,
+  faultIssue,
+  klAgo,
+  openStation,
+  openTimeline,
+  quietLift,
+  reportedLift,
+  row,
+  stationStubs,
+  unitPageStatus,
+  unitStatus,
+  unitStubs,
+  KJ_LIFT,
+} from "./helpers/station";
+
+/** An escalator with a problem: its **Still broken** asks which one, with a long choice. */
+const stoppedEscalator = () =>
+  unitStatus({
+    asset: ESCALATOR,
+    code: "STOPPED_WALKABLE",
+    openIssues: [
+      faultIssue({
+        id: "i5",
+        problem: "STOPPED",
+        openedAt: klAgo(300),
+        confirmedAt: klAgo(240),
+        lastBrokenAt: klAgo(60),
+        lastEntryAt: klAgo(60),
+      }),
+    ],
+    viewerCanSayWorks: true,
+  });
+
+/** The longest state a badge has: a team mark with its date. */
+const teamLift = () =>
+  unitStatus({
+    asset: faultAsset({
+      id: "44",
+      lineId: "4",
+      shortDescription: "KJ: Ticket level to platform 4",
+      platforms: ["4"],
+    }),
+    code: "TEAM_MAINTENANCE",
+    teamMarkedAt: klAgo(20 * 24 * 60),
+  });
+
+const units = () => [brokenLift(), reportedLift(), teamLift(), stoppedEscalator()];
+
+/** Every rem size doubles, as with a rider's own 200% text setting. */
+const setText = (page: Page, percent: number) =>
+  page.addStyleTag({ content: `html { font-size: ${percent}% !important }` });
+
+/**
+ * What sticks out inside `root`: text outside its button or badge, and anything past its card or
+ * the screen's width. Read from the rects of the text itself, because content centred in a box that
+ * is too small spills both ways and never shows in `scrollWidth`.
+ */
+function spills(root: Locator): Promise<string[]> {
+  return root.evaluate((element) => {
+    const screen = document.documentElement.clientWidth;
+    const BOX = "button, a, [data-testid='unit-state']";
+    const CARD =
+      "[data-testid='unit-row'], [data-testid='sheet-pick-unit'], [data-testid='lift-banner']";
+    const found = new Set<string>();
+    const name = (e: Element) =>
+      `"${(e.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40)}"`;
+    const sideways = (r: DOMRect, left: number, right: number) =>
+      r.left < left - 1 || r.right > right + 1;
+    const skipped = (e: Element) => e.closest(".sr-only, [hidden]") !== null;
+
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      const parent = text.parentElement!;
+      if (!text.textContent!.trim() || skipped(parent)) continue;
+      range.selectNodeContents(text);
+      const box = parent.closest(BOX);
+      const boxRect = box?.getBoundingClientRect();
+      const card = parent.closest(CARD)?.getBoundingClientRect();
+      for (const r of range.getClientRects()) {
+        if (r.width === 0) continue;
+        if (sideways(r, 0, screen)) found.add(`text off screen: ${name(parent)}`);
+        if (card && sideways(r, card.left, card.right)) {
+          found.add(`text leaves its card: ${name(parent)}`);
+        }
+        if (
+          boxRect &&
+          (sideways(r, boxRect.left, boxRect.right) ||
+            r.top < boxRect.top - 1 ||
+            r.bottom > boxRect.bottom + 1)
+        ) {
+          found.add(`text spills out of ${name(box!)}`);
+        }
+      }
+    }
+    for (const box of element.querySelectorAll(BOX)) {
+      const r = box.getBoundingClientRect();
+      if (r.width === 0 || skipped(box)) continue;
+      const card = box.parentElement?.closest(CARD)?.getBoundingClientRect();
+      if (sideways(r, 0, screen)) found.add(`box off screen: ${name(box)}`);
+      if (card && sideways(r, card.left, card.right))
+        found.add(`box leaves its card: ${name(box)}`);
+    }
+    return [...found];
+  });
+}
+
+for (const [width, percent] of [
+  [320, 100],
+  [390, 100],
+  [320, 200],
+  [390, 200],
+  [1280, 200],
+]) {
+  test.describe(`at ${width}px with ${percent}% text`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test.beforeEach(async ({ page }) => {
+      await loginAs(page);
+      await routeGraphQLToMock(page);
+    });
+
+    test("the station page's rows, banner and questions stay inside their boxes", async ({
+      page,
+    }) => {
+      await configureMock(
+        stationStubs([...units(), quietLift({ asset: faultAsset({ id: "45" }) })]),
+      );
+      await openStation(page);
+      await setText(page, percent);
+      const content = page.getByTestId("station-equipment");
+
+      expect.soft(await spills(content)).toEqual([]);
+
+      await row(page, "42").getByTestId("vote-works").click();
+      await expect(page.getByTestId("works-question")).toBeVisible();
+      expect.soft(await spills(content), "the works question").toEqual([]);
+      await row(page, "42").getByTestId("works-no").click();
+
+      await row(page, ESCALATOR.id).getByTestId("vote-broken").click();
+      await expect(page.getByTestId("problem-question")).toBeVisible();
+      expect.soft(await spills(content), "the problem question").toEqual([]);
+    });
+
+    test("the report sheet's list stays inside the screen", async ({ page }) => {
+      await configureMock(stationStubs(units()));
+      await openStation(page);
+      await setText(page, percent);
+
+      await page.getByTestId("report-problem").click();
+      await expect(page.getByTestId("sheet-pick")).toBeVisible();
+
+      expect.soft(await spills(page.getByTestId("fault-sheet"))).toEqual([]);
+    });
+
+    test("a unit page, its question and Show older issues stay on screen", async ({ page }) => {
+      const unit = unitPageStatus({
+        asset: KJ_LIFT,
+        code: "BROKEN_CONFIRMED",
+        openIssues: [faultIssue({ lastBrokenAt: klAgo(60), lastEntryAt: klAgo(60) })],
+        viewerCanSayWorks: true,
+      });
+      await configureMock(unitStubs(unit, [openTimeline(), closedTimeline("c1", 30)], true));
+      await page.goto("/station/7/unit/42");
+      await expect(page.getByTestId("vote-buttons")).toBeVisible();
+      await setText(page, percent);
+      const content = page.getByTestId("unit-page");
+
+      await page.getByTestId("earlier-issues").locator("> summary").click();
+      await expect(page.getByTestId("earlier-issues-more")).toBeVisible();
+      expect.soft(await spills(content)).toEqual([]);
+
+      await page.getByTestId("vote-works").click();
+      await expect(page.getByTestId("works-question")).toBeVisible();
+      expect.soft(await spills(content), "the works question").toEqual([]);
+    });
+  });
+}
+
+test("the lift banner leaves no empty gap when no operator is known", async ({ page }) => {
+  await routeGraphQLToMock(page);
+  await configureMock(
+    stationStubs([brokenLift({ asset: faultAsset({ id: "46", lineId: "99" }) })]),
+  );
+  await openStation(page);
+
+  const banner = page.getByTestId("lift-banner");
+  const spare = await banner.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const text = element.firstElementChild!.getBoundingClientRect();
+    return (
+      element.getBoundingClientRect().bottom -
+      text.bottom -
+      parseFloat(style.paddingBottom) -
+      parseFloat(style.borderBottomWidth)
+    );
+  });
+  expect(spare).toBeLessThan(1);
+});
