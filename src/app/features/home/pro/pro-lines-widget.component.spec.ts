@@ -127,8 +127,13 @@ describe("pro-lines-widget.component: ProLinesWidgetComponent", () => {
     vi.restoreAllMocks();
   });
 
-  async function widget(lines: LinePulse[], platform?: string): Promise<HTMLElement> {
+  async function widget(
+    lines: LinePulse[],
+    platform?: string,
+    prepare?: (store: StoreMock) => void,
+  ): Promise<HTMLElement> {
     storeMock = makeStore(lines, history);
+    prepare?.(storeMock);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       imports: [ProLinesWidgetComponent],
@@ -196,6 +201,28 @@ describe("pro-lines-widget.component: ProLinesWidgetComponent", () => {
     // row says "Partial Disruption".
     expect(labels).toContain("Total Disruption");
     expect(labels).toContain("Partial Disruption");
+  });
+
+  // The held value is set before the options exist, as when the view is opened again with filters on.
+  it("shows the status and crowding the store holds, and Any … again once cleared", async () => {
+    const root = await widget([makeLine("kj")], undefined, (store) => {
+      store.proStatusFilter.set("TOTAL_DISRUPTION");
+      store.proPassengerFilter.set("DELAYED");
+    });
+    const status = root.querySelector<HTMLSelectElement>('[data-testid="pro-filter-status"]')!;
+    const crowding = root.querySelector<HTMLSelectElement>('[data-testid="pro-filter-passenger"]')!;
+    expect(status.value).toBe("TOTAL_DISRUPTION");
+    expect(crowding.value).toBe("DELAYED");
+
+    storeMock.proStatusFilter.set(null);
+    storeMock.proPassengerFilter.set(null);
+    TestBed.tick();
+    fixture.detectChanges();
+
+    expect(status.value).toBe("");
+    expect(status.selectedOptions[0]?.textContent?.trim()).toBe("Any status");
+    expect(crowding.value).toBe("");
+    expect(crowding.selectedOptions[0]?.textContent?.trim()).toBe("Any crowding");
   });
 
   it("pushes a status selection into the store, and an empty selection clears it", async () => {

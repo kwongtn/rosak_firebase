@@ -658,6 +658,85 @@ describe("LinkFormComponent", () => {
       expect(late.componentInstance.isReferenceLoading()).toBe(false);
       read.flush(REFERENCE);
     });
+
+    // The held category is set before any option exists, the case a first open produces.
+    describe("the category dropdown", () => {
+      const CATEGORIES = [
+        { id: "C1", name: "Just Reporting" },
+        { id: "9", name: "Signal" },
+      ];
+
+      function categorySelect(late: ComponentFixture<LinkFormComponent>) {
+        const select = (late.nativeElement as HTMLElement).querySelector("select")!;
+        return {
+          value: select.value,
+          text: select.selectedOptions[0]?.textContent?.trim(),
+        };
+      }
+
+      async function answered(categories = CATEGORIES) {
+        const { late, read } = createLate();
+        read.flush({ data: { ...REFERENCE.data, calendarIncidentCategories: categories } });
+        await late.whenStable();
+        return late;
+      }
+
+      /** The categoryIds the last mutation sent. */
+      function sentCategoryIds(): unknown {
+        return requestMock.mock.calls.at(-1)?.[1].input.categoryIds;
+      }
+
+      it("shows and sends the edited row's category, not the first one", async () => {
+        sheet.openEdit(makeLink());
+        const late = await answered();
+
+        expect(categorySelect(late)).toEqual({ value: "9", text: "Signal" });
+        await asTestable(late).submit();
+        expect(sentCategoryIds()).toEqual(["9"]);
+      });
+
+      it("shows a placeholder for a row without a category, and sends none", async () => {
+        sheet.openEdit(makeLink({ categories: [] }));
+        const late = await answered();
+
+        expect(categorySelect(late)).toEqual({ value: "", text: "Select a category" });
+        await asTestable(late).submit();
+        expect(sentCategoryIds()).toEqual([]);
+      });
+
+      it("shows a placeholder, and sends none, when there is no Just Reporting", async () => {
+        sheet.open();
+        const late = await answered([{ id: "9", name: "Signal" }]);
+
+        expect(categorySelect(late)).toEqual({ value: "", text: "Select a category" });
+        asTestable(late).model.set(filledModel());
+        await asTestable(late).submit();
+        expect(sentCategoryIds()).toEqual([]);
+      });
+
+      it("never shows another category over one the list does not hold", async () => {
+        sheet.openEdit(makeLink({ categories: [{ id: "77", name: "Retired" }] }));
+        const late = await answered();
+
+        expect(categorySelect(late)).toEqual({
+          value: "77",
+          text: "Current category (not listed)",
+        });
+        await asTestable(late).submit();
+        expect(sentCategoryIds()).toEqual(["77"]);
+      });
+
+      it("keeps the loading and empty states", async () => {
+        sheet.open();
+        const { late, read } = createLate();
+        expect(categorySelect(late).text).toBe("Loading…");
+
+        read.flush({ data: { ...REFERENCE.data, calendarIncidentCategories: [] } });
+        await late.whenStable();
+
+        expect(categorySelect(late).text).toBe("No categories available.");
+      });
+    });
   });
 
   function makeLink(overrides: Partial<ReturnType<typeof makeLinkBase>> = {}) {

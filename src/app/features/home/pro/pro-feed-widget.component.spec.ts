@@ -108,8 +108,13 @@ describe("pro-feed-widget.component: ProFeedWidgetComponent", () => {
     vi.restoreAllMocks();
   });
 
-  async function widget(links: FeedLink[], lines: LinePulse[] = []): Promise<HTMLElement> {
+  async function widget(
+    links: FeedLink[],
+    lines: LinePulse[] = [],
+    prepare?: (store: StoreMock) => void,
+  ): Promise<HTMLElement> {
     storeMock = makeStore(links, lines);
+    prepare?.(storeMock);
     TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [ProFeedWidgetComponent],
@@ -180,6 +185,43 @@ describe("pro-feed-widget.component: ProFeedWidgetComponent", () => {
     select.dispatchEvent(new Event("change"));
     rerender();
     expect(storeMock.setLineFilter).toHaveBeenLastCalledWith(null);
+  });
+
+  const selectedText = (select: HTMLSelectElement): string =>
+    select.selectedOptions[0]?.textContent?.trim() ?? "";
+  const lineSelect = (root: HTMLElement) =>
+    root.querySelector<HTMLSelectElement>('[data-testid="pro-feed-line"]')!;
+
+  // The held value is set before the options exist, as with a `?line=` link.
+  it("shows the line and source the store holds, and the All … entries once cleared", async () => {
+    const root = await widget([makeLink("a")], [makeLine("L1"), makeLine("L2")], (store) => {
+      store.lineFilter.set("L2");
+      store.feedStatusFilter.set("community");
+    });
+    const source = root.querySelector<HTMLSelectElement>('[data-testid="pro-feed-status"]')!;
+    expect(lineSelect(root).value).toBe("L2");
+    expect(source.value).toBe("community");
+
+    storeMock.lineFilter.set(null);
+    storeMock.feedStatusFilter.set("all");
+    rerender();
+
+    expect(selectedText(lineSelect(root))).toBe("All lines");
+    expect(source.value).toBe("all");
+  });
+
+  // The lines can still be on their way, or the link can name a line that does not exist.
+  it("never shows All lines over a line filter the list does not hold", async () => {
+    const root = await widget([], [], (store) => store.lineFilter.set("L2"));
+    expect(lineSelect(root).value).toBe("L2");
+    expect(selectedText(lineSelect(root))).toBe("Selected line");
+
+    storeMock.lines.set([makeLine("L1"), makeLine("L2")]);
+    rerender();
+
+    expect(lineSelect(root).value).toBe("L2");
+    expect(selectedText(lineSelect(root))).toContain("Line L2");
+    expect(lineSelect(root).options).toHaveLength(3); // "All lines" and the two lines
   });
 
   it("filters provenance CLIENT-side over the resident roots", async () => {

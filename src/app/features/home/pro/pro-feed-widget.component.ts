@@ -75,6 +75,8 @@ const PRO_FEED_EMPTY_COPY = "No links match these filters.";
         <span class="text-muted-foreground text-xs" data-testid="pro-feed-window">Today only</span>
       </div>
 
+      <!-- [selected] per option, never [value] on the select: that is set before @for makes the
+           options, and is not set again, so the first option shows whatever the store holds. -->
       <div class="flex flex-wrap items-end gap-3" data-testid="pro-feed-filters">
         <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <span class="text-muted-foreground">Search</span>
@@ -102,12 +104,18 @@ const PRO_FEED_EMPTY_COPY = "No links match these filters.";
             hlmSelect
             class="w-40"
             data-testid="pro-feed-line"
-            [value]="store.lineFilter() ?? ''"
             (change)="onLineChanged($event)"
           >
-            <option value="">All lines</option>
+            <option value="" [selected]="!store.lineFilter()">All lines</option>
+            <!-- A line held from the URL before the lines load, or one the list does not hold:
+                 never read as "All lines" while the feed is narrowed. -->
+            @if (unlistedLine(); as held) {
+              <option [value]="held" disabled [selected]="true">Selected line</option>
+            }
             @for (line of store.lines(); track line.id) {
-              <option [value]="line.id">{{ line.code }} · {{ line.displayName }}</option>
+              <option [value]="line.id" [selected]="line.id === store.lineFilter()">
+                {{ line.code }} · {{ line.displayName }}
+              </option>
             }
           </select>
         </label>
@@ -118,11 +126,12 @@ const PRO_FEED_EMPTY_COPY = "No links match these filters.";
             hlmSelect
             class="w-40"
             data-testid="pro-feed-status"
-            [value]="store.feedStatusFilter()"
             (change)="onStatusChanged($event)"
           >
             @for (status of _statusFilters; track status) {
-              <option [value]="status">{{ _statusLabel(status) }}</option>
+              <option [value]="status" [selected]="status === store.feedStatusFilter()">
+                {{ _statusLabel(status) }}
+              </option>
             }
           </select>
         </label>
@@ -203,6 +212,12 @@ export class ProFeedWidgetComponent {
       query: this.store.feedSearchQuery(),
     }),
   );
+
+  /** The held line filter when no option stands for it; null otherwise. */
+  protected readonly unlistedLine = computed(() => {
+    const held = this.store.lineFilter();
+    return held && !this.store.lines().some((line) => line.id === held) ? held : null;
+  });
 
   /** Load More is offered only while another page exists and nothing is in flight — the rider feed's
    * own rule, for the same reason: a button that does nothing is worse than an absent one. */

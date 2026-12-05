@@ -89,6 +89,19 @@ export function injectInsidenReferenceOptions(
   };
 }
 
+/**
+ * The text of the category dropdown's placeholder, for a held value that no option stands for; null
+ * when an option does. Without one, the browser would show the first category while the form sends
+ * something else (nothing, or the row's own unlisted category).
+ */
+export function categoryPlaceholderFor(
+  options: readonly AssetMultiSelectOption[],
+  heldId: string | null,
+): string | null {
+  if (heldId === null) return "Select a category";
+  return options.some((option) => option.id === heldId) ? null : "Current category (not listed)";
+}
+
 /** Id of "Just Reporting" among the category options; null until they load. */
 export function defaultCategoryId(options: readonly AssetMultiSelectOption[]): string | null {
   return options.find((option) => option.label === DEFAULT_CATEGORY_NAME)?.id ?? null;

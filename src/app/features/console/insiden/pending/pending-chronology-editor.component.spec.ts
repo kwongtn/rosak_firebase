@@ -57,6 +57,20 @@ describe("PendingChronologyEditorComponent", () => {
     ]);
   });
 
+  it("shows each entry's own indicator on its first render, not the first option", () => {
+    const editor = TestBed.createComponent(PendingChronologyEditorComponent);
+    editor.componentRef.setInput("chronologies", [
+      { ...DRAFT, indicator: "BLUE" },
+      { ...DRAFT, key: 8, indicator: "GRAY" },
+    ]);
+    editor.componentRef.setInput("extractStates", new Map());
+    editor.componentRef.setInput("isSummarizing", false);
+    editor.detectChanges();
+
+    const selects = (editor.nativeElement as HTMLElement).querySelectorAll("select");
+    expect([...selects].map((select) => select.value)).toEqual(["BLUE", "GRAY"]);
+  });
+
   it("says under an entry's time that it is Malaysia time, as the public form does", () => {
     const hint = root.querySelector('[data-testid="kl-time-hint"]');
 

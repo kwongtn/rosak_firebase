@@ -104,13 +104,15 @@
         <select
           hlmSelect
           [disabled]="isExtracting(chronology.key)"
-          [value]="chronology.indicator"
           (change)="
             patch.emit({ key: chronology.key, field: 'indicator', value: eventValue($event) })
           "
         >
+          <!-- [selected] per option: [value] on the select would be set before the options exist. -->
           @for (indicator of indicators; track indicator) {
-            <option [value]="indicator">{{ indicator }}</option>
+            <option [value]="indicator" [selected]="indicator === chronology.indicator">
+              {{ indicator }}
+            </option>
           }
         </select>
         <div class="flex flex-col gap-1">

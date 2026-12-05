@@ -45,6 +45,7 @@ import {
 import { IncidentAiService } from "../data/incident-ai.service";
 import { IncidentSheetService } from "../data/incident-sheet.service";
 import {
+  categoryPlaceholderFor,
   defaultCategoryId,
   injectDefaultCategory,
   injectInsidenReferenceOptions,
@@ -216,6 +217,9 @@ export class IncidentFormComponent {
     const id = this.selectedCategoryId();
     return id ? [id] : [];
   });
+  protected readonly categoryPlaceholder = computed(() =>
+    categoryPlaceholderFor(this.categoryOptions(), this.selectedCategoryId()),
+  );
 
   /** The loaded lines and stations as the extraction matcher wants them; `null` until the reference
    * read has succeeded, so a fill that runs before then skips matching rather than reporting

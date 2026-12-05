@@ -25,6 +25,7 @@ import {
   SubmitSocialMediaLinkVars,
 } from "../data/insiden.queries";
 import {
+  categoryPlaceholderFor,
   defaultCategoryId,
   injectDefaultCategory,
   injectInsidenReferenceOptions,
@@ -204,18 +205,24 @@ const linkFormSchema = schema<LinkFormModel>((f) => {
 
           <label class="flex flex-col gap-1.5 text-sm">
             Categories
-            <select
-              hlmSelect
-              [value]="selectedCategoryId() ?? ''"
-              (change)="_onCategoryChange($event)"
-            >
+            <!-- [selected] per option, never [value] on the select: that is set before the options
+                 exist, and is not set again, so the first category showed. A lone disabled option
+                 needs it too, or the select stays blank. -->
+            <select hlmSelect (change)="_onCategoryChange($event)">
               @if (referenceResource.isLoading()) {
-                <option value="" disabled>Loading…</option>
+                <option value="" disabled [selected]="true">Loading…</option>
               } @else if (categoryOptions().length === 0) {
-                <option value="" disabled>No categories available.</option>
+                <option value="" disabled [selected]="true">No categories available.</option>
               } @else {
+                @if (categoryPlaceholder(); as placeholder) {
+                  <option [value]="selectedCategoryId() ?? ''" disabled [selected]="true">
+                    {{ placeholder }}
+                  </option>
+                }
                 @for (category of categoryOptions(); track category.id) {
-                  <option [value]="category.id">{{ category.label }}</option>
+                  <option [value]="category.id" [selected]="category.id === selectedCategoryId()">
+                    {{ category.label }}
+                  </option>
                 }
               }
             </select>
@@ -270,6 +277,9 @@ export class LinkFormComponent {
     const id = this.selectedCategoryId();
     return id ? [id] : [];
   });
+  protected readonly categoryPlaceholder = computed(() =>
+    categoryPlaceholderFor(this.categoryOptions(), this.selectedCategoryId()),
+  );
 
   /** True while the first reference read is in flight (a create-mode submit now would drop the
    * default line and category, which only land with it). Edit mode hydrates from the edit target and

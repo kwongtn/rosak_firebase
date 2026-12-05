@@ -80,4 +80,78 @@ describe("LinksFilterBarComponent", () => {
     expect(from).toHaveBeenCalledWith("2026-10-01");
     expect(to).toHaveBeenCalledWith("2026-10-31");
   });
+
+  describe("held values", () => {
+    const two = (prefix: string) => [
+      { id: `${prefix}1`, label: `${prefix} one`, name: `${prefix} one` },
+      { id: `${prefix}2`, label: `${prefix} two`, name: `${prefix} two` },
+    ];
+    /** Category, line, vehicle and station, in template order. */
+    const ALL = ["All categories", "All lines", "All vehicles", "All stations"];
+
+    /** A new bar whose values are set before its first render, so before the options exist. */
+    function render(held: [string, string, string, string]) {
+      const bar = TestBed.createComponent(LinksFilterBarComponent);
+      bar.componentRef.setInput("categories", two("c"));
+      bar.componentRef.setInput("lineOptions", two("l"));
+      bar.componentRef.setInput("filterVehicleOptions", two("v"));
+      bar.componentRef.setInput("filterStationOptions", two("s"));
+      const hold = (values: [string, string, string, string]) => {
+        const [category, line, vehicle, station] = values;
+        bar.componentRef.setInput("categoryId", category);
+        bar.componentRef.setInput("filterLineId", line);
+        bar.componentRef.setInput("filterVehicleId", vehicle);
+        bar.componentRef.setInput("filterStationId", station);
+        bar.detectChanges();
+      };
+      hold(held);
+      const selects = () => {
+        const all = (bar.nativeElement as HTMLElement).querySelectorAll("select");
+        return [all[0], all[3], all[4], all[5]];
+      };
+      return {
+        hold,
+        values: () => selects().map((select) => select.value),
+        texts: () => selects().map((select) => select.selectedOptions[0]?.textContent?.trim()),
+        selects,
+      };
+    }
+
+    it("shows each value it holds, not the first option", () => {
+      const bar = render(["c2", "l2", "v2", "s2"]);
+
+      expect(bar.values()).toEqual(["c2", "l2", "v2", "s2"]);
+    });
+
+    it("shows All … for an empty value, also after a reset", () => {
+      const bar = render(["", "", "", ""]);
+      expect(bar.texts()).toEqual(ALL);
+
+      bar.hold(["c2", "l2", "v2", "s2"]);
+      bar.hold(["", "", "", ""]);
+
+      expect(bar.texts()).toEqual(ALL);
+      expect(bar.values()).toEqual(["", "", "", ""]);
+    });
+
+    // A rider's own pick, then Reset: the browser's selection must follow the value back.
+    it("shows All … after a reset that follows a pick made in the browser", () => {
+      const bar = render(["", "", "", ""]);
+      const [category] = bar.selects();
+      category.value = "c2";
+      category.dispatchEvent(new Event("change"));
+      bar.hold(["c2", "", "", ""]);
+
+      bar.hold(["", "", "", ""]);
+
+      expect(bar.texts()[0]).toBe("All categories");
+    });
+
+    it("never shows All … over a value that no option holds", () => {
+      const bar = render(["c9", "l9", "v9", "s9"]);
+
+      expect(bar.values()).toEqual(["c9", "l9", "v9", "s9"]);
+      expect(bar.texts()).toEqual(["Not listed", "Not listed", "Not listed", "Not listed"]);
+    });
+  });
 });

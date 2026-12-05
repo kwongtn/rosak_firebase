@@ -666,6 +666,116 @@ describe("IncidentFormComponent", () => {
     expect(component.chronologies()).toEqual([]);
   });
 
+  // The held values are set before any option exists, the case a first open produces.
+  describe("dropdowns on a first open", () => {
+    const CATEGORIES = [
+      { id: "C1", name: "Just Reporting" },
+      { id: "C2", name: "Signalling" },
+    ];
+
+    /** A new module, so the reference read is unanswered when the form is created. */
+    async function coldForm(open: () => void, categories = CATEGORIES) {
+      TestBed.resetTestingModule();
+      await configureTestingModule();
+      sheet = TestBed.inject(IncidentSheetService);
+      httpMock = TestBed.inject(HttpTestingController);
+      open();
+      fixture = TestBed.createComponent(IncidentFormComponent);
+      fixture.detectChanges();
+      const read = httpMock.expectOne((r) => r.method === "POST");
+      const loadingText = selectedText(categorySelect());
+      read.flush({
+        data: { lines: [], stations: [], calendarIncidentCategories: categories },
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return { component: asTestable(fixture), loadingText };
+    }
+
+    function selectLabelled(name: string): HTMLSelectElement {
+      const label = [...(fixture.nativeElement as HTMLElement).querySelectorAll("label")].find(
+        (candidate) => candidate.textContent?.trim().startsWith(name),
+      );
+      return label!.querySelector("select")!;
+    }
+    const categorySelect = () => selectLabelled("Categories");
+    const selectedText = (select: HTMLSelectElement) =>
+      select.selectedOptions[0]?.textContent?.trim();
+    const sentCategoryIds = () => {
+      const [, vars] = requestMock.mock.calls[0];
+      return (vars.input ?? vars.data).categoryIds;
+    };
+    const editing = (categories: CalendarIncident["categories"]) => () =>
+      sheet.open(incidentFixture({ categories }));
+
+    beforeEach(() => {
+      requestMock.mockResolvedValue({ updateCalendarIncident: { ok: true, id: null } });
+    });
+
+    it("shows and sends the edited row's category, not the first one", async () => {
+      const { component, loadingText } = await coldForm(
+        editing([{ id: "C2", name: "Signalling" }]),
+      );
+
+      expect(loadingText).toBe("Loading…");
+      expect(categorySelect().value).toBe("C2");
+      await component.submit();
+      expect(sentCategoryIds()).toEqual(["C2"]);
+    });
+
+    it("shows a placeholder for a row without a category, and sends none", async () => {
+      const { component } = await coldForm(editing([]));
+
+      expect(categorySelect().value).toBe("");
+      expect(selectedText(categorySelect())).toBe("Select a category");
+      await component.submit();
+      expect(sentCategoryIds()).toEqual([]);
+    });
+
+    it("shows a placeholder, and sends none, when there is no Just Reporting", async () => {
+      requestMock.mockResolvedValue({ createCalendarIncident: { ok: true, id: 42 } });
+      authMocks.isAdmin.mockReturnValue(true);
+      const { component } = await coldForm(() => sheet.open(), [CATEGORIES[1]]);
+
+      expect(categorySelect().value).toBe("");
+      expect(selectedText(categorySelect())).toBe("Select a category");
+      component.model.set(filledModel());
+      await component.submit();
+      expect(sentCategoryIds()).toEqual([]);
+    });
+
+    it("never shows another category over one the list does not hold", async () => {
+      const { component } = await coldForm(editing([{ id: "C9", name: "Retired" }]));
+
+      expect(categorySelect().value).toBe("C9");
+      expect(selectedText(categorySelect())).toBe("Current category (not listed)");
+      await component.submit();
+      expect(sentCategoryIds()).toEqual(["C9"]);
+    });
+
+    it("keeps the empty state", async () => {
+      await coldForm(() => sheet.open(), []);
+
+      expect(selectedText(categorySelect())).toBe("No categories available.");
+    });
+
+    it("shows each chronology entry's own indicator", async () => {
+      await coldForm(() => sheet.open(incidentFixture()));
+
+      const selects = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLSelectElement>(
+        '[data-testid="chronology-row"] select',
+      );
+      expect([...selects].map((select) => select.value)).toEqual(["GREEN", "RED"]);
+    });
+
+    // Signal Forms' own select binding: checked here, not changed.
+    it("shows the edited row's severity", async () => {
+      await coldForm(() => sheet.open(incidentFixture({ severity: "MINOR" })));
+
+      expect(selectLabelled("Severity").value).toBe("MINOR");
+    });
+  });
+
   describe("chronology entries", () => {
     const host = () => fixture.nativeElement as HTMLElement;
 

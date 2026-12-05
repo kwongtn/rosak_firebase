@@ -54,6 +54,11 @@ export class LinksFilterBarComponent {
   protected readonly visibilityFilterLabel = VISIBILITY_LABEL;
   protected readonly eventValue = eventValue;
 
+  /** True when a held filter value names none of its select's options. */
+  protected isUnlisted(held: string, options: readonly { id: string }[]): boolean {
+    return held !== "" && !options.some((option) => option.id === held);
+  }
+
   // The <option> values in the template are exactly the members of these two unions, so the
   // select can only report one of them.
   protected onCompletedChange(event: Event): void {

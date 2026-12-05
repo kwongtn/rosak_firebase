@@ -215,18 +215,24 @@
 
           <label class="flex flex-col gap-1.5 text-sm">
             Categories
-            <select
-              hlmSelect
-              [value]="selectedCategoryId() ?? ''"
-              (change)="onCategoryChange($event)"
-            >
+            <!-- [selected] per option, never [value] on the select: that is set before the options
+                 exist, and is not set again, so the first category showed. A lone disabled option
+                 needs it too, or the select stays blank. -->
+            <select hlmSelect (change)="onCategoryChange($event)">
               @if (referenceResource.isLoading()) {
-                <option value="" disabled>Loading…</option>
+                <option value="" disabled [selected]="true">Loading…</option>
               } @else if (categoryOptions().length === 0) {
-                <option value="" disabled>No categories available.</option>
+                <option value="" disabled [selected]="true">No categories available.</option>
               } @else {
+                @if (categoryPlaceholder(); as placeholder) {
+                  <option [value]="selectedCategoryId() ?? ''" disabled [selected]="true">
+                    {{ placeholder }}
+                  </option>
+                }
                 @for (category of categoryOptions(); track category.id) {
-                  <option [value]="category.id">{{ category.label }}</option>
+                  <option [value]="category.id" [selected]="category.id === selectedCategoryId()">
+                    {{ category.label }}
+                  </option>
                 }
               }
             </select>
@@ -375,11 +381,13 @@
                     hlmSelect
                     class="md:w-36 md:shrink-0"
                     [disabled]="isExtracting(chronology.key)"
-                    [value]="chronology.indicator"
                     (change)="setChronologyIndicator(chronology.key, $event)"
                   >
+                    <!-- [selected] per option: [value] on the select would be set too early. -->
                     @for (indicator of indicators; track indicator) {
-                      <option [value]="indicator">{{ indicatorLabel(indicator) }}</option>
+                      <option [value]="indicator" [selected]="indicator === chronology.indicator">
+                        {{ indicatorLabel(indicator) }}
+                      </option>
                     }
                   </select>
                   <div class="flex min-w-0 flex-1 flex-col gap-1">

@@ -124,6 +124,8 @@ const EXPORT_FILENAME = "mlptf-line-service-day-history.csv";
            blank option a reader has to guess at. Native selects and a checkbox, not custom widgets:
            the OS picker is more accessible and more mobile-friendly for a closed enum, which is the
            same reasoning the native-select wrapper in src/app/ui/select records. -->
+      <!-- [selected] per option, never [value] on the select: that is set before @for makes the
+           options, and is not set again, so the first option shows whatever the store holds. -->
       <div class="flex flex-wrap items-end gap-4" data-testid="pro-lines-filters">
         <label class="flex min-w-0 flex-col gap-1 text-xs">
           <span class="text-muted-foreground">Status</span>
@@ -131,12 +133,13 @@ const EXPORT_FILENAME = "mlptf-line-service-day-history.csv";
             hlmSelect
             class="w-40"
             data-testid="pro-filter-status"
-            [value]="store.proStatusFilter() ?? ''"
             (change)="onStatusChanged($event)"
           >
-            <option value="">Any status</option>
+            <option value="" [selected]="!store.proStatusFilter()">Any status</option>
             @for (status of _statuses; track status) {
-              <option [value]="status">{{ _statusLabel(status) }}</option>
+              <option [value]="status" [selected]="status === store.proStatusFilter()">
+                {{ _statusLabel(status) }}
+              </option>
             }
           </select>
         </label>
@@ -147,12 +150,13 @@ const EXPORT_FILENAME = "mlptf-line-service-day-history.csv";
             hlmSelect
             class="w-40"
             data-testid="pro-filter-passenger"
-            [value]="store.proPassengerFilter() ?? ''"
             (change)="onPassengerChanged($event)"
           >
-            <option value="">Any crowding</option>
+            <option value="" [selected]="!store.proPassengerFilter()">Any crowding</option>
             @for (status of _passengerStatuses; track status) {
-              <option [value]="status">{{ _passengerLabel(status) }}</option>
+              <option [value]="status" [selected]="status === store.proPassengerFilter()">
+                {{ _passengerLabel(status) }}
+              </option>
             }
           </select>
         </label>

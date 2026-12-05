@@ -10,12 +10,22 @@
     />
   </label>
 
+  <!--
+    Selects with options from @for take [selected] per option, never [value] on the select: that is
+    set before @for makes the options, and is not set again, so the first option showed. A held value
+    that no option stands for gets a disabled "Not listed" option, never a false "All …".
+  -->
   <label class="flex flex-col gap-1.5 text-sm">
     Category
-    <select hlmSelect [value]="categoryId()" (change)="categoryChange.emit(eventValue($event))">
-      <option value="">All categories</option>
+    <select hlmSelect (change)="categoryChange.emit(eventValue($event))">
+      <option value="" [selected]="!categoryId()">All categories</option>
+      @if (isUnlisted(categoryId(), categories())) {
+        <option [value]="categoryId()" disabled [selected]="true">Not listed</option>
+      }
       @for (category of categories(); track category.id) {
-        <option [value]="category.id">{{ category.name }}</option>
+        <option [value]="category.id" [selected]="category.id === categoryId()">
+          {{ category.name }}
+        </option>
       }
     </select>
   </label>
@@ -45,38 +55,43 @@
 
   <label class="flex flex-col gap-1.5 text-sm">
     Line
-    <select hlmSelect [value]="filterLineId()" (change)="filterLineChange.emit(eventValue($event))">
-      <option value="">All lines</option>
+    <select hlmSelect (change)="filterLineChange.emit(eventValue($event))">
+      <option value="" [selected]="!filterLineId()">All lines</option>
+      @if (isUnlisted(filterLineId(), lineOptions())) {
+        <option [value]="filterLineId()" disabled [selected]="true">Not listed</option>
+      }
       @for (line of lineOptions(); track line.id) {
-        <option [value]="line.id">{{ line.label }}</option>
+        <option [value]="line.id" [selected]="line.id === filterLineId()">{{ line.label }}</option>
       }
     </select>
   </label>
 
   <label class="flex flex-col gap-1.5 text-sm">
     Vehicle
-    <select
-      hlmSelect
-      [value]="filterVehicleId()"
-      (change)="filterVehicleChange.emit(eventValue($event))"
-    >
-      <option value="">All vehicles</option>
+    <select hlmSelect (change)="filterVehicleChange.emit(eventValue($event))">
+      <option value="" [selected]="!filterVehicleId()">All vehicles</option>
+      @if (isUnlisted(filterVehicleId(), filterVehicleOptions())) {
+        <option [value]="filterVehicleId()" disabled [selected]="true">Not listed</option>
+      }
       @for (vehicle of filterVehicleOptions(); track vehicle.id) {
-        <option [value]="vehicle.id">{{ vehicle.label }}</option>
+        <option [value]="vehicle.id" [selected]="vehicle.id === filterVehicleId()">
+          {{ vehicle.label }}
+        </option>
       }
     </select>
   </label>
 
   <label class="flex flex-col gap-1.5 text-sm">
     Station
-    <select
-      hlmSelect
-      [value]="filterStationId()"
-      (change)="filterStationChange.emit(eventValue($event))"
-    >
-      <option value="">All stations</option>
+    <select hlmSelect (change)="filterStationChange.emit(eventValue($event))">
+      <option value="" [selected]="!filterStationId()">All stations</option>
+      @if (isUnlisted(filterStationId(), filterStationOptions())) {
+        <option [value]="filterStationId()" disabled [selected]="true">Not listed</option>
+      }
       @for (station of filterStationOptions(); track station.id) {
-        <option [value]="station.id">{{ station.label }}</option>
+        <option [value]="station.id" [selected]="station.id === filterStationId()">
+          {{ station.label }}
+        </option>
       }
     </select>
   </label>
