@@ -272,39 +272,40 @@ describe("AuthService on Firebase Auth", () => {
       },
     );
 
-    it("resolves to undefined without a toast when the rider closes the popup", async () => {
+    it.each([
+      // The rider closed the popup, or a second tap replaced it with another one.
+      ["auth/popup-closed-by-user"],
+      ["auth/cancelled-popup-request"],
+    ])("resolves to undefined, saying and reporting nothing, on %s", async (code) => {
       const service = TestBed.inject(AuthService);
-      sdk.signInWithPopup.mockRejectedValue(
-        firebaseError("auth/popup-closed-by-user", "Firebase: Error (auth/popup-closed-by-user)."),
-      );
+      sdk.signInWithPopup.mockRejectedValue(firebaseError(code, `Firebase: Error (${code}).`));
 
       await expect(service.login()).resolves.toBeUndefined();
 
       expect(toast.error).not.toHaveBeenCalled();
+      expect(handleError).not.toHaveBeenCalled();
     });
 
-    it("toasts any other failure, with the error's own message, and resolves to undefined", async () => {
-      const service = TestBed.inject(AuthService);
-      sdk.signInWithPopup.mockRejectedValue(
-        firebaseError("auth/popup-blocked", "Firebase: Error (auth/popup-blocked)."),
-      );
+    it.each([
+      [firebaseError("auth/popup-blocked", "Firebase: Error (auth/popup-blocked).")],
+      [firebaseError("auth/network-request-failed", "Firebase: Error (auth/network).")],
+      ["nope"],
+    ])(
+      "says what to do in plain words, keeps the error for Sentry and resolves to undefined, on %s",
+      async (failure) => {
+        const service = TestBed.inject(AuthService);
+        sdk.signInWithPopup.mockRejectedValue(failure);
 
-      await expect(service.login()).resolves.toBeUndefined();
+        await expect(service.login()).resolves.toBeUndefined();
 
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-        "Login failed",
-        "Firebase: Error (auth/popup-blocked).",
-      );
-    });
-
-    it("toasts an error that is not an Error as unknown", async () => {
-      const service = TestBed.inject(AuthService);
-      sdk.signInWithPopup.mockRejectedValue("nope");
-
-      await service.login();
-
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Login failed", "Unknown error");
-    });
+        // Never Firebase's own words: spec 7.3 has the in-app browser sentence.
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+          "Couldn't sign you in",
+          "Please try again. Inside Telegram or WhatsApp? Copy the link and open it in your browser.",
+        );
+        expect(handleError).toHaveBeenCalledExactlyOnceWith(failure);
+      },
+    );
   });
 
   describe("logout and the ID token", () => {

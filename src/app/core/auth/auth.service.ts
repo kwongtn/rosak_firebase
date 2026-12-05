@@ -121,8 +121,8 @@ export class AuthService {
   }
 
   /** Google-popup sign-in — the only login method the current app offers. Resolves to
-   * `undefined` (after toasting the reason) rather than rejecting on failure — every call site
-   * is a fire-and-forget button click, none of them await a result. No success toast: the
+   * `undefined` rather than rejecting on failure, after toasting what the rider can do (nothing
+   * for a closed popup): no call site needs its own error handling. No success toast: the
    * avatar expanding into "Welcome back, NAME" is itself the confirmation that login worked. */
   async login(): Promise<User | undefined> {
     if (!this.auth) {
@@ -137,12 +137,18 @@ export class AuthService {
       }
       return result.user;
     } catch (err) {
-      // Closing the popup without signing in rejects with auth/popup-closed-by-user —
-      // routine, not worth an error toast for what's really just "changed their mind."
-      if (err instanceof Error && "code" in err && err.code === "auth/popup-closed-by-user") {
+      // Closing the popup (changed their mind), or a second tap opening another one, is routine.
+      const code = err instanceof Error && "code" in err ? err.code : undefined;
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
         return undefined;
       }
-      this.toast.error("Login failed", err instanceof Error ? err.message : "Unknown error");
+      // Firebase's own words are for Sentry; the rider reads what to do (spec 7.3's wording for
+      // the in-app browsers Google refuses to run in).
+      this.errorHandler.handleError(err);
+      this.toast.error(
+        "Couldn't sign you in",
+        "Please try again. Inside Telegram or WhatsApp? Copy the link and open it in your browser.",
+      );
       return undefined;
     }
   }
