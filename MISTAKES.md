@@ -11,6 +11,41 @@
 
 ---
 
+## [2026-12-05] station-faults: A confirm button landed under the thumb once the buttons stacked
+
+**Problem**: With large text, "Yes, it works" appeared where **It works now** was just tapped; in the sheet, a board re-read could also swap the two answers while the question was open.
+**Root Cause**: The order was reasoned for buttons side by side, and computed from live data.
+**Fix**: "No" is the upper answer when they stack and the answers stack no later than the votes (`daef1ce7`; the sheet case `a260ff8a`). The order is decided when the question opens (`98d65b91`).
+**Prevention**: Test a two-tap confirm at 280 to 390 px with 130 to 200% text (`expectYesClearOfThumb` in `e2e/station-layout.spec.ts`), and keep a confirm's button order fixed while it is on screen.
+
+## [2026-12-05] station-faults: A failed re-read left old states looking current
+
+**Problem**: A broken lift could keep reading as working, with no warning.
+**Root Cause**: `graphqlResource()` keeps the last data on failure; the loaded branch never read `hasError()`.
+**Fix**: Retry banner above the kept states (`ab2a1d4b`).
+**Prevention**: A view that renders resource data also renders its error.
+
+## [2026-12-05] station-faults: An answer was off screen or unannounced
+
+**Problem**: A tap seemed to do nothing: the answer was under the sticky bar, above the sheet's **Send**, or gone with its row.
+**Root Cause**: Focus stays on the tapped control, and the row's live region leaves with the row.
+**Fix**: Bring the status line into view; say "unit gone" from a region outside the list (`b221676f`, `8120013c`, `64e4669f`).
+**Prevention**: For each async answer, check where it shows, and what says it if its row goes.
+
+## [2026-12-05] station-faults: Per-viewer rows outlived the account
+
+**Problem**: After sign-out or a switch, the next person saw the last account's answers.
+**Root Cause**: Only "not-sent" rows were dropped.
+**Fix**: Leaving an account drops all rows and ignores late answers (`bb9c46aa`).
+**Prevention**: Clear per-viewer state as a whole; spec sign-out and switch.
+
+## [2026-12-05] e2e: Waiting for every CSS transition hangs
+
+**Problem**: `Promise.all(document.getAnimations().map((a) => a.finished))` timed out.
+**Root Cause**: Transitions inside a closed `<details>` reach `finished` state but never resolve the promise.
+**Fix**: Turn transitions off in the set-up (`8ae723e4`).
+**Prevention**: Do not wait on document-wide animations.
+
 ## [2026-12-05] e2e: Playwright routing does not stop a request sent as the page unloads
 
 **Problem**: A keepalive fetch or beacon sent on `pagehide` escapes `page.route` and `context.route`.
