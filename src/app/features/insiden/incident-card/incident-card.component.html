@@ -266,8 +266,10 @@
             }
             <span class="min-w-0 truncate">
               @if (row.domain) {
-                <span class="font-semibold">{{ row.domain }}</span
-                ><span class="text-muted-foreground">{{ row.restPath }}</span>
+                <span class="font-semibold">{{ row.domain }}</span><span
+                  class="text-muted-foreground"
+                  >{{ row.restPath }}</span
+                >
               } @else {
                 {{ row.displayText }}
               }
