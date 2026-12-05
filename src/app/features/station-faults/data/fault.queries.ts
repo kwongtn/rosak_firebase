@@ -177,6 +177,8 @@ export interface FaultRules {
   /** The same for an issue that was ever confirmed. */
   nudgeDaysConfirmed: number;
   undoMinutes: number;
+  /** Days an account must be old before its "It works now" clears another rider's report. */
+  minAccountAgeDays: number;
 }
 
 export interface FaultProblem {
@@ -260,6 +262,7 @@ export const STATION_BOARD_QUERY = gql`
       nudgeDaysReported
       nudgeDaysConfirmed
       undoMinutes
+      minAccountAgeDays
     }
     assetClasses {
       code
@@ -383,6 +386,7 @@ export const UNIT_BOARD_QUERY = gql`
       nudgeDaysReported
       nudgeDaysConfirmed
       undoMinutes
+      minAccountAgeDays
     }
     assetClasses {
       code

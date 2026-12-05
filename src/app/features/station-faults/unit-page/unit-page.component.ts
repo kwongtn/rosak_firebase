@@ -21,9 +21,11 @@ import { lucideChevronDown, lucideChevronLeft } from "@ng-icons/lucide";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { GraphQLClient, graphqlResource } from "../../../core/graphql/graphql-client";
+import { metricTooltip } from "../../../core/methodology/methodology-render.util";
 import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
 import { HlmButton } from "../../../ui/button/button";
+import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
 import { NotFoundPage } from "../../not-found/not-found.page";
@@ -42,7 +44,13 @@ import {
 } from "../data/fault.queries";
 import { operatorsFor } from "../data/operator-contacts";
 import type { PendingSend } from "../data/pending-send.util";
-import { FAULT_TEXT, classWord, classedName, unitName } from "../data/status-labels.util";
+import {
+  EQUIPMENT_METHOD_LINK,
+  FAULT_TEXT,
+  classWord,
+  classedName,
+  unitName,
+} from "../data/status-labels.util";
 import {
   beyondFirstPage,
   earlierIssueLine,
@@ -106,6 +114,7 @@ const SUMMARY =
     TimelineComponent,
     TrappedInLiftComponent,
     UnitRowComponent,
+    InfoPopover,
   ],
   providers: [
     FaultActionsService,
@@ -211,7 +220,17 @@ const SUMMARY =
                     <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
                   }
                   @if (reportCount(); as line) {
-                    <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
+                    <div class="flex flex-wrap items-center gap-x-2">
+                      <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
+                      <app-info-popover
+                        label="These numbers"
+                        ariaLabel="About these numbers"
+                        [content]="tallyInfo"
+                        [link]="methodologyLink"
+                        testId="tally-popover"
+                        data-testid="unit-report-info"
+                      />
+                    </div>
                   }
                 </app-unit-row>
               } @else if (actions.board.hasError()) {
@@ -372,6 +391,9 @@ export class UnitPage {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly text = FAULT_TEXT;
   protected readonly summary = SUMMARY;
+  /** The ⓘ beside "Reported broken N times": what that line and the buttons each count. */
+  protected readonly tallyInfo = metricTooltip("equipment.tally");
+  protected readonly methodologyLink = EQUIPMENT_METHOD_LINK;
 
   /** The backend rejects a non-numeric id with a GraphQL error (a retry banner and a Sentry event),
    *  so such an id is not found without asking, as on the station page. */

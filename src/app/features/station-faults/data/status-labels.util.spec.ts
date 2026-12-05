@@ -423,7 +423,7 @@ describe("worksQuestion (spec 7.4, 7.10)", () => {
 });
 
 describe("server answers (spec 9.3)", () => {
-  const ctx = { earlierAt: "2026-12-05T09:00:00", now: NOW };
+  const ctx = { earlierAt: "2026-12-05T09:00:00", now: NOW, rules: { minAccountAgeDays: 1 } };
   it.each([
     ["RECORDED", ctx, "Sent. Thank you."],
     [
@@ -431,10 +431,21 @@ describe("server answers (spec 9.3)", () => {
       ctx,
       "Recorded. New accounts cannot clear another rider's report for their first day.",
     ],
+    // The number is the backend's `minAccountAgeDays` (acceptance 19).
+    [
+      "RECORDED_NOT_COUNTED",
+      { ...ctx, rules: { minAccountAgeDays: 3 } },
+      "Recorded. New accounts cannot clear another rider's report for their first 3 days.",
+    ],
+    [
+      "RECORDED_NOT_COUNTED",
+      { ...ctx, rules: null },
+      "Recorded. New accounts cannot clear another rider's report at first.",
+    ],
     ["ALREADY_SENT", ctx, "You already reported this 3 h ago. Nothing new was sent."],
     [
       "ALREADY_SENT",
-      { earlierAt: null, now: NOW },
+      { earlierAt: null, now: NOW, rules: null },
       "You already reported this. Nothing new was sent.",
     ],
     [

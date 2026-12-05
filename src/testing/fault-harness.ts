@@ -56,6 +56,7 @@ export const RULES: FaultRules = {
   nudgeDaysReported: 3,
   nudgeDaysConfirmed: 7,
   undoMinutes: 15,
+  minAccountAgeDays: 1,
 };
 
 export const CLASSES: FaultClass[] = [

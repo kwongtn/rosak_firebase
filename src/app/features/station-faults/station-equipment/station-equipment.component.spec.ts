@@ -279,7 +279,14 @@ describe("StationEquipmentComponent: the board", () => {
 
     const lifts = h.byTestId("lifts")!;
     expect(textOf(lifts.querySelector("h3"))).toBe("Lifts");
-    expect(lifts.querySelector("app-info-popover")).not.toBeNull();
+    const info = lifts.querySelector<HTMLElement>("app-info-popover button")!;
+    await h.click(info);
+    const popover = h.byTestId("lifts-popover")!;
+    expect(textOf(popover)).toContain(
+      "'No current reports' means nobody has told us anything, not that the lift works.",
+    );
+    expect(popover.querySelector("a")?.getAttribute("href")).toBe("/methodology#equipment");
+    await h.click(info);
     expect(textOf(lifts)).toContain(
       "Reported by riders, not the operator. A lift with no reports may still be broken.",
     );

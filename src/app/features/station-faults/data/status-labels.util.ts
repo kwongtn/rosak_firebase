@@ -6,6 +6,7 @@
  */
 
 import { klDateKey, klDateTimeLocal, klInstant } from "../../../core/time/kl-date";
+import type { InfoPopoverLink } from "../../../ui/info-popover/info-popover";
 import type {
   AssetReportError,
   AssetReportOutcome,
@@ -370,6 +371,13 @@ export const FAULT_TEXT = {
   joinedAnother: "Sent. Another rider had just reported it too, so your report adds to theirs.",
 } as const;
 
+/** The "How this is counted" link of the equipment popovers. */
+export const EQUIPMENT_METHOD_LINK: InfoPopoverLink = {
+  text: "How this is counted",
+  routerLink: "/methodology",
+  fragment: "equipment",
+};
+
 /** What a server answer tells the rider, by outcome or error (spec 9.3). */
 export interface ResultContext {
   /** The viewer's earlier claim time, for "You already reported this 3 h ago." */
@@ -380,15 +388,24 @@ export interface ResultContext {
   contactAddress: string;
 }
 
+/** "for their first day", from the backend's `minAccountAgeDays`; "at first" while unread. */
+function newAccountWait(rules: Pick<FaultRules, "minAccountAgeDays"> | null): string {
+  if (!rules) return "at first";
+  const days = rules.minAccountAgeDays;
+  return days === 1 ? "for their first day" : `for their first ${days} days`;
+}
+
 export function outcomeText(
   outcome: AssetReportOutcome,
-  ctx: Pick<ResultContext, "earlierAt" | "now">,
+  ctx: Pick<ResultContext, "earlierAt" | "now"> & {
+    rules: Pick<FaultRules, "minAccountAgeDays"> | null;
+  },
 ): string {
   switch (outcome) {
     case "RECORDED":
       return "Sent. Thank you.";
     case "RECORDED_NOT_COUNTED":
-      return "Recorded. New accounts cannot clear another rider's report for their first day.";
+      return `Recorded. New accounts cannot clear another rider's report ${newAccountWait(ctx.rules)}.`;
     case "ALREADY_SENT":
       return ctx.earlierAt
         ? `You already reported this ${ageText(ctx.earlierAt, ctx.now)}. Nothing new was sent.`

@@ -577,7 +577,7 @@ export class FaultActionsService {
     if (result.error) return this.errorText(result);
     if (!result.outcome) return FAULT_TEXT.changed;
     if (result.outcome !== "RECORDED" || draft.kind === "WORKS") {
-      return outcomeText(result.outcome, { earlierAt, now: Date.now() });
+      return outcomeText(result.outcome, { earlierAt, now: Date.now(), rules: this.rules() });
     }
     const shownIssue = "issueId" in draft.input && draft.input.issueId !== undefined;
     if (shownIssue && !result.joinedExisting) return FAULT_TEXT.issueHadClosed;

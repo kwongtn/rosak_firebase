@@ -260,6 +260,19 @@ describe("UnitPage: the state, read in the browser", () => {
     );
   });
 
+  it("explains the counts beside 'Reported broken N times', and links to the full method", async () => {
+    await open([brokenLift()]);
+
+    const info = h.byTestId("unit-report-info")!;
+    expect(info.querySelector("button")?.getAttribute("aria-label")).toBe("About these numbers");
+    await h.click(info.querySelector("button"));
+    const popover = h.byTestId("tally-popover")!;
+    expect(textOf(popover)).toContain("counts riders whose latest counted claim is “broken”");
+    expect(popover.querySelector("a")?.getAttribute("href")).toBe("/methodology#equipment");
+    // The line itself stays as it was.
+    expect(textOf(h.byTestId("unit-report-count"))).toBe("Reported broken 5 times by 4 riders");
+  });
+
   it("lists What happened as an ordered list, oldest first, the current phase 'so far'", async () => {
     await open([brokenLift()]);
 

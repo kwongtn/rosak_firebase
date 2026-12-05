@@ -18,6 +18,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideOctagonX, lucideTriangleAlert } from "@ng-icons/lucide";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
+import { metricTooltip } from "../../../core/methodology/methodology-render.util";
 import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
@@ -27,7 +28,14 @@ import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
 import { NEW_UNIT_KEY } from "../data/pending-send.util";
-import { FAULT_TEXT, classedName, hasProblem, isLift, twinIds } from "../data/status-labels.util";
+import {
+  EQUIPMENT_METHOD_LINK,
+  FAULT_TEXT,
+  classedName,
+  hasProblem,
+  isLift,
+  twinIds,
+} from "../data/status-labels.util";
 import { GoneSendComponent } from "../gone-send/gone-send.component";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
@@ -61,10 +69,6 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
   }
   return { stationId, rank, quiet };
 }
-
-/** The ⓘ beside "Lifts" (spec 9.2). */
-const LIFTS_INFO =
-  "These states come from riders and moderators of this site, not from the operator. 'No current reports' means nobody has told us anything, not that the lift works.";
 
 /**
  * A station's lifts and escalators (product spec 9.1 to 9.3): the lift banner with the operator
@@ -198,7 +202,7 @@ const LIFTS_INFO =
                   label="Lifts"
                   ariaLabel="About these lift states"
                   [content]="liftsInfo"
-                  [showMethodologyLink]="false"
+                  [link]="methodologyLink"
                   testId="lifts-popover"
                 />
               </div>
@@ -318,7 +322,9 @@ export class StationEquipmentComponent {
   protected readonly actions = inject(FaultActionsService);
   protected readonly sheet = inject(FaultSheetService);
   protected readonly text = FAULT_TEXT;
-  protected readonly liftsInfo = LIFTS_INFO;
+  /** The ⓘ beside "Lifts" (spec 9.2). */
+  protected readonly liftsInfo = metricTooltip("equipment.states");
+  protected readonly methodologyLink = EQUIPMENT_METHOD_LINK;
   protected readonly showAll = signal(false);
 
   protected readonly units = this.actions.units;
