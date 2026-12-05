@@ -5,10 +5,12 @@
  */
 import type { Locator, Page } from "@playwright/test";
 
+import { noteEntry } from "../src/testing/fault-fixtures";
 import { loginAs } from "./helpers/auth";
 import { splitWords } from "./helpers/layout";
 import { configureMock, expect, routeGraphQLToMock, test } from "./helpers/mock-graphql";
 import {
+  board as stationBoard,
   brokenLift,
   closedTimeline,
   ESCALATOR,
@@ -20,6 +22,7 @@ import {
   quietLift,
   reportedLift,
   row,
+  RULES,
   stationStubs,
   unitPageStatus,
   unitStatus,
@@ -332,6 +335,78 @@ for (const [width, percent] of [
       await page.getByTestId("vote-works").click();
       await expect(page.getByTestId("works-question")).toBeVisible();
       expect.soft(await spills(content), "the works question").toEqual([]);
+    });
+
+    test("rider notes, their questions and the note boxes stay on screen", async ({ page }) => {
+      const rules = { ...RULES, notesEnabled: true };
+      const entries = [
+        // A note with no space to break at, as long as the backend takes.
+        noteEntry({ id: "r:1", at: klAgo(50 * 60), note: "x".repeat(280) }),
+        noteEntry({
+          id: "r:2",
+          at: klAgo(48 * 60),
+          isMine: true,
+          note: "Staff say a part is due.",
+        }),
+      ];
+      const issue = { ...openTimeline(), entries, oldest: [{ id: "r:1" }] };
+      const unit = unitPageStatus({
+        asset: KJ_LIFT,
+        code: "BROKEN_CONFIRMED",
+        openIssues: [issue],
+      });
+      const stubs = unitStubs(unit, [issue]);
+      await configureMock({
+        ...stubs,
+        UnitBoard: { ...(stubs["UnitBoard"] as object), assetRules: rules },
+      });
+      await page.goto("/station/7/unit/42");
+      await expect(page.getByTestId("notes-heading")).toBeVisible();
+      await setText(page, percent);
+      const content = page.getByTestId("unit-page");
+
+      await page.getByRole("button", { name: "About rider notes" }).click();
+      const disclaimer = page.getByTestId("notes-disclaimer");
+      await expect(disclaimer).toBeVisible();
+      // Polled: the panel is nudged back inside after its first paint.
+      await expect
+        .poll(() =>
+          disclaimer.evaluate((element) => {
+            const { left, right } = element.getBoundingClientRect();
+            return left >= 0 && right <= document.documentElement.clientWidth;
+          }),
+        )
+        .toBe(true);
+      await page.keyboard.press("Escape");
+
+      await page.getByTestId("flag-note").click();
+      await page.getByTestId("send-flag").click();
+      await expect(page.getByTestId("flag-error")).toBeVisible();
+      expect.soft(await spills(content), "the flag question").toEqual([]);
+      await page.getByTestId("remove-note").click();
+      await expect(page.getByTestId("remove-question")).toBeVisible();
+      expect.soft(await spills(content), "the remove question").toEqual([]);
+
+      const mine = { id: "v:1", kind: "BROKEN" as const, at: klAgo(1), viewerCanAddNote: true };
+      const [open] = brokenLift().openIssues;
+      const voted = brokenLift({
+        openIssues: [{ ...open, mySide: "BROKEN", myLastEntry: mine }],
+        myLastEntry: mine,
+        viewerCanSayBroken: false,
+      });
+      const board = [voted, quietLift()];
+      await configureMock(
+        stationStubs(board, { StationBoard: stationBoard(board, { assetRules: rules }) }),
+      );
+      await openStation(page);
+      await setText(page, percent);
+      await row(page, "42").getByTestId("add-note").click();
+      expect.soft(await spills(page.getByTestId("station-equipment")), "add a note").toEqual([]);
+
+      await row(page, "43").getByTestId("report-broken").click();
+      const sheet = page.getByTestId("fault-sheet");
+      await expect(sheet.getByTestId("note-input")).toBeVisible();
+      expect.soft(await spills(sheet), "the report sheet").toEqual([]);
     });
   });
 }

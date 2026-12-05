@@ -40,7 +40,10 @@ let nextId = 0;
   imports: [NgIcon, HlmButton],
   providers: [provideIcons({ lucideFlag })],
   template: `
-    <div class="border-border flex flex-col gap-1 border-l-2 pl-3" data-testid="timeline-note">
+    <div
+      class="border-border flex flex-col gap-1 border-l-2 pl-3 @max-3xs:border-l-0 @max-3xs:pl-0"
+      data-testid="timeline-note"
+    >
       <p class="text-muted-foreground text-sm" data-testid="note-claim">{{ claim() }}:</p>
       @if (state() === "SHOWN") {
         <p [id]="id + '-text'" class="text-base wrap-anywhere" data-testid="note-text">
@@ -62,7 +65,11 @@ let nextId = 0;
             (submit)="sendFlag($event)"
             data-testid="flag-form"
           >
-            <fieldset [attr.aria-describedby]="chooseFirst() ? id + '-flag-error' : null">
+            <!-- A fieldset is otherwise never narrower than its longest chip. -->
+            <fieldset
+              class="min-w-0"
+              [attr.aria-describedby]="chooseFirst() ? id + '-flag-error' : null"
+            >
               <legend class="mb-2 text-base font-medium">{{ text.flagQuestion }}</legend>
               @if (chooseFirst()) {
                 <p
@@ -100,14 +107,7 @@ let nextId = 0;
               >
                 Send flag
               </button>
-              <button
-                hlmBtn
-                size="xl"
-                type="button"
-                variant="ghost"
-                (click)="close()"
-                data-testid="cancel-flag"
-              >
+              <button hlmBtn size="xl" variant="ghost" (click)="close()" data-testid="cancel-flag">
                 Cancel
               </button>
             </div>
@@ -132,7 +132,6 @@ let nextId = 0;
               <button
                 hlmBtn
                 size="xl"
-                type="button"
                 class="aria-disabled:opacity-50"
                 [attr.aria-disabled]="sending() || null"
                 (click)="remove()"
@@ -140,14 +139,7 @@ let nextId = 0;
               >
                 Yes, remove it
               </button>
-              <button
-                hlmBtn
-                size="xl"
-                type="button"
-                variant="outline"
-                (click)="close()"
-                data-testid="keep-note"
-              >
+              <button hlmBtn size="xl" variant="outline" (click)="close()" data-testid="keep-note">
                 No, keep it
               </button>
             </div>
@@ -158,8 +150,7 @@ let nextId = 0;
             <button
               #flagButton
               hlmBtn
-              size="lg"
-              type="button"
+              size="xl"
               variant="ghost"
               class="self-start"
               [attr.aria-label]="'Flag the note: ' + claim()"
@@ -175,8 +166,7 @@ let nextId = 0;
             <button
               #removeButton
               hlmBtn
-              size="lg"
-              type="button"
+              size="xl"
               variant="ghost"
               class="self-start"
               [attr.aria-label]="'Remove my note: ' + claim()"

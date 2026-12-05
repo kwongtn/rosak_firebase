@@ -35,7 +35,7 @@ import { TimelineNoteComponent } from "../note/timeline-note.component";
         Notes from older reports and votes are not shown.
       </p>
     }
-    <ol class="flex flex-col" data-testid="timeline">
+    <ol class="@container flex flex-col" data-testid="timeline">
       @for (row of rows(); track $index) {
         <li
           class="flex gap-3"
@@ -44,7 +44,9 @@ import { TimelineNoteComponent } from "../note/timeline-note.component";
           [attr.data-closed]="row.closed || null"
           [attr.data-checked]="row.checked || null"
         >
-          <span class="flex w-3 shrink-0 flex-col items-center" aria-hidden="true">
+          <!-- Narrow for its text size (200% text on a small phone): the dots give their room to
+               the words. -->
+          <span class="flex w-3 shrink-0 flex-col items-center @max-3xs:hidden" aria-hidden="true">
             <!-- Green only for a moderator's check, as the state's green is CHECKED_WORKING only. -->
             <span
               class="border-foreground mt-1.5 size-3 shrink-0 rounded-full border-2"
