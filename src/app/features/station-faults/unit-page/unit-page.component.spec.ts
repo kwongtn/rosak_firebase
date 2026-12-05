@@ -450,6 +450,51 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(h.byTestId("earlier-issues-error")).toBeNull();
   });
 
+  it.each([
+    ["fails", { message: "boom" }, { status: 500, statusText: "Error" }],
+    ["answers", { data: { assetIssues: issuePage([], false) } }, undefined],
+  ])(
+    "keeps the older issues of the next unit apart when the last one's read %s",
+    async (_, body, opts) => {
+      const lift43 = unitPageStatus({ asset: faultAsset({ id: "43" }) });
+      const i7 = earlier("i7", "2026-11-01T09:00:00", "2026-11-02T09:00:00", 1);
+      await open(
+        [unitPageStatus({ asset: LIFT })],
+        [earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+        { hasNextPage: true },
+      );
+      await h.click(h.byTestId("earlier-issues-more"));
+      const for42 = h.expectOp("UnitIssues");
+
+      // The route reuses the page for the next unit.
+      h.fixture.componentRef.setInput("assetId", "43");
+      await h.settle();
+      h.expectOp("UnitPage").flush({
+        data: unitPageData({ assets: [{ ...unitPageData().assets[0], id: "43" }] }),
+      });
+      await h.settle();
+      h.expectOp("UnitBoard").flush({
+        data: unitBoardData([lift43], [i7], { hasNextPage: true }),
+      });
+      await h.settle();
+      const button = () => h.byTestId("earlier-issues-more")!;
+      expect(textOf(button())).toBe("Show older issues");
+
+      await h.click(button());
+      const for43 = h.expectOp("UnitIssues");
+      expect(for43.request.body.variables).toEqual({ assetId: "43", after: "after-i7" });
+      for42.flush(body, opts);
+      await h.settle();
+      expect(textOf(button())).toBe("Loading…");
+      expect(h.byTestId("earlier-issues-error")).toBeNull();
+
+      for43.flush({ data: { assetIssues: issuePage([], false) } });
+      await h.settle();
+      expect(h.byTestId("earlier-issues-more")).toBeNull();
+      expect(textOf(h.byTestId("earlier-issues-summary"))).toBe("Earlier issues (1)");
+    },
+  );
+
   it("has no earlier issues section when there are none", async () => {
     await open([brokenLift()], [timelineIssue()]);
     expect(h.byTestId("earlier-issues")).toBeNull();

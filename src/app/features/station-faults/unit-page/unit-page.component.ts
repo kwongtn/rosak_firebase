@@ -55,6 +55,17 @@ import { TimelineComponent } from "../timeline/timeline.component";
 import { TrappedInLiftComponent } from "../trapped/trapped-in-lift.component";
 import { UnitRowComponent } from "../unit-row/unit-row.component";
 
+/** What **Show older issues** is doing, and has read, for one unit. */
+interface OlderRead {
+  assetId: string;
+  state: "loading" | "failed" | "loaded";
+  /** Every issue listed when it was asked, plus the pages after them: one a re-read pushes off
+   *  the board's first page stays listed. */
+  issues: TimelineIssue[];
+  /** The last page read; `null` until one is. */
+  pageInfo: IssuePage["pageInfo"] | null;
+}
+
 /** The title of the wildcard route (app.routes.ts), which a unit that is not listed takes. */
 const NOT_FOUND_TITLE = "MLPTF | Page not found";
 
@@ -402,20 +413,13 @@ export class UnitPage {
     return top ? reportCountLine(top) : null;
   });
 
-  /**
-   * What **Show older issues** has read for this unit: every issue listed at that moment plus the
-   * pages after it, so an issue a re-read pushes off the board's first page stays listed.
-   */
-  private readonly older = signal<{
-    assetId: string;
-    issues: TimelineIssue[];
-    pageInfo: IssuePage["pageInfo"];
-  } | null>(null);
+  /** Keyed by unit: the page is reused from unit to unit, and each unit reads its own. */
+  private readonly older = signal<OlderRead | null>(null);
   private readonly olderHere = computed(() => {
     const older = this.older();
     return older?.assetId === this.assetId() ? older : null;
   });
-  protected readonly olderState = signal<"idle" | "loading" | "failed">("idle");
+  protected readonly olderState = computed(() => this.olderHere()?.state ?? "idle");
   /** Every listed issue, newest first and each once; the board's fresh copy wins. */
   private readonly listed = computed(() => {
     const connection = this.board()?.assetIssues;
@@ -500,26 +504,33 @@ export class UnitPage {
   protected async showOlder(): Promise<void> {
     const after = this.pageInfo()?.endCursor;
     if (!after || this.olderState() === "loading") return;
-    const assetId = this.assetId();
-    const listed = this.listed();
-    this.olderState.set("loading");
+    const asked: OlderRead = {
+      assetId: this.assetId(),
+      state: "loading",
+      issues: this.listed(),
+      pageInfo: this.olderHere()?.pageInfo ?? null,
+    };
+    this.older.set(asked);
+    let read: OlderRead;
     try {
       // Quiet: the button says it failed. A GraphQL error still reaches Sentry.
       const { assetIssues } = await this.client.request<UnitIssuesQueryData, UnitIssuesQueryVars>(
         UNIT_ISSUES_QUERY,
-        { assetId, after },
+        { assetId: asked.assetId, after },
         undefined,
         { quiet: true },
       );
-      this.older.set({
-        assetId,
-        issues: [...listed, ...assetIssues.edges.map((edge) => edge.node)],
+      read = {
+        ...asked,
+        state: "loaded",
+        issues: [...asked.issues, ...assetIssues.edges.map((edge) => edge.node)],
         pageInfo: assetIssues.pageInfo,
-      });
-      this.olderState.set("idle");
+      };
     } catch {
-      this.olderState.set("failed");
+      read = { ...asked, state: "failed" };
     }
+    // Asked again for another unit meanwhile: that read is the one to keep.
+    if (this.older() === asked) this.older.set(read);
   }
 
   protected earlierLine(issue: TimelineIssue): string {
