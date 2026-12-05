@@ -18,6 +18,17 @@ const STATIC_PORT = Number(process.env["STATIC_PORT"] ?? 4300);
 const MOCK_PORT = Number(process.env["MOCK_GRAPHQL_PORT"] ?? 4301);
 
 /**
+ * Chromium resolves no host but localhost, in every project, so no test can reach the internet
+ * whatever the page does. Routing alone is not enough: a keepalive request or beacon sent as a page
+ * unloads gets past both `page.route` and `context.route`, and the development bundle's Sentry
+ * tunnel is the production API. `--no-proxy-server`: a proxy would resolve the name instead.
+ */
+const LOCAL_ONLY_ARGS = [
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",
+  "--no-proxy-server",
+];
+
+/**
  * Specs that set their own viewports or exercise hover, which a touch phone profile cannot do.
  * home.spec.ts is not here: it skips its few hover and viewport tests itself (`isMobile`).
  */
@@ -46,6 +57,7 @@ export default defineConfig({
     baseURL: `http://localhost:${STATIC_PORT}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    launchOptions: { args: LOCAL_ONLY_ARGS },
   },
   webServer: [
     {

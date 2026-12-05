@@ -89,14 +89,16 @@ export { expect };
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 /**
- * Playwright's `test` plus the mock reset and the unstubbed-operation check described above, and a
- * page that cannot reach the internet: ads, analytics, Sentry and Firebase's own hosts would
- * otherwise make runs slower, nondeterministic and noisy. A spec that needs one of those hosts
+ * Playwright's `test` plus the mock reset and the unstubbed-operation check described above, and
+ * every outside request aborted: ads, analytics, Sentry and Firebase's own hosts would otherwise
+ * make runs slower, nondeterministic and noisy. The block is on the context, so it covers popups
+ * (Google sign-in) too. It does not catch what a page sends as it unloads: playwright.config.ts
+ * keeps Chromium from resolving outside hosts for that. A spec that needs one of those hosts
  * registers its own `page.route`, which takes precedence over this catch-all.
  */
 export const test = base.extend<{ mockGuard: void }>({
   page: async ({ page }, use) => {
-    await page.route(
+    await page.context().route(
       (url) => !LOCAL_HOSTS.has(url.hostname),
       (route) => route.abort(),
     );
