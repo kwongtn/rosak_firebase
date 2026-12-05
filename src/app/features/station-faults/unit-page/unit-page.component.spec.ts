@@ -21,7 +21,7 @@ import {
   type UnitPageHarness,
 } from "../../../../testing/fault-harness";
 import { mytInstant } from "../../../../testing/naive-myt";
-import { ANONYMOUS } from "../../../core/http/auth.interceptor";
+import { ANONYMOUS, AUTH_SESSION } from "../../../core/http/auth.interceptor";
 import type { TimelineIssue, UnitPageStatus } from "../data/fault.queries";
 import { PENDING_SEND_KEY } from "../data/pending-send.util";
 
@@ -946,6 +946,26 @@ describe("UnitPage: the state, read in the browser", () => {
       expect(h.byTestId("unit-state")).not.toBeNull();
       expect(h.byTestId("undo")).toBeNull();
     });
+  });
+
+  it("reads the unit unsigned when a signed-in rider's token cannot be got", async () => {
+    h = await createUnitPage();
+    TestBed.inject(AUTH_SESSION).set({
+      isLoggedIn: h.auth.isLoggedIn,
+      idToken: () => Promise.reject(new Error("refresh failed")),
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+    const read = h.expectOp("UnitBoard");
+    expect(read.request.headers.has("firebase-auth-key")).toBe(false);
+    read.flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+
+    expect(h.byTestId("unit-state")).not.toBeNull();
+    expect(textOf(h.byTestId("unit-page"))).not.toContain("Couldn't load reports.");
+    vi.mocked(console.error).mockRestore();
   });
 
   it("reads the unit again when the tab becomes visible", async () => {

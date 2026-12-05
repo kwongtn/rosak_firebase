@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ErrorHandler } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import { expectNoAxeViolations } from "../../../../testing/axe";
 import { faultAsset, faultIssue, unitStatus } from "../../../../testing/fault-fixtures";
@@ -11,6 +13,7 @@ import {
   textOf,
   type Harness,
 } from "../../../../testing/fault-harness";
+import { AUTH_SESSION } from "../../../core/http/auth.interceptor";
 import type { UnitStatus } from "../data/fault.queries";
 import { NEW_UNIT_KEY, PENDING_SEND_KEY, type PendingSend } from "../data/pending-send.util";
 
@@ -1687,5 +1690,89 @@ describe("StationEquipmentComponent: a unit found no longer listed (spec 9.4)", 
     await h.settle();
 
     expect(textOf(note())).toBe("");
+  });
+});
+
+// An expired token that cannot be refreshed (a dead link, or Google's token host blocked). The
+// lift states are public.
+describe("StationEquipmentComponent: a signed-in rider whose token cannot be got", () => {
+  const noToken = Object.assign(new Error("refresh failed"), {
+    code: "auth/network-request-failed",
+  });
+  let idToken: Mock<() => Promise<string | null>>;
+  let reported: Mock<(error: unknown) => void>;
+
+  beforeEach(() => {
+    idToken = vi.fn(() => Promise.reject(noToken));
+    reported = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [{ provide: ErrorHandler, useValue: { handleError: reported } }],
+    });
+    use(createEquipment());
+    TestBed.inject(AUTH_SESSION).set({ isLoggedIn: h.auth.isLoggedIn, idToken });
+  });
+
+  it("reads the board unsigned and shows the lift states", async () => {
+    await h.settle();
+    const read = h.expectOp("StationBoard");
+    expect(read.request.headers.has("firebase-auth-key")).toBe(false);
+    read.flush({ data: board([brokenLift(), quietLift]) });
+    await h.settle();
+
+    expect(h.root().querySelector("app-retry-banner")).toBeNull();
+    expect(textOf(row("a2"))).toContain("No current reports");
+    expect(reported).toHaveBeenCalledWith(noToken);
+  });
+
+  it("still says a tap was not sent", async () => {
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+
+    // The write never leaves without its token.
+    h.http.expectNone(() => true);
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+      "Not sent: 'Broken' for lift KJ: Ticket level to platform 2.",
+    );
+    expect(inRow("a1", "retry")).not.toBeNull();
+  });
+
+  it("shows nothing of the previous account when the next one's token cannot be got", async () => {
+    idToken.mockResolvedValueOnce("token-of-u1");
+    const mineAt = "2026-12-04T18:55:00.000000";
+    const mine = brokenLift({
+      openIssues: [
+        faultIssue({
+          mySide: "BROKEN",
+          myLastEntry: { id: "r:abc", kind: "BROKEN", at: mineAt },
+        }),
+      ],
+      myLastEntry: { id: "r:abc", kind: "BROKEN", at: mineAt },
+    });
+    await h.settle();
+    const signed = h.expectOp("StationBoard");
+    expect(signed.request.headers.get("firebase-auth-key")).toBe("token-of-u1");
+    signed.flush({
+      data: board([mine], {
+        canModerateAssets: true,
+        assetRules: { ...board([]).assetRules, enabled: false },
+      }),
+    });
+    await h.settle();
+    expect(inRow("a1", "undo")).not.toBeNull();
+
+    h.auth.user.set({ uid: "u2" });
+    await h.settle();
+    const next = h.expectOp("StationBoard");
+    expect(next.request.headers.has("firebase-auth-key")).toBe(false);
+    next.flush({
+      data: board([brokenLift()], { assetRules: { ...board([]).assetRules, enabled: false } }),
+    });
+    await h.settle();
+
+    // Reporting is paused: with no moderator left, no button stays.
+    expect(h.byTestId("vote-broken")).toBeNull();
+    expect(h.byTestId("undo")).toBeNull();
+    expect(h.byTestId("your-vote")).toBeNull();
+    expect(h.root().querySelector("app-retry-banner")).toBeNull();
   });
 });

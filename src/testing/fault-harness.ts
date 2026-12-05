@@ -1,10 +1,11 @@
 /**
  * A test bed for the station equipment section and its report sheet: the real services and
  * components, an HTTP backend the spec answers by operation name, and a stub `AuthService` whose
- * session and sign-in the spec controls. Nothing leaves the process.
+ * session and sign-in the spec controls. The auth interceptor is in, and signs nothing until a spec
+ * sets `AUTH_SESSION`. Nothing leaves the process.
  */
 
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withInterceptors } from "@angular/common/http";
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -22,6 +23,7 @@ import { provideRouter } from "@angular/router";
 import { vi } from "vitest";
 
 import { AuthService } from "../app/core/auth/auth.service";
+import { authInterceptor } from "../app/core/http/auth.interceptor";
 import type { FaultStation } from "../app/features/station-faults/data/fault-actions.service";
 import type {
   AssetReportResult,
@@ -142,7 +144,7 @@ export function createEquipment(
     imports: [StationEquipmentComponent],
     providers: [
       provideZonelessChangeDetection(),
-      provideHttpClient(),
+      provideHttpClient(withInterceptors([authInterceptor])),
       provideHttpClientTesting(),
       provideRouter([]),
       { provide: AuthService, useValue: auth },
@@ -258,7 +260,7 @@ export async function createUnitPage(
     imports: [UnitPage],
     providers: [
       provideZonelessChangeDetection(),
-      provideHttpClient(),
+      provideHttpClient(withInterceptors([authInterceptor])),
       provideHttpClientTesting(),
       provideRouter([]),
       { provide: AuthService, useValue: auth },

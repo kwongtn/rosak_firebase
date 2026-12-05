@@ -16,7 +16,7 @@ import * as Sentry from "@sentry/angular";
 
 import { AuthService } from "../auth/auth.service";
 import { injectIsBrowser } from "../composables/is-browser";
-import { ANONYMOUS } from "../http/auth.interceptor";
+import { ANONYMOUS, ANONYMOUS_IF_NO_TOKEN } from "../http/auth.interceptor";
 import { environment } from "../../../environments/environment";
 import { ToastService } from "../../ui/toast/toast.service";
 import { deepEqual } from "../util/deep-equal.util";
@@ -89,6 +89,8 @@ const RETRY_MAX_DELAY_MS = 3 * 60 * 1000;
  * that Firebase is still restoring is not read as signed out. That wait happens once: the resource
  * does not refetch on a later sign-in or sign-out, and a signed-out viewer's read goes out unsigned.
  * A `requestFn` that must follow the viewer reads `auth.user()` or `auth.isLoggedIn()` itself.
+ * `authenticated: "when-possible"` is for a read whose anonymous answer is public: when no token can
+ * be got, it goes out unsigned ({@link ANONYMOUS_IF_NO_TOKEN}) instead of failing.
  *
  * `timeout` (milliseconds) gives up on an answer that neither comes nor fails, which then counts as
  * any other failure. Unset, only the browser gives up.
@@ -100,7 +102,11 @@ const RETRY_MAX_DELAY_MS = 3 * 60 * 1000;
  */
 export function graphqlResource<TData, TVars = Record<string, unknown>>(
   requestFn: () => { query: string; variables?: TVars } | undefined,
-  options?: { retainDataIfEqual?: boolean; authenticated?: boolean; timeout?: number },
+  options?: {
+    retainDataIfEqual?: boolean;
+    authenticated?: boolean | "when-possible";
+    timeout?: number;
+  },
 ) {
   const retainIfEqual = options?.retainDataIfEqual ?? true;
   const authenticated = options?.authenticated ?? false;
@@ -124,7 +130,10 @@ export function graphqlResource<TData, TVars = Record<string, unknown>>(
       url: environment.backendGraphqlUrl,
       method: "POST",
       body: { query: req.query, variables: req.variables ?? {} } satisfies GraphQLRequestBody,
-      context: authenticated ? undefined : new HttpContext().set(ANONYMOUS, true),
+      context:
+        authenticated === true
+          ? undefined
+          : new HttpContext().set(authenticated ? ANONYMOUS_IF_NO_TOKEN : ANONYMOUS, true),
       timeout: options?.timeout,
     };
   }, resourceOptions);

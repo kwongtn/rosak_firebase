@@ -6,7 +6,12 @@ import {
   withInterceptors,
 } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZonelessChangeDetection, signal, type WritableSignal } from "@angular/core";
+import {
+  ErrorHandler,
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { firstValueFrom } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -14,7 +19,12 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { AuthService } from "../auth/auth.service";
 import { GraphQLClient, graphqlResource } from "../graphql/graphql-client";
 import { environment } from "../../../environments/environment";
-import { ANONYMOUS, AUTH_SESSION, authInterceptor } from "./auth.interceptor";
+import {
+  ANONYMOUS,
+  ANONYMOUS_IF_NO_TOKEN,
+  AUTH_SESSION,
+  authInterceptor,
+} from "./auth.interceptor";
 
 const GRAPHQL = environment.backendGraphqlUrl;
 const UPLOAD = `${environment.backendUrl}upload/`;
@@ -162,6 +172,23 @@ describe("authInterceptor", () => {
     httpMock.expectNone(GRAPHQL);
   });
 
+  it("sends unsigned, and reports why, a request that may go without a token it cannot get", async () => {
+    const refreshFailed = new Error("token expired offline");
+    idToken.mockRejectedValue(refreshFailed);
+    const report = vi
+      .spyOn(TestBed.inject(ErrorHandler), "handleError")
+      .mockImplementation(() => {});
+
+    const sent = post(GRAPHQL, new HttpContext().set(ANONYMOUS_IF_NO_TOKEN, true));
+    await flushToken();
+
+    const call = httpMock.expectOne(GRAPHQL);
+    expect(call.request.headers.has("firebase-auth-key")).toBe(false);
+    expect(report).toHaveBeenCalledWith(refreshFailed);
+    call.flush({});
+    await sent;
+  });
+
   describe("with the GraphQL helpers", () => {
     const isGraphql = (r: { method: string; url: string; body: { query?: string } }) =>
       r.method === "POST" && r.url === GRAPHQL && r.body.query === query;
@@ -233,6 +260,21 @@ describe("authInterceptor", () => {
       expect(call.request.context.get(ANONYMOUS)).toBe(false);
       call.flush({ data: { me: { id: "u1" } } });
       await vi.waitFor(() => expect(resource.data()).toEqual({ me: { id: "u1" } }));
+    });
+
+    it("signs a 'when-possible' graphqlResource read, marked to go without a token if none", async () => {
+      TestBed.runInInjectionContext(() =>
+        graphqlResource(() => ({ query }), { authenticated: "when-possible" }),
+      );
+      resolveReady();
+      await flushToken();
+      TestBed.tick();
+      await flushToken();
+
+      const call = httpMock.expectOne(isGraphql);
+      expect(call.request.headers.get("firebase-auth-key")).toBe("tok-1");
+      expect(call.request.context.get(ANONYMOUS_IF_NO_TOKEN)).toBe(true);
+      call.flush({ data: {} });
     });
 
     it("sends an authenticated graphqlResource read unsigned once ready for a signed-out viewer", async () => {

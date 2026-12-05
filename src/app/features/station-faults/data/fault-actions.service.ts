@@ -155,7 +155,8 @@ function withoutViewer(unit: UnitStatus): UnitStatus {
  * states).
  *
  * - The board is read in the browser only, with the viewer's token once signed in, and again after
- *   the rider's own action, on sign-in or sign-out, and when the tab becomes visible.
+ *   the rider's own action, on sign-in or sign-out, and when the tab becomes visible. When no token
+ *   can be got it is read without one: the lift states are public. A write still needs the token.
  * - A write gets its `clientKey` at the tap. Signed out, `login()` runs inside the click (a popup
  *   needs the tap's activation), then the write waits for the session.
  * - Before a write goes out it is kept in `localStorage` for the signed-in account, one per unit. A
@@ -195,7 +196,7 @@ export class FaultActionsService {
       }
       return { query: STATION_BOARD_QUERY, variables: { stationId: station.id } };
     },
-    { authenticated: true },
+    { authenticated: "when-possible" },
   );
 
   /** The board as last read for a viewer who has since signed out or switched account. The read

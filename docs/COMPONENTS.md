@@ -123,7 +123,9 @@ buttons use them; other components still use raw palette utilities.
   for any error the client did not already toast, before rethrowing to Sentry. A `graphqlResource`
   read is anonymous (`ANONYMOUS`) unless it passes `{ authenticated: true }`, which waits for
   `AuthService.whenReady` before its first request (once; it does not refetch on sign-in or
-  sign-out) and is then signed by the auth interceptor (`core/http/` below). `GraphQLClient.request`
+  sign-out) and is then signed by the auth interceptor (`core/http/` below);
+  `authenticated: "when-possible"` also reads unsigned when no token can be got (the station
+  equipment board). `GraphQLClient.request`
   is signed for a signed-in viewer; call sites pass no token. `request()`'s fourth argument takes
   `timeout` (ms, handed to `HttpClient`, which then rejects with a status-0 `HttpErrorResponse`),
   `quiet` (no "GraphQL Error" toast from the client, for a background caller that toasts itself;
@@ -145,7 +147,9 @@ buttons use them; other components still use raw palette utilities.
   server's anonymous render). It reads `AuthService` through the `AUTH_SESSION` token, which the
   service fills when it starts, because importing the service would put Firebase Auth in `main`.
   A signed-out viewer's request goes out at once and unsigned; a failed token refresh fails the
-  request with Firebase's error before anything is sent. A public read opts out with
+  request with Firebase's error before anything is sent, unless the request carries
+  `ANONYMOUS_IF_NO_TOKEN` (a read whose anonymous answer is public): that one goes out unsigned
+  and the error goes to the `ErrorHandler`. A public read opts out with
   `new HttpContext().set(ANONYMOUS, true)` (the footer's backend version, the vehicle status trend).
   The AI service's `Authorization: Bearer` call to its own API is not a backend request and keeps
   its own token.
