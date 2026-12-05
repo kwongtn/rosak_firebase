@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, output, signal } from "@angular/core";
 
 import { HlmButton } from "../../../ui/button/button";
-import { FaultActionsService } from "../data/fault-actions.service";
+import { FaultActionsService, type SendDraft } from "../data/fault-actions.service";
 import type { AssetReportResult } from "../data/fault.queries";
 import { FAULT_TEXT } from "../data/status-labels.util";
 
@@ -80,8 +80,8 @@ const STALE_MS = 3_600_000;
 })
 export class SendStatusComponent {
   readonly unitKey = input.required<string>();
-  /** The server took a retried send. */
-  readonly sent = output<AssetReportResult>();
+  /** The server answered a retried send: its answer and what was sent (for "Is it this one?"). */
+  readonly sent = output<{ result: AssetReportResult; input: SendDraft["input"] }>();
 
   protected readonly actions = inject(FaultActionsService);
   protected readonly fault = FAULT_TEXT;
@@ -118,9 +118,10 @@ export class SendStatusComponent {
     const state = this.state();
     if (state?.kind !== "not-sent" || this.retrying()) return;
     this.retrying.set(true);
+    const { input } = state.pending;
     void this.actions.retry(state.pending).then((result) => {
       this.retrying.set(false);
-      if (result) this.sent.emit(result);
+      if (result) this.sent.emit({ result, input });
     });
   }
 
@@ -132,8 +133,9 @@ export class SendStatusComponent {
   protected tryAgain(): void {
     const state = this.state();
     if (state?.kind !== "not-signed-in") return;
+    const { input } = state.draft;
     void this.actions.send(state.draft).then((result) => {
-      if (result) this.sent.emit(result);
+      if (result) this.sent.emit({ result, input });
     });
   }
 }

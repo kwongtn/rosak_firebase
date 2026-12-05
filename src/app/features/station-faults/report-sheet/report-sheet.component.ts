@@ -19,7 +19,7 @@ import { HlmButton } from "../../../ui/button/button";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../../ui/sheet/sheet";
 import { AddUnitStepComponent } from "../add-unit/add-unit-step.component";
 import { emptyAddUnit, type AddUnitForm } from "../data/add-unit.util";
-import { FaultActionsService } from "../data/fault-actions.service";
+import { FaultActionsService, type SendDraft } from "../data/fault-actions.service";
 import { FaultSheetService } from "../data/fault-sheet.service";
 import {
   SIMILAR_UNITS_QUERY,
@@ -249,7 +249,10 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                 [busy]="newUnitBusy()"
                 (submitted)="submitNewUnit($event.input, $event.problem)"
               />
-              <app-send-status [unitKey]="newUnitKey" (sent)="afterNewUnit($event, null)" />
+              <app-send-status
+                [unitKey]="newUnitKey"
+                (sent)="afterNewUnit($event.result, $event.input)"
+              />
             }
 
             @case ("similar") {
@@ -302,7 +305,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                   </button>
                   <app-send-status
                     [unitKey]="newUnitKey"
-                    (sent)="afterNewUnit($event, similar.input)"
+                    (sent)="afterNewUnit($event.result, $event.input)"
                   />
                   <button
                     hlmBtn
@@ -590,31 +593,31 @@ export class ReportSheetComponent {
   private async sendNewUnit(input: NewUnitInput, problem: string | null): Promise<void> {
     const draft = this.actions.newUnitDraft(input, problem ? { problem } : {});
     const result = await this.actions.send(draft);
-    if (result) this.afterNewUnit(result, input);
+    if (result) this.afterNewUnit(result, draft.input);
   }
 
-  protected afterNewUnit(result: AssetReportResult, input: NewUnitInput | null): void {
+  /**
+   * The server's answer to an unlisted unit, sent from the form, "No, a different one", Retry or
+   * Try again. `SIMILAR_UNIT` (the server's own check, also when the sheet's lookup was skipped)
+   * asks "Is it this one?" with what was sent, so "No, a different one" keeps every detail.
+   */
+  protected afterNewUnit(result: AssetReportResult, sent: SendDraft["input"]): void {
+    const input = "newUnit" in sent ? sent.newUnit : undefined;
     if (result.error === "SIMILAR_UNIT") {
       const ids = new Set(result.similarAssetIds);
       const candidates = (this.actions.units() ?? []).filter((unit) => ids.has(unit.asset.id));
-      const step = this.step();
-      const details = input ?? (step.kind === "similar" ? step.input : null);
-      if (candidates.length > 0 && details) {
-        this.go({ kind: "similar", candidates, input: details, problem: this.addProblem() });
+      if (candidates.length > 0 && input) {
+        const problem = "problem" in sent ? (sent.problem ?? null) : null;
+        this.go({ kind: "similar", candidates, input, problem });
       }
       return;
     }
-    const form = this.addForm();
     this.afterSend(
       result,
       NEW_UNIT_KEY,
       input?.lineId ?? null,
-      `new ${(form.kind ? classLabel(form.kind) : "unit").toLowerCase()}`,
+      `new ${(input ? classLabel(input.kind) : "unit").toLowerCase()}`,
     );
-  }
-
-  private addProblem(): string | null {
-    return this.addForm().problem;
   }
 
   /** A report the server took goes to Sent; anything else stays, worded, on the step. */

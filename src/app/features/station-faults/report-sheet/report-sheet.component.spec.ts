@@ -391,6 +391,57 @@ describe("ReportSheetComponent: Not in this list", () => {
     h.http.expectNone((r) => r.body?.query?.includes("mutation"));
   });
 
+  it("still asks 'Is it this one?' when Try again's send meets a listed unit", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockResolvedValueOnce(undefined);
+    await addStep(UNITS, auth);
+    await choose("add-kind", "Escalator");
+    await choose("add-level", "Street");
+    await choose("add-problem", "Closed off");
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+    expect(h.byTestId("send-status-try-again")).not.toBeNull();
+
+    auth.login.mockImplementationOnce(async () => {
+      auth.isLoggedIn.set(true);
+      auth.user.set({ uid: "u1" });
+      return { uid: "u1" };
+    });
+    await h.click(h.byTestId("send-status-try-again"));
+    h.expectOp("StationBoard").flush({ data: board(UNITS) });
+    await h.settle();
+    const sent = h.expectOp("ReportAssetProblem");
+    expect(sent.request.body.variables.input.newUnit.isDifferentUnit).toBeUndefined();
+    sent.flush({
+      data: {
+        reportAssetProblem: result({
+          outcome: null,
+          error: "SIMILAR_UNIT",
+          entryId: null,
+          assetId: null,
+          similarAssetIds: ["e1"],
+        }),
+      },
+    });
+    await h.settle();
+    await refreshed();
+
+    expect(textOf(title())).toBe("Is it this one?");
+    expect(h.allByTestId("sheet-similar-unit").map(textOf)[0]).toContain(
+      "Escalator · Street to ticket level",
+    );
+    await h.click(h.byTestId("sheet-similar-no"));
+    const different = h.expectOp("ReportAssetProblem");
+    expect(different.request.body.variables.input).toMatchObject({
+      newUnit: { kind: "ESCALATOR", levels: ["STREET"], isDifferentUnit: true },
+      problem: "CLOSED_OFF",
+    });
+    different.flush({ data: { reportAssetProblem: result({ assetId: "e9" }) } });
+    await h.settle();
+    await refreshed();
+  });
+
   it("opens More details on an error inside it", async () => {
     await addStep();
     await choose("add-kind", "Lift");

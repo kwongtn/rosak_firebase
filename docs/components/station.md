@@ -79,7 +79,7 @@ What riders and moderators of this site report about the station's units (it is 
 | --------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
 | `UnitRowComponent` (`app-unit-row`)                 | `unit`, `showClass`, `showHint`, `inSheet`; `reportBroken`, `sent` | One unit: name, state, the lines under it, buttons, inline questions, status line |
 | `UnitStateComponent` (`app-unit-state`)             | `unit`                                                             | The state in words, icon and colour; green only for `CHECKED_WORKING`             |
-| `SendStatusComponent` (`app-send-status`)           | `unitKey`; `sent`                                                  | A send outside a row (an unlisted unit)                                           |
+| `SendStatusComponent` (`app-send-status`)           | `unitKey`; `sent` (`{ result, input }`)                            | A send outside a row (an unlisted unit)                                           |
 | `OperatorContactComponent` (`app-operator-contact`) | `operators`, `mode` (`ask`, `tell`), `station`, `units`, `at`      | **Call**, and **WhatsApp** where it exists, with a prefilled message              |
 | `TrappedInLiftComponent` (`app-trapped-in-lift`)    | none                                                               | Disclosure: alarm or intercom, `tel:999`, SaveME 999; the site is not monitored   |
 | `ReportSheetComponent` (`app-fault-report-sheet`)   | none                                                               | The report sheet, behind `@defer (when sheet.isOpen(); prefetch on idle)`         |
@@ -122,7 +122,7 @@ What riders and moderators of this site report about the station's units (it is 
 
 - Every open starts with an empty add-unit form and clears the last unlisted unit's answer ("Sent. …"); a "Not sent" or "not signed in" for it stays.
 - **Report a problem** opens `pick` (`add` at a station with no units), a row's **Report broken** opens `unit`, and **Report a broken one** opens `add`.
-- Sending the add-unit form starts sign-in inside the tap and looks for similar units meanwhile. A failed lookup counts as no match; the server can still answer `SIMILAR_UNIT`.
+- Sending the add-unit form starts sign-in inside the tap and looks for similar units meanwhile. A failed lookup counts as no match. The server makes the same check on every send that is not marked `isDifferentUnit` and answers `SIMILAR_UNIT`; that answer, to the form, Retry or **Try again** alike, opens `similar` with what was sent (details and problem).
 - `sent` follows only `RECORDED` or `SENT_TO_MODERATORS`; any other answer stays on its step, worded.
 - **Trapped in a lift?** is on every step except `sent` and an escalator's `unit`.
 
