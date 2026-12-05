@@ -714,6 +714,89 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(inRow("a1", "retry")).not.toBeNull();
   });
 
+  it.each([
+    ["signs out", null],
+    ["switches account", { uid: "u2" }],
+  ])("shows no answer line of the previous account once it %s", async (_, next) => {
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ joinedExisting: true }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sent. Your report is counted.");
+
+    h.auth.isLoggedIn.set(next !== null);
+    h.auth.user.set(next);
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("");
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("");
+  });
+
+  it("shows no Undo answer to an account that took over while it was out", async () => {
+    const mine = { id: "r:abc", kind: "BROKEN" as const, at: "2026-12-04T18:55:00.000000" };
+    await open([brokenLift({ myLastEntry: mine })]);
+    await h.click(inRow("a1", "undo"));
+    const undo = h.expectOp("RetractAssetEntry");
+
+    h.auth.user.set({ uid: "u2" });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    undo.flush({ data: { retractAssetEntry: result({ entryId: null }) } });
+    await h.settle();
+
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("");
+  });
+
+  // Signing in is not leaving an account: what a signed-out rider's tap left must stay.
+  it("keeps 'not signed in' when the rider signs in another way", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockResolvedValue(undefined);
+    use(createEquipment({ auth }));
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+
+    auth.isLoggedIn.set(true);
+    auth.user.set({ uid: "u1" });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Not sent: you are not signed in.");
+    expect(inRow("a1", "try-again")).not.toBeNull();
+  });
+
+  it("keeps 'Signing in…' while the session arrives before the popup answers", async () => {
+    const auth = fakeAuth(false);
+    let answer!: (user: { uid: string }) => void;
+    auth.login.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    use(createEquipment({ auth }));
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "vote-broken"));
+
+    auth.isLoggedIn.set(true);
+    auth.user.set({ uid: "u1" });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Signing in…");
+
+    answer({ uid: "u1" });
+    await h.settle();
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ joinedExisting: true }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sent. Your report is counted.");
+  });
+
   it("drops the previous viewer's side, Undo and moderator buttons at sign-out, even if the re-read fails", async () => {
     await open(
       [

@@ -163,6 +163,48 @@ describe("FaultActionsService: the account changes while a send is out", () => {
     station.leave();
   });
 
+  it("leaves the next viewer's own send alone when the earlier one fails late", async () => {
+    const station = await page();
+    void station.actions.send(station.actions.brokenDraft(UNIT));
+    await settle();
+    const theirs = op("ReportAssetProblem");
+
+    auth.user.set({ uid: "u2" });
+    await settle();
+    station.read();
+    await settle();
+    void station.actions.send(station.actions.brokenDraft(UNIT));
+    await settle();
+    const mine = op("ReportAssetProblem");
+    theirs.error(new ProgressEvent("error"));
+    await settle();
+
+    expect(station.actions.rowState("42")).toEqual({ kind: "sending", action: "BROKEN" });
+    mine.flush({ data: COUNTED });
+    await settle();
+    station.read();
+    await settle();
+    station.leave();
+  });
+
+  it("gives no result to a caller once the account changed while the board was re-read", async () => {
+    const station = await page();
+    const sending = station.actions.send(station.actions.brokenDraft(UNIT));
+    await settle();
+    op("ReportAssetProblem").flush({ data: COUNTED });
+    await settle();
+    // Worded, and now reading the board again: the account change replaces that read.
+    expect(op("StationBoard").cancelled).toBe(false);
+    auth.user.set({ uid: "u2" });
+    await settle();
+    station.read();
+    await settle();
+
+    await expect(sending).resolves.toBeNull();
+    expect(station.actions.rowState("42")).toBeNull();
+    station.leave();
+  });
+
   it("shows nothing to the next viewer when the account changes while a repeat is re-read", async () => {
     const station = await page();
     void station.actions.send(station.actions.brokenDraft(UNIT));

@@ -259,7 +259,9 @@ export class FaultActionsService {
     });
     // The account's unsent taps at this station come back as "Not sent" after a reload, on rows
     // that never collapse (acceptance 14: visible until sent or discarded). A kept tap belongs to
-    // the account that made it: another account (or none) never sees or sends it.
+    // the account that made it: another account (or none) never sees or sends it. Leaving an
+    // account takes every row with it, answers included; signing in keeps what the signed-out
+    // rider's taps left.
     let shownFor: string | null = null;
     effect(() => {
       const uid = this.auth.user()?.uid ?? null;
@@ -267,9 +269,7 @@ export class FaultActionsService {
       if (shownFor !== null && shownFor !== uid) {
         untracked(() => {
           this._staleBoard.set(this.board.data());
-          this._rows.update(
-            (rows) => new Map([...rows].filter(([, state]) => state.kind !== "not-sent")),
-          );
+          this._rows.set(new Map());
         });
       }
       shownFor = uid;
@@ -456,10 +456,8 @@ export class FaultActionsService {
     const { unitKey } = pending;
     // The answer belongs to the account that tapped: whoever looks now sees none of it, and a
     // "Not sent" stays kept for its owner (spec 9.3). Checked after the last wait before wording.
-    if ((this.auth.user()?.uid ?? null) !== uid) {
-      this.clearRow(unitKey);
-      return null;
-    }
+    // Its rows went with the account; a row on the unit now is the next viewer's own.
+    if (this.leftAccount(uid)) return null;
     if (!result) {
       this.setRow(unitKey, { kind: "not-sent", pending });
       return null;
@@ -467,7 +465,12 @@ export class FaultActionsService {
     const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
     this.setRow(unitKey, { kind: "message", text: this.resultText(pending, result, earlierAt) });
     if (!repeat) await this.refresh();
-    return this.destroyed ? null : result;
+    return this.destroyed || this.leftAccount(uid) ? null : result;
+  }
+
+  /** Whether the account that made a tap (`uid`) has signed out or been switched since. */
+  private leftAccount(uid: string | null): boolean {
+    return (this.auth.user()?.uid ?? null) !== uid;
   }
 
   /** Retry of a kept send: the same input and key. The caller asks its question first. */
@@ -488,6 +491,7 @@ export class FaultActionsService {
   /** Undo of the viewer's own entry, within the undo window. `unitKey` names the row it shows on. */
   async undo(unitKey: string, entryId: string): Promise<boolean> {
     const key = unitKey;
+    const uid = this.auth.user()?.uid ?? null;
     this.markActed(key);
     this.setRow(key, { kind: "sending", action: "UNDO" });
     try {
@@ -497,6 +501,8 @@ export class FaultActionsService {
         undefined,
         { quiet: true, timeout: SEND_TIMEOUT_MS },
       );
+      // As with a send: the answer is only for the account that tapped.
+      if (this.leftAccount(uid)) return false;
       this.setRow(key, {
         kind: "message",
         text: result.error ? this.errorText(result) : FAULT_TEXT.undone,
@@ -504,10 +510,9 @@ export class FaultActionsService {
       await this.refresh();
       return !result.error;
     } catch (err) {
-      this.setRow(key, {
-        kind: "message",
-        text: FAULT_TEXT.notUndone,
-      });
+      if (!this.leftAccount(uid)) {
+        this.setRow(key, { kind: "message", text: FAULT_TEXT.notUndone });
+      }
       this.report(err);
       return false;
     }
