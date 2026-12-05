@@ -1,7 +1,7 @@
 import { ApplicationRef, computed, inject } from "@angular/core";
 
 import { graphqlResource } from "../../../core/graphql/graphql-client";
-import { ASSET_FLAG_QUERY, type AssetFlagQueryData } from "./fault.queries";
+import { ASSET_FLAG_QUERY, type AssetFlagQueryData } from "./asset-flag.queries";
 
 /** A stalled read has to end: what it holds back includes "Trapped in a lift?". */
 const FLAG_TIMEOUT_MS = 8_000;
