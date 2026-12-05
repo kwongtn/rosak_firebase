@@ -24,6 +24,7 @@ import { draftKey } from "../data/note-drafts";
 import type { PendingSend } from "../data/pending-send.util";
 import {
   FAULT_TEXT,
+  MODERATOR_VOTE_TEXT,
   classWord,
   evidenceText,
   expectedBackLine,
@@ -31,6 +32,7 @@ import {
   openIssue,
   spokenUnit,
   stillBrokenDue,
+  tallyLine,
   uncheckedLine,
   unitName,
   updatedLine,
@@ -54,7 +56,8 @@ const ACTION =
 
 /** An inline question that replaces the buttons until it is answered. */
 type Question =
-  | { kind: "works"; retry: PendingSend | null }
+  // `seen`: the issue's `lastBrokenAt` when it was asked, which a moderator's answer is about.
+  | { kind: "works"; retry: PendingSend | null; seen?: string }
   | { kind: "problem" }
   | { kind: "still-broken"; pending: PendingSend };
 
@@ -67,7 +70,8 @@ let nextId = 0;
  * server answers. **It works now** asks its question first ("Yes" sits away from the thumb), and an
  * escalator's **Still broken** asks which problem. **Report broken** goes to the report sheet.
  * While notes are on, a team mark's "works" question takes one for moderators, and a vote can be
- * followed by **Add a note**.
+ * followed by **Add a note**. On the unit's page a moderator reads the two buttons as **Confirm
+ * broken** and **Fixed, checked**, with the tally as a line of its own (spec 7.10).
  */
 @Component({
   selector: "app-unit-row",
@@ -525,23 +529,13 @@ export class UnitRowComponent {
     );
   });
 
-  protected readonly brokenText = computed(() =>
-    voteText("BROKEN", this.issue()?.stillBrokenCount ?? 0),
-  );
-  protected readonly worksText = computed(() => voteText("WORKS", this.issue()?.worksCount ?? 0));
-  protected readonly brokenName = computed(() => {
-    const issue = this.issue();
-    return voteName(
-      "BROKEN",
-      issue?.stillBrokenCount ?? 0,
-      issue?.mySide === "BROKEN",
-      this.unit().asset,
-    );
-  });
-  protected readonly worksName = computed(() => {
-    const issue = this.issue();
-    return voteName("WORKS", issue?.worksCount ?? 0, issue?.mySide === "WORKS", this.unit().asset);
-  });
+  /** A moderator on the unit's own page: the buttons say what their claim does (spec 7.10). */
+  private readonly moderates = computed(() => this.onPage() && this.actions.isModerator());
+
+  protected readonly brokenText = computed(() => this.buttonText("BROKEN"));
+  protected readonly worksText = computed(() => this.buttonText("WORKS"));
+  protected readonly brokenName = computed(() => this.buttonName("BROKEN"));
+  protected readonly worksName = computed(() => this.buttonName("WORKS"));
 
   /** The lines under the buttons, each read out with its own button (`aria-describedby`, spec
    *  9.4): "Your vote" with the selected side, the "works" lines with **It works now**. */
@@ -554,6 +548,7 @@ export class UnitRowComponent {
       if (text) lines.push({ id: `unit-${this.n}-${testId}`, text, testId, side });
     };
     if (issue) {
+      if (this.moderates()) add(tallyLine(issue), "tally", null);
       add(yourVoteLine(issue, now), "your-vote", issue.mySide === "WORKS" ? "WORKS" : "BROKEN");
       add(worksNotCounted(issue) ? FAULT_TEXT.worksNotCounted : null, "works-not-counted", "WORKS");
       add(rules ? worksNeededLine(issue, rules, this.teamMarked()) : null, "works-needed", "WORKS");
@@ -634,10 +629,29 @@ export class UnitRowComponent {
     return [...lines.map((line) => line.id), this.ids.status].join(" ");
   }
 
+  private buttonText(side: VoteSide): string {
+    if (this.moderates()) return MODERATOR_VOTE_TEXT[side];
+    return voteText(side, this.countOn(side));
+  }
+
+  /** A moderator's tally is read as the line under the buttons, not as part of their names. */
+  private buttonName(side: VoteSide): string {
+    const mine = this.issue()?.mySide === side;
+    const { asset } = this.unit();
+    return this.moderates()
+      ? voteName(side, 0, mine, asset, MODERATOR_VOTE_TEXT[side])
+      : voteName(side, this.countOn(side), mine, asset);
+  }
+
+  private countOn(side: VoteSide): number {
+    const issue = this.issue();
+    return (side === "BROKEN" ? issue?.stillBrokenCount : issue?.worksCount) ?? 0;
+  }
+
   protected undoName(kind: string): string {
-    return kind === "WORKS"
-      ? `Undo your 'It works now' on ${this.spoken()}`
-      : `Undo your report on ${this.spoken()}`;
+    if (kind !== "WORKS") return `Undo your report on ${this.spoken()}`;
+    const words = this.moderates() ? MODERATOR_VOTE_TEXT.WORKS : "It works now";
+    return `Undo your '${words}' on ${this.spoken()}`;
   }
 
   protected onStillBroken(): void {
@@ -661,7 +675,9 @@ export class UnitRowComponent {
   }
 
   protected onWorks(): void {
-    if (this.canSayWorks()) this.ask({ kind: "works", retry: null });
+    if (this.canSayWorks()) {
+      this.ask({ kind: "works", retry: null, seen: this.issue()?.lastBrokenAt });
+    }
   }
 
   protected confirmWorks(withNote = true): void {
@@ -671,8 +687,10 @@ export class UnitRowComponent {
     const retry = question.retry;
     const note = this.teamNote() ? this.actions.noteToSend(this.teamKey(), withNote) : undefined;
     this.closeQuestion("works");
-    if (!retry) this.track(this.actions.send(this.actions.worksDraft(this.unit(), note)), "WORKS");
-    else if (this.isCurrent(retry)) this.track(this.actions.retry(retry), "WORKS");
+    if (!retry) {
+      const draft = this.actions.worksDraft(this.unit(), note, question.seen);
+      this.track(this.actions.send(draft), "WORKS");
+    } else if (this.isCurrent(retry)) this.track(this.actions.retry(retry), "WORKS");
   }
 
   protected confirmStillBroken(): void {

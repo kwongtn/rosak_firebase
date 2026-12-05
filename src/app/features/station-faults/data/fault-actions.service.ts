@@ -236,8 +236,19 @@ export class FaultActionsService {
   });
   readonly rules = computed(() => this.board.data()?.assetRules ?? null);
   readonly classes = computed(() => this.board.data()?.assetClasses ?? []);
+  /** The account the backend refused a moderator action, and what to say about it. */
+  private readonly _refused = signal<{ viewer: string | null; text: string } | null>(null);
+  /** Why the moderator's controls went, for the account they were taken from. */
+  readonly moderationRefusal = computed(() => {
+    const refused = this._refused();
+    return refused && refused.viewer === this.viewerKey() ? refused.text : "";
+  });
+  /** A moderator by this viewer's own board, and not refused since. */
   readonly isModerator = computed(
-    () => this.board.data()?.canModerateAssets === true && !this.isStale(),
+    () =>
+      this.board.data()?.canModerateAssets === true &&
+      !this.isStale() &&
+      this._refused()?.viewer !== this.viewerKey(),
   );
   /** Riders may report and vote; moderators may also while reporting is paused. */
   readonly reportingOpen = computed(() => this.rules()?.enabled === true || this.isModerator());
@@ -313,6 +324,7 @@ export class FaultActionsService {
           this._staleBoard.set(this.board.data());
           this._rows.set(new Map());
           this._gone.set(null);
+          this._refused.set(null);
           this.drafts.clearAll();
           this.noteSends.clear();
         });
@@ -391,14 +403,21 @@ export class FaultActionsService {
     return this.draft("BROKEN", unit, input);
   }
 
-  /** "It works now", built at the tap. A moderator's carries the `lastBrokenAt` the screen showed.
-   *  `note` is for a team-marked unit's box, which moderators alone read. */
-  worksDraft(unit: UnitStatus, note?: string): SendDraft {
+  /** The backend refused a moderator action (blocked, or not a moderator any more): the controls
+   *  go, whatever the next read says. `text` is said where no row says it. */
+  refuseModerator(text = ""): void {
+    this._refused.set({ viewer: this.viewerKey(), text });
+  }
+
+  /** "It works now", built at the tap. A moderator's carries `seen`, the `lastBrokenAt` on screen
+   *  when the question was asked (spec 7.10), else the unit's own. `note` is for a team-marked
+   *  unit's box, which moderators alone read. */
+  worksDraft(unit: UnitStatus, note?: string, seen?: string): SendDraft {
     const issue = openIssue(unit);
     const input: ReportAssetWorkingInput = {
       assetId: unit.asset.id,
       ...(issue ? { issueId: issue.id } : {}),
-      ...(issue && this.isModerator() ? { seenLastBrokenAt: issue.lastBrokenAt } : {}),
+      ...(issue && this.isModerator() ? { seenLastBrokenAt: seen ?? issue.lastBrokenAt } : {}),
       ...(note ? { note } : {}),
       clientKey: newClientKey(),
     };
@@ -517,8 +536,13 @@ export class FaultActionsService {
   ): Promise<AssetReportResult | null> {
     const result = await answer;
     // Worded from a fresh read: a repeat with the age of the claim it repeats, which a board read
-    // before that claim (a stale page) does not hold; a refused note by whether notes are still on.
-    const readFirst = result?.outcome === "ALREADY_SENT" || result?.error === "NOTE_REJECTED";
+    // before that claim (a stale page) does not hold; a refused note by whether notes are still on;
+    // a moderator's by whether they still are one, and "This changed" over what changed (7.10).
+    const readFirst =
+      !!result &&
+      (result.outcome === "ALREADY_SENT" ||
+        result.error === "NOTE_REJECTED" ||
+        (this.isModerator() && (!result.error || result.error === "CHANGED")));
     if (readFirst && !this.destroyed) await this.refresh();
     if (this.destroyed) return null;
     const { unitKey } = pending;
@@ -531,6 +555,7 @@ export class FaultActionsService {
       return null;
     }
     if (result.error === "UNIT_GONE") this._gone.set({ stationId: pending.stationId, unitKey });
+    if (result.error === "BLOCKED") this.refuseModerator();
     const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
     this.setRow(unitKey, {
       kind: "message",
@@ -799,12 +824,17 @@ export class FaultActionsService {
   ): string {
     if (result.error) return this.errorText(result);
     if (!result.outcome) return FAULT_TEXT.changed;
+    // A moderator's claim on the open issue confirms it, or closes it, at once (spec 7.10).
+    const onIssue = "issueId" in draft.input && draft.input.issueId !== undefined;
+    if (result.outcome === "RECORDED" && onIssue && this.isModerator()) {
+      if (draft.kind === "WORKS") return FAULT_TEXT.fixedChecked;
+      if (result.joinedExisting) return FAULT_TEXT.confirmed;
+    }
     if (result.outcome !== "RECORDED" || draft.kind === "WORKS") {
       return outcomeText(result.outcome, { earlierAt, now: Date.now(), rules: this.rules() });
     }
-    const shownIssue = "issueId" in draft.input && draft.input.issueId !== undefined;
-    if (shownIssue && !result.joinedExisting) return FAULT_TEXT.issueHadClosed;
-    if (shownIssue) return FAULT_TEXT.counted;
+    if (onIssue && !result.joinedExisting) return FAULT_TEXT.issueHadClosed;
+    if (onIssue) return FAULT_TEXT.counted;
     if (result.joinedExisting) return FAULT_TEXT.joinedAnother;
     const page = `Sent. Your report is on the ${this.station()?.displayName ?? "station"} page.`;
     return draft.unitKey === NEW_UNIT_KEY ? `${page} ${FAULT_TEXT.newUnitChecked}` : page;

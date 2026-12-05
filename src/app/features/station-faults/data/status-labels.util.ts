@@ -82,7 +82,9 @@ export function classedName(
 }
 
 /** The unit as a screen reader names it after a button: "lift KJ: Ticket level to platform 2". */
-export function spokenUnit(asset: FaultAsset): string {
+export function spokenUnit(
+  asset: Pick<FaultAsset, "shortDescription" | "officialid" | "assetType">,
+): string {
   const word = classWord(asset).toLowerCase();
   return word ? `${word} ${unitName(asset)}` : unitName(asset);
 }
@@ -232,7 +234,7 @@ export function expectedBackLine(unit: UnitStatus, now: number): string | null {
 }
 
 /** "Added by a rider, not checked yet" or "From OpenStreetMap, not checked yet"; `null` if checked. */
-export function uncheckedLine(asset: FaultAsset): string | null {
+export function uncheckedLine(asset: Pick<FaultAsset, "isVerified" | "source">): string | null {
   if (asset.isVerified) return null;
   if (asset.source === "OSM") return "From OpenStreetMap, not checked yet";
   return "Added by a rider, not checked yet";
@@ -273,13 +275,39 @@ export function voteText(side: VoteSide, count: number): string {
   return count > 0 ? `${VOTE_TEXT[side]} · ${count}` : VOTE_TEXT[side];
 }
 
+/** A moderator's words for the same two buttons on a unit's page (spec 7.10). */
+export const MODERATOR_VOTE_TEXT: Readonly<Record<VoteSide, string>> = {
+  BROKEN: "Confirm broken",
+  WORKS: "Fixed, checked",
+};
+
+/** A moderator's tally, where the buttons say what they do instead of counting; `null` with none. */
+export function tallyLine(
+  issue: Pick<FaultIssue, "stillBrokenCount" | "worksCount">,
+): string | null {
+  const { stillBrokenCount: broken, worksCount: works } = issue;
+  const parts: string[] = [];
+  if (broken > 0) parts.push(`${ridersText(broken)} say${broken === 1 ? "s" : ""} it is broken`);
+  if (works > 0) {
+    parts.push(`${broken > 0 ? works : ridersText(works)} say${works === 1 ? "s" : ""} it works`);
+  }
+  return parts.length > 0 ? `Counted now: ${parts.join(", ")}.` : null;
+}
+
 /**
  * The button's accessible name: its visible text first, then the tally and the unit, and "your
  * vote" on the side the viewer is counted on: "Still broken, 4 riders, your vote, lift …".
+ * `words` is the visible text where it is not the rider's.
  */
-export function voteName(side: VoteSide, count: number, mine: boolean, asset: FaultAsset): string {
+export function voteName(
+  side: VoteSide,
+  count: number,
+  mine: boolean,
+  asset: FaultAsset,
+  words: string = VOTE_TEXT[side],
+): string {
   return [
-    VOTE_TEXT[side],
+    words,
     ...(count > 0 ? [ridersText(count)] : []),
     ...(mine ? ["your vote"] : []),
     spokenUnit(asset),
@@ -369,6 +397,8 @@ export const FAULT_TEXT = {
   notUndone: "Not undone. Check your connection and try Undo again.",
   changed: "This changed. Check again.",
   counted: "Sent. Your report is counted.",
+  confirmed: "Confirmed broken.",
+  fixedChecked: "Marked as fixed, checked.",
   issueHadClosed: "That issue had just closed, so your report starts a new one.",
   joinedAnother: "Sent. Another rider had just reported it too, so your report adds to theirs.",
   noteSwitchedOff: "Notes are switched off. Send again without one.",
