@@ -16,9 +16,18 @@ import {
   expect,
   MOCK_GRAPHQL_URL,
   recordedCalls,
+  routeGraphQLToMock,
   test,
 } from "./helpers/mock-graphql";
-import { brokenLift, STATION, stationStubs, unitPageStatus, unitStubs } from "./helpers/station";
+import {
+  board,
+  brokenLift,
+  RULES,
+  STATION,
+  stationStubs,
+  unitPageStatus,
+  unitStubs,
+} from "./helpers/station";
 
 // Playwright compiles specs to CommonJS here, so `__dirname` and not `import.meta`.
 const SERVER = join(__dirname, "../dist/web/server/server.mjs");
@@ -156,6 +165,38 @@ test.describe("the server render says nothing it has not read", () => {
       expect(await asked()).not.toContain("UnitPage");
     });
   }
+
+  // Cached HTML from before a switch-off hydrates with its transferred "on" while other reads are
+  // still out: the re-read must not be answered by that same transferred answer.
+  test("HTML from before a switch-off loses the section in the browser", async ({ page }) => {
+    await configureMock(stationStubs([brokenLift()]));
+    await routeGraphQLToMock(page, async (body) => {
+      // Keeps the app unstable while the board answers.
+      if (body.includes("query StationReports")) {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+      }
+    });
+    // Runs before the route above: the flag goes off once the server has rendered.
+    let switched: Promise<void> | undefined;
+    await page.route("**/graphql/", async (route) => {
+      switched ??= configureMock(
+        stationStubs([], {
+          AssetFlag: { assetRules: { enabled: false } },
+          StationBoard: board([brokenLift()], { assetRules: { ...RULES, enabled: false } }),
+        }),
+      );
+      await switched;
+      await route.fallback();
+    });
+
+    await page.goto(`${origin}/station/${STATION.id}`);
+
+    // The server's read of the flag, then the browser's own.
+    await expect
+      .poll(async () => (await asked()).filter((name) => name === "AssetFlag").length)
+      .toBe(2);
+    await expect(page.getByTestId("station-equipment")).toHaveCount(0);
+  });
 
   test("/methodology's HTML lists the backend's own numbers", async () => {
     await configureMock({ AssetRules: { assetRules: SAMPLE_THRESHOLDS } });

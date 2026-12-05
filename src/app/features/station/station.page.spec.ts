@@ -623,6 +623,8 @@ describe("StationPage: while ASSET_FAULTS is off, or not known", () => {
     await answer();
 
     root().querySelector("app-station-equipment")!.dispatchEvent(new CustomEvent("reportingOff"));
+    // The read waits for the app to be stable, so the transfer cache cannot answer it.
+    await fixture.whenStable();
     TestBed.tick();
     const again = flagRequests();
     expect(again).toHaveLength(1);

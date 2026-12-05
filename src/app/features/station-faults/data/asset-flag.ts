@@ -1,4 +1,4 @@
-import { computed } from "@angular/core";
+import { ApplicationRef, computed, inject } from "@angular/core";
 
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { ASSET_FLAG_QUERY, type AssetFlagQueryData } from "./fault.queries";
@@ -12,9 +12,12 @@ import { ASSET_FLAG_QUERY, type AssetFlagQueryData } from "./fault.queries";
  * its own failure states, until a retry answers.
  */
 export function injectAssetFaultsFlag() {
+  const app = inject(ApplicationRef);
   const read = graphqlResource<AssetFlagQueryData>(() => ({ query: ASSET_FLAG_QUERY }));
   return {
     shown: computed(() => read.data()?.assetRules?.enabled ?? (read.hasError() ? true : undefined)),
-    reload: () => void read.reload(),
+    // Not before the app is first stable: until then the SSR transfer cache would answer again
+    // with what the server read.
+    reload: () => void app.whenStable().then(() => read.reload()),
   };
 }
