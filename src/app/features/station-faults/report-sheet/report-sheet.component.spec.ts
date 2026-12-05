@@ -189,6 +189,32 @@ describe("ReportSheetComponent: a listed unit", () => {
     expect([...answers].map(textOf)).toEqual(["No, go back", "Yes, it works"]);
   });
 
+  it("keeps the answers in place when a re-read opens a breakdown under the question", async () => {
+    const marked = unitStatus({
+      asset: faultAsset({ id: "a3", lineId: "4", shortDescription: "Ticket level to platform 4" }),
+      code: "TEAM_MAINTENANCE",
+      teamMarkedAt: "2026-12-01T10:00:00",
+      viewerCanSayWorks: true,
+    });
+    await openSheet([marked]);
+    await pick("a3");
+    const unit = h.byTestId("sheet-unit")!;
+    await h.click(unit.querySelector<HTMLElement>('[data-testid="vote-works"]'));
+
+    // The rider switches apps and back; meanwhile someone reported this lift broken.
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("StationBoard").flush({
+      data: board([{ ...marked, openIssues: [faultIssue()] }]),
+    });
+    await h.settle();
+
+    // A tap meant as "No" must not land on "Yes".
+    const question = unit.querySelector('[data-testid="works-question"]')!;
+    const answers = question.parentElement!.querySelectorAll("button");
+    expect([...answers].map(textOf)).toEqual(["No, go back", "Yes, it works"]);
+  });
+
   it("reports a lift in two taps, then shows Sent with the operator and Undo", async () => {
     await openSheet();
     await pick("a2");

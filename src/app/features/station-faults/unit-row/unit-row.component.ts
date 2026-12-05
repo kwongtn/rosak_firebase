@@ -9,6 +9,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from "@angular/core";
 import { RouterLink } from "@angular/router";
@@ -568,10 +569,12 @@ export class UnitRowComponent {
   /** The works question's two answers, `true` for "Yes". "Yes" is not where the thumb just tapped
    *  (spec 7.4): It works now sits on the right, except in the sheet of a unit with no open issue,
    *  where it stands alone on the left. Where the answers stack (large text), "Yes" is the lower one
-   *  (`flex-wrap-reverse` when it comes first): the upper one lands where It works now was. */
-  protected readonly yesNo = computed(() =>
-    this.inSheet() && !this.issue() ? [false, true] : [true, false],
-  );
+   *  (`flex-wrap-reverse` when it comes first): the upper one lands where It works now was.
+   *  Decided when the question opens: a re-read must not swap the answers under the finger. */
+  protected readonly yesNo = computed(() => {
+    this.question();
+    return untracked(() => (this.inSheet() && !this.issue() ? [false, true] : [true, false]));
+  });
 
   private describedBy(side: VoteSide): string {
     const lines = this.voteLines().filter((line) => line.side === null || line.side === side);
