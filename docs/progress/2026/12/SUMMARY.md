@@ -15,6 +15,7 @@
 - Dependency update: Angular 22.3, Sentry 11 (set to collect no more than before), Vitest 5, other majors and minors, functions on Node 22 (they could not load before), CI actions.
 - Development builds send nothing to Sentry. Dropdowns show the value they hold, and an edit keeps a row's other categories. Station pages show nothing about equipment while `ASSET_FAULTS` is off.
 - Rough edges before public launch: lift states show when no token can be got, state badges wrap between words, a failed sign-in is said plainly, long unit names wrap on the Assets tab.
+- Station finder at `/station`: lifts and escalators with problems across the network and recent fixes, linked from a front page card while `ASSET_FAULTS` is on.
 
 ## Highlights
 

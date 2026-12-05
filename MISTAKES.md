@@ -11,6 +11,20 @@
 
 ---
 
+## [2026-12-06] ui: Text beside an icon split words at large text
+
+**Problem**: At 320px with 200% text a station name broke inside a word beside its chevron, and the spill check passed.
+**Root Cause**: `min-w-0 wrap-anywhere` lets the text shrink to single letters instead of moving the icon.
+**Fix**: `flex-wrap` on the row and `max-w-full flex-1 break-words` on the text, so the icon wraps first (`features/station-faults/station-index/finder-row.component.ts`).
+**Prevention**: Layout checks that look for overflow do not see split words: use `splitWords`, or look.
+
+## [2026-12-06] tests: A new read on the front page broke every home e2e spec
+
+**Problem**: Adding a GraphQL operation to the front page failed all its browser specs.
+**Root Cause**: The mock server fails a test on any operation nobody stubbed.
+**Fix**: The mock answers `AssetFlag` "off" unless a spec stubs it.
+**Prevention**: Give the mock a default answer when a read joins a page many specs load. A `gql` document runs at module load, so give a read another route needs its own file.
+
 ## [2026-12-06] station: A public read failed with the viewer's token
 
 **Problem**: A signed-in rider whose ID token could not be refreshed saw "Couldn't load reports" although the lift states are public.
