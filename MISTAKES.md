@@ -11,6 +11,20 @@
 
 ---
 
+## [2026-12-06] station: A public read failed with the viewer's token
+
+**Problem**: A signed-in rider whose ID token could not be refreshed saw "Couldn't load reports" although the lift states are public.
+**Root Cause**: The board was read with `authenticated: true`, and the auth interceptor fails the whole request when no token can be got.
+**Fix**: `authenticated: "when-possible"` (`ANONYMOUS_IF_NO_TOKEN`) sends such a read unsigned and reports the error (`5c08bfa3`).
+**Prevention**: Use it for a signed read whose anonymous answer is public, never for a write.
+
+## [2026-12-06] ui: `wrap-anywhere` on a flex item broke words in two
+
+**Problem**: State badges read "Report/ed broken" at 320px with 200% text.
+**Root Cause**: `overflow-wrap: anywhere` lowers min-content to one letter, so the flex layout shrank the text and broke inside words.
+**Fix**: The text gets its own flex line (`flex-wrap`, `grow basis-0`) with `break-words` (`d091653a`).
+**Prevention**: Prefer `break-words`; assert with `splitWords` (`e2e/helpers/layout.ts`) at 320px with 200% text.
+
 ## [2026-12-06] station-faults: A flag read that stalled hid the emergency help
 
 **Problem**: On a weak signal the section, and **Trapped in a lift?** with it, never appeared.
