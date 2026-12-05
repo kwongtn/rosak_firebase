@@ -165,6 +165,11 @@ const SUMMARY =
               </header>
             }
 
+            <!-- Exists before the unit can go, so a gone unit is announced (spec 9.4). -->
+            <p role="status" class="sr-only" data-testid="unit-gone-status">
+              {{ goneAnnouncement() }}
+            </p>
+
             @if (notListed()) {
               <div class="flex flex-col gap-3" data-testid="unit-not-listed">
                 <!-- With no unit to name (removed, merged or hidden), the message is the heading. -->
@@ -406,6 +411,11 @@ export class UnitPage {
     const state = this.actions.rowState(this.assetId());
     return state?.kind === "message" && state.text === FAULT_TEXT.paused;
   });
+  /** The unit that went while it was on screen, with focus elsewhere: say so once. */
+  private readonly goneSaidFor = signal<string | null>(null);
+  protected readonly goneAnnouncement = computed(() =>
+    this.notListed() && this.goneSaidFor() === this.assetId() ? FAULT_TEXT.unitGone : "",
+  );
   /** A kept tap on this unit that never reached the server, once no row can show it. */
   protected readonly goneSend = computed<PendingSend | undefined>(() =>
     this.actions.notSent().find((pending) => pending.unitKey === this.assetId()),
@@ -488,6 +498,13 @@ export class UnitPage {
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
     });
+    // The unit can be merged or hidden while it is on screen: its row goes, and with it whatever
+    // had focus or was about to be read out.
+    let shownFor: string | null = null;
+    effect(() => {
+      if (this.unit()) shownFor = this.assetId();
+      else if (this.notListed() && shownFor === this.assetId()) untracked(() => this.sayGone());
+    });
 
     // Nothing is read until the identity says the unit is listed at this station. The station is
     // bound either way: a kept tap on a unit that is gone still shows, to be discarded.
@@ -538,6 +555,19 @@ export class UnitPage {
       () => {
         if (this.sheet.isOpen() || !focusIsLost()) return;
         if (!this.row()?.focus()) this.goneMessage()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /** Focus lost with the row goes to the message, which reads it out; else it is announced. */
+  private sayGone(): void {
+    afterNextRender(
+      () => {
+        // The open sheet says it itself.
+        if (this.sheet.isOpen()) return;
+        if (focusIsLost()) this.goneMessage()?.nativeElement.focus();
+        else this.goneSaidFor.set(this.assetId());
       },
       { injector: this.injector },
     );

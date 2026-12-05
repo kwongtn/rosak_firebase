@@ -727,6 +727,40 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(document.activeElement).toBe(h.byTestId("vote-broken"));
   });
 
+  async function voteFindsTheUnitGone(): Promise<void> {
+    await open([brokenLift()]);
+    h.byTestId("vote-broken")!.focus();
+    await h.click(h.byTestId("vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "UNIT_GONE", entryId: null }) },
+    });
+    await h.settle();
+  }
+
+  it("moves to 'no longer listed' when a vote finds the unit gone", async () => {
+    await voteFindsTheUnitGone();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([]) });
+    await h.settle();
+
+    expect(h.byTestId("unit-row")).toBeNull();
+    expect(textOf(document.activeElement)).toBe("That unit is no longer listed.");
+    // Read once, by the focus move: not announced as well.
+    expect(textOf(h.byTestId("unit-gone-status"))).toBe("");
+  });
+
+  it("announces the gone unit without moving focus the rider took elsewhere", async () => {
+    await voteFindsTheUnitGone();
+    h.byTestId("unit-back")!.focus();
+    const status = h.byTestId("unit-gone-status")!;
+    expect(status.getAttribute("role")).toBe("status");
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([]) });
+    await h.settle();
+
+    expect(document.activeElement).toBe(h.byTestId("unit-back"));
+    expect(h.byTestId("unit-gone-status")).toBe(status);
+    expect(textOf(status)).toBe("That unit is no longer listed.");
+  });
+
   it("opens the report sheet on this unit from Report broken, with no other unit to choose", async () => {
     await open([unitPageStatus({ asset: LIFT })]);
 
