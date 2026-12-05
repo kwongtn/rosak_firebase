@@ -16,6 +16,7 @@ import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideChevronDown, lucideChevronLeft } from "@ng-icons/lucide";
 
+import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { GraphQLClient, graphqlResource } from "../../../core/graphql/graphql-client";
 import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
@@ -170,24 +171,34 @@ const SUMMARY =
                   Go to {{ station.displayName }}
                 </a>
               </div>
-            } @else if (unit(); as unit) {
-              @if (!actions.reportingOpen()) {
-                <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
+            } @else {
+              @if (unit(); as unit) {
+                @if (!actions.reportingOpen()) {
+                  <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
+                }
+                <app-unit-row
+                  [unit]="rowUnit() ?? unit"
+                  [onPage]="true"
+                  (reportBroken)="openSheet(unit)"
+                >
+                  @if (headline(); as line) {
+                    <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
+                  }
+                  @if (reportCount(); as line) {
+                    <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
+                  }
+                </app-unit-row>
+              } @else if (actions.board.hasError()) {
+                <app-retry-banner [resource]="actions.board" message="Couldn't load reports." />
+              } @else if (asset()) {
+                <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
+                <p class="text-base" role="status" data-testid="unit-checking">
+                  Checking rider reports…
+                </p>
               }
-              <app-unit-row
-                [unit]="rowUnit() ?? unit"
-                [onPage]="true"
-                (reportBroken)="openSheet(unit)"
-              >
-                @if (headline(); as line) {
-                  <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
-                }
-                @if (reportCount(); as line) {
-                  <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
-                }
-              </app-unit-row>
 
-              @if (operators().length > 0) {
+              <!-- Spec 7.12, from the identity read: also while reports load or fail. -->
+              @if (contactsShown() && operators().length > 0) {
                 <app-operator-contact
                   mode="ask"
                   [operators]="operators()"
@@ -293,13 +304,6 @@ const SUMMARY =
                   }
                 </details>
               }
-            } @else if (actions.board.hasError()) {
-              <app-retry-banner [resource]="actions.board" message="Couldn't load reports." />
-            } @else if (asset()) {
-              <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
-              <p class="text-base" role="status" data-testid="unit-checking">
-                Checking rider reports…
-              </p>
             }
           } @else {
             <div class="flex flex-col gap-4" data-testid="unit-loading">
@@ -425,6 +429,9 @@ export class UnitPage {
   /** The connection has no total, so with more to read the count says "N+". */
   protected readonly olderHidden = computed(() => this.pageInfo()?.hasNextPage === true);
 
+  /** Browser only: the cached server HTML would carry a WhatsApp message with the time it was
+   *  made. */
+  protected readonly contactsShown = signal(false);
   /** For a lift: the operator of its line, or every operator at the station when it has none. */
   protected readonly operators = computed(() => {
     const station = this.station();
@@ -433,6 +440,8 @@ export class UnitPage {
   });
 
   constructor() {
+    if (injectIsBrowser()) afterNextRender(() => this.contactsShown.set(true));
+
     // Nothing is read until the identity says the unit is listed at this station. The station is
     // bound either way: a kept tap on a unit that is gone still shows, to be discarded.
     this.actions.bind(

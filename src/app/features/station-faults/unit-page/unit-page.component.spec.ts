@@ -464,6 +464,30 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(textOf(h.byTestId("unit-page"))).not.toContain("No current reports");
   });
 
+  // Spec 7.12: a rider asks before travelling, whether or not the reports can be read.
+  it("offers the operator to ask while reports load and when they fail", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+
+    expect(h.byTestId("unit-checking")).not.toBeNull();
+    expect(textOf(h.byTestId("operator-contact"))).toContain("Ask Rapid KL before you travel.");
+
+    h.expectOp("UnitBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    expect(textOf(h.byTestId("unit-page"))).toContain("Couldn't load reports.");
+    expect(textOf(h.byTestId("operator-contact"))).toContain("Ask Rapid KL before you travel.");
+  });
+
+  it("shows no operator for a unit that is not listed here", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData({ assets: [] }) });
+    await h.settle();
+    expect(h.byTestId("operator-contact")).toBeNull();
+  });
+
   it("shows the state readable but no buttons while reporting is paused", async () => {
     await open([brokenLift()], [], {
       assetRules: { ...RULES, enabled: false },

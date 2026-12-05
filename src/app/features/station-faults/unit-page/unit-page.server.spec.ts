@@ -1,12 +1,12 @@
 import { APP_BASE_HREF } from "@angular/common";
-import { HttpErrorResponse } from "@angular/common/http";
+import { HttpErrorResponse, HttpResponse } from "@angular/common/http";
 import { CUSTOM_ELEMENTS_SCHEMA, Component } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { throwError } from "rxjs";
+import { of, throwError } from "rxjs";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { fakeAuth } from "../../../../testing/fault-harness";
+import { fakeAuth, unitPageData } from "../../../../testing/fault-harness";
 import {
   renderOnServer,
   reparsedBody,
@@ -67,6 +67,18 @@ describe("UnitPage (server render)", () => {
     expect(page.querySelector('[data-testid="trapped-call"]')?.getAttribute("href")).toBe(
       "tel:999",
     );
+    expect(reparsedBody(html)).toBe(sentBody(html));
+  });
+
+  // The edge cache serves this HTML to everyone: the operator's WhatsApp message is prefilled with
+  // the time it was written.
+  it("sends the unit's identity without the operator block", async () => {
+    const { html } = await render(() => of(new HttpResponse({ body: { data: unitPageData() } })));
+
+    const page = parse(html);
+    expect(page.querySelector('[data-testid="unit-title"]')).not.toBeNull();
+    expect(page.querySelector('[data-testid="operator-contact"]')).toBeNull();
+    expect(html).not.toContain("wa.me");
     expect(reparsedBody(html)).toBe(sentBody(html));
   });
 });
