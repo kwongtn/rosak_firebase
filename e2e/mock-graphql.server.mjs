@@ -13,7 +13,8 @@
  * LineStatusStations and the three lazy line-card reads LineStatusHistory,
  * LineStatusWeekProfile and LineStatusReports; the operation-agnostic dispatch means adding a new one is
  * a spec-side concern, not a change here. The station finder's page reads AssetFlag, FinderStations
- * and FinderBoard (e2e/station-finder.spec.ts).
+ * and FinderBoard (e2e/station-finder.spec.ts). Rider notes add AddMyAssetNote, FlagAssetNote and
+ * RemoveMyAssetNote (e2e/station-notes.spec.ts).
  *
  * Dispatch is deliberately variable-agnostic: whatever `variables` the page
  * sends (the Feed read's `currentServiceDayOnly` service-day scoping and its
