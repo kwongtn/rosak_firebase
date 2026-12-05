@@ -709,6 +709,24 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(textOf(h.root()).split("Reporting is paused.")).toHaveLength(2);
   });
 
+  it("goes back to the row after Done, when the Report broken that opened the sheet is gone", async () => {
+    await open([unitPageStatus({ asset: LIFT })]);
+    h.byTestId("report-broken")!.focus();
+    await h.click(h.byTestId("report-broken"));
+    for (let i = 0; i < 20 && !h.byTestId("fault-sheet-title"); i++) await h.settle();
+    await h.click(h.byTestId("sheet-send"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ assetId: "42" }) },
+    });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+    h.byTestId("sheet-done")!.focus();
+    await h.click(h.byTestId("sheet-done"));
+
+    expect(document.activeElement).toBe(h.byTestId("vote-broken"));
+  });
+
   it("opens the report sheet on this unit from Report broken, with no other unit to choose", async () => {
     await open([unitPageStatus({ asset: LIFT })]);
 

@@ -5,11 +5,14 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   linkedSignal,
   signal,
+  untracked,
   viewChild,
+  viewChildren,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideOctagonX, lucideTriangleAlert } from "@ng-icons/lucide";
@@ -19,7 +22,7 @@ import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { FaultActionsService, type FaultStation } from "../data/fault-actions.service";
-import { FaultSheetService } from "../data/fault-sheet.service";
+import { FaultSheetService, focusIsLost } from "../data/fault-sheet.service";
 import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
@@ -384,10 +387,14 @@ export class StationEquipmentComponent {
   });
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
+  private readonly rows = viewChildren(UnitRowComponent);
   private readonly injector = inject(Injector);
 
   constructor() {
     this.actions.bind(this.station);
+    effect(() => {
+      if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
+    });
     // The sticky bar sits over the page's last 5rem on phones: a control that takes focus there is
     // scrolled clear of it (WCAG 2.4.11). Removed with the page.
     if (injectIsBrowser()) {
@@ -408,6 +415,21 @@ export class StationEquipmentComponent {
   /** Where focus goes when the block or control that held it goes. */
   protected focusHeading(): void {
     afterNextRender(() => this.heading().nativeElement.focus(), { injector: this.injector });
+  }
+
+  /**
+   * The sheet's opener can be gone ("Report broken" once the report is in): focus goes to the
+   * unit's row, else the section's heading (spec 9.4). Focus moved elsewhere stays there.
+   */
+  private returnFocus(): void {
+    afterNextRender(
+      () => {
+        if (this.sheet.isOpen() || !focusIsLost()) return;
+        const row = this.rows().find((row) => row.unit().asset.id === this.sheet.unitKey);
+        if (!row?.focus()) this.heading().nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected openReport(): void {

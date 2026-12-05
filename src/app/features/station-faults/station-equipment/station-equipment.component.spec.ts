@@ -1163,8 +1163,13 @@ describe("StationEquipmentComponent: focus after a row's own button goes (spec 9
   const mine = { id: "r:abc", kind: "BROKEN" as const, at: "2026-12-04T18:55:00.000000" };
   const quiet = brokenLift({ code: "NO_CURRENT_REPORTS", openIssues: [] });
 
-  async function answered(op: string, field: string, units: UnitStatus[]): Promise<void> {
-    h.expectOp(op).flush({ data: { [field]: result({ entryId: null }) } });
+  async function answered(
+    op: string,
+    field: string,
+    units: UnitStatus[],
+    assetId = "a1",
+  ): Promise<void> {
+    h.expectOp(op).flush({ data: { [field]: result({ entryId: null, assetId }) } });
     await h.settle();
     h.expectOp("StationBoard").flush({ data: board(units) });
     await h.settle();
@@ -1212,6 +1217,57 @@ describe("StationEquipmentComponent: focus after a row's own button goes (spec 9
     expect(document.activeElement).toBe(inRow("a1", "unit-status-line"));
     await answered("ReportAssetProblem", "reportAssetProblem", [brokenLift()]);
     expect(document.activeElement).toBe(inRow("a1", "unit-status-line"));
+  });
+
+  /** Opens the sheet; it is a @defer block, which can take more than one settle on a busy machine. */
+  async function openSheetFrom(el: HTMLElement | null): Promise<void> {
+    await press(el);
+    for (let i = 0; i < 20 && !h.byTestId("fault-sheet-title"); i++) await h.settle();
+  }
+
+  const reported = (asset: UnitStatus["asset"]): UnitStatus =>
+    brokenLift({ asset, openIssues: [faultIssue({ id: "i9", mySide: "BROKEN" })] });
+
+  it("goes to the unit's row after Done, when the Report broken that opened the sheet is gone", async () => {
+    await open([quietLift]);
+    await openSheetFrom(inRow("a2", "report-broken"));
+    await press(h.byTestId("sheet-send"));
+    await answered("ReportAssetProblem", "reportAssetProblem", [reported(quietLift.asset)], "a2");
+    await press(h.byTestId("sheet-done"));
+
+    expect(document.activeElement).toBe(inRow("a2", "vote-broken"));
+  });
+
+  it("goes to the unit's row when the answer comes after the sheet was closed", async () => {
+    await open([quietLift]);
+    await openSheetFrom(inRow("a2", "report-broken"));
+    await press(h.byTestId("sheet-send"));
+    await press(h.root().querySelector<HTMLElement>('[aria-label="Close"]'));
+    expect(document.activeElement).toBe(inRow("a2", "report-broken"));
+    await answered("ReportAssetProblem", "reportAssetProblem", [reported(quietLift.asset)], "a2");
+
+    expect(document.activeElement).toBe(inRow("a2", "vote-broken"));
+  });
+
+  it("goes to the added unit's row after Done, once 'Report a broken one' is gone", async () => {
+    await open([]);
+    await openSheetFrom(h.byTestId("report-broken-one"));
+    for (const [testId, label] of [
+      ["add-kind", "Lift"],
+      ["add-level", "Street"],
+    ]) {
+      await h.click(
+        h.allByTestId(testId).find((input) => textOf(input.closest("label")) === label)!,
+      );
+    }
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+    const added = reported(faultAsset({ id: "a9", shortDescription: "Street to ticket level" }));
+    await answered("ReportAssetProblem", "reportAssetProblem", [added], "a9");
+    await press(h.byTestId("sheet-done"));
+
+    expect(document.activeElement).toBe(inRow("a9", "vote-broken"));
   });
 
   it("stays on the row's status line through Try again", async () => {

@@ -10,6 +10,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild,
   viewChildren,
 } from "@angular/core";
@@ -27,7 +28,7 @@ import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.comp
 import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
 import { NotFoundPage } from "../../not-found/not-found.page";
 import { FaultActionsService } from "../data/fault-actions.service";
-import { FaultSheetService } from "../data/fault-sheet.service";
+import { FaultSheetService, focusIsLost } from "../data/fault-sheet.service";
 import {
   UNIT_ISSUES_QUERY,
   UNIT_PAGE_QUERY,
@@ -168,9 +169,13 @@ const SUMMARY =
               <div class="flex flex-col gap-3" data-testid="unit-not-listed">
                 <!-- With no unit to name (removed, merged or hidden), the message is the heading. -->
                 @if (asset()) {
-                  <p class="text-base font-medium">That unit is no longer listed.</p>
+                  <p #goneMessage tabindex="-1" class="text-base font-medium outline-none">
+                    That unit is no longer listed.
+                  </p>
                 } @else {
-                  <h1 class="text-xl font-semibold">That unit is no longer listed.</h1>
+                  <h1 #goneMessage tabindex="-1" class="text-xl font-semibold outline-none">
+                    That unit is no longer listed.
+                  </h1>
                 }
                 @if (goneSend(); as pending) {
                   <app-gone-send [pending]="pending" (discarded)="focusStationLink()" />
@@ -405,6 +410,8 @@ export class UnitPage {
   protected readonly goneSend = computed<PendingSend | undefined>(() =>
     this.actions.notSent().find((pending) => pending.unitKey === this.assetId()),
   );
+  private readonly row = viewChild(UnitRowComponent);
+  private readonly goneMessage = viewChild<ElementRef<HTMLElement>>("goneMessage");
   private readonly stationLink = viewChild<ElementRef<HTMLElement>>("stationLink");
   private readonly earlierSummary = viewChild<ElementRef<HTMLElement>>("earlierSummary");
   private readonly issueSummaries = viewChildren<ElementRef<HTMLElement>>("issueSummary");
@@ -478,6 +485,10 @@ export class UnitPage {
   constructor() {
     if (injectIsBrowser()) afterNextRender(() => this.contactsShown.set(true));
 
+    effect(() => {
+      if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
+    });
+
     // Nothing is read until the identity says the unit is listed at this station. The station is
     // bound either way: a kept tap on a unit that is gone still shows, to be discarded.
     this.actions.bind(
@@ -520,6 +531,18 @@ export class UnitPage {
   }
 
   /** The gone-send block goes with its Discard. */
+  /** The sheet's opener can be gone: focus goes to the row, else the "no longer listed" message
+   *  (spec 9.4). Focus the rider has moved elsewhere stays there. */
+  private returnFocus(): void {
+    afterNextRender(
+      () => {
+        if (this.sheet.isOpen() || !focusIsLost()) return;
+        if (!this.row()?.focus()) this.goneMessage()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
   protected focusStationLink(): void {
     afterNextRender(() => this.stationLink()?.nativeElement.focus(), { injector: this.injector });
   }

@@ -576,8 +576,14 @@ export class ReportSheetComponent {
     afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.injector });
   }
 
+  /** After an answer: focus stays in the open sheet, or the page places it if it has closed. */
+  private settled(fallback?: () => ElementRef<HTMLElement> | undefined): void {
+    if (this.sheet.isOpen()) this.keepFocus(fallback);
+    else this.sheet.handBack();
+  }
+
   /**
-   * An answer can take away the button that had focus (spec 9.4): to the chosen unit's row, else
+   * A change can take away the button that had focus (spec 9.4): to the chosen unit's row, else
    * `fallback`, else the gone message or the heading. Only while the sheet is open.
    */
   private keepFocus(fallback?: () => ElementRef<HTMLElement> | undefined): void {
@@ -595,13 +601,15 @@ export class ReportSheetComponent {
 
   protected go(step: Step, focus = true): void {
     this.step.set(step);
+    if (step.kind === "unit") this.sheet.unitKey = step.assetId;
     this.chosenProblem.set(null);
     this.problemError.set(null);
     this.plate.set("");
     this.plateError.set(null);
     this.moreOpen.set(false);
     this.undone.set(false);
-    if (focus) this.focusHeading();
+    // Closed, the panel is inert: an answer then moves nothing inside it.
+    if (focus && this.sheet.isOpen()) this.focusHeading();
   }
 
   protected kindWord(unit: UnitStatus): string {
@@ -665,7 +673,7 @@ export class ReportSheetComponent {
     });
     void this.actions.send(draft).then((result) => {
       if (result) this.afterSend(result, draft.unitKey, unit.asset.lineId, draft.unitText);
-      this.keepFocus();
+      this.settled();
     });
   }
 
@@ -710,6 +718,7 @@ export class ReportSheetComponent {
     const draft = this.actions.newUnitDraft(input, extra);
     const result = await this.actions.send(draft);
     if (result) this.afterNewUnit(result, draft.input);
+    this.settled();
   }
 
   /**
@@ -751,6 +760,7 @@ export class ReportSheetComponent {
     unitText: string,
   ): void {
     if (result.outcome !== "RECORDED" && result.outcome !== "SENT_TO_MODERATORS") return;
+    this.sheet.unitKey = result.assetId ?? unitKey;
     this.go({ kind: "sent", unitKey, lineId, unitText, entryId: result.entryId });
   }
 
@@ -767,7 +777,7 @@ export class ReportSheetComponent {
     void this.actions.undo(unitKey, entryId).then((ok) => {
       this.undoing.set(false);
       this.undone.set(ok);
-      this.keepFocus(this.doneButton);
+      this.settled(this.doneButton);
     });
   }
 
