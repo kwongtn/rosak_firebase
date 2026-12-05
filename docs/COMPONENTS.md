@@ -385,21 +385,20 @@ buttons use them; other components still use raw palette utilities.
   brotli (25,717 B over gzip), the main script from 141,498 B to 45,693 B over gzip (46,434 B over
   brotli) and the tracker map chunk from 2.27 MB to 569 kB over brotli (597 kB over gzip).
   `ssrCacheControl()` stamps the edge-cache policy on a 200 GET of a server-rendered route: `/` 20 s
-  with 60 s stale; `/methodology` 600 s with 3600 s stale; `/gallery`, `/insiden`, `/spotting` (and any
-  path below them), `/station/:id` and `/station/:id/unit/:assetId` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
+  with 60 s stale; `/methodology`, `/gallery`, `/insiden`, `/spotting` (and any
+  path below the last three), `/station/:id` and `/station/:id/unit/:assetId` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
   row is never cached: `/profile` and `/console` are client-rendered, and `/tracker` is server-rendered
   but has no row yet (it was not in the audit's list and its render cost is unmeasured; add one if the
   Cloud Run log shows it among the slow renders). On any path, a redirect, an error status, a response
   that names its own `Cache-Control` and a response that sets a cookie are left alone (Cloud CDN would
   not store a `Set-Cookie` response either). Only the status separates a failed render from a good
-  one: a GraphQL-backed page that shows a failed read with a 200 (gallery, insiden, spotting, station)
+  one: a GraphQL-backed page that shows a failed read with a 200 (gallery, insiden, methodology, spotting, station)
   is cached with its error state for its window, while `/about` and `/gdpr` answer 503 on a failed read
   (`publicDocResource`) and so are never stored; set `RESPONSE_INIT.status = 503` on a failed server
   read to get the same. A new server-rendered route gets a row and a spec row only if its HTML is the
   same for every visitor: the server renders logged out, so anything that varies by viewer stays
-  `RenderMode.Client`. The `/methodology` row assumes static copy: when its sources section fetches
-  `dataSources`, drop the row or move it to the 30 s policy, or the edge serves stale provenance for
-  up to 70 minutes.
+  `RenderMode.Client`. `/methodology` is on the 30 s policy because it holds the backend's lift and
+  escalator thresholds.
   Not known: whether an App Hosting rollout purges the CDN (`MISTAKES.md` says it does), and whether
   the CDN keeps one copy per `Accept-Encoding` (`compression()` sends `Vary: Accept-Encoding`). Check
   both right after the next rollout: the `age` header of `/methodology` (if the CDN is not purged, an
@@ -529,9 +528,10 @@ buttons use them; other components still use raw palette utilities.
   projections over the resource's `data()`). No visitor loads the Firestore SDK: only the About
   editor's save imports `firebase/firestore`, on demand.
 - **Code-first static content:** methodology — `/methodology` reads a typed TypeScript registry
-  (`src/app/core/methodology/`: `methodology.constants.ts` + `methodology.content.ts`), is
-  `RenderMode.Server` for indexability, and is neither Firestore nor GraphQL-backed in v1. The same
-  registry feeds every `app-info-popover`, so page and tooltips cannot drift.
+  (`src/app/core/methodology/`: `methodology.constants.ts` + `methodology.content.ts`) and is
+  `RenderMode.Server` for indexability. Its one backend read is `assetRules`, for the lift and
+  escalator section's numbers. The same registry feeds every `app-info-popover`, so page and
+  tooltips cannot drift.
 - **tracker** is the outlier: no app-backend involvement — it polls third-party GTFS feeds directly.
 - **gallery** and **not-found** are the purely read/decorative leaves — gallery reads the GraphQL
   backend read-only; not-found only calls cosmetic third-party image APIs.
@@ -634,8 +634,9 @@ eager graph.
   `/console/spotting` from 997,793 to 941,095, `/console/links` from 1,053,041 to 996,266 and
   `/console/insiden/pending` from 1,171,237 to 1,170,165. No route got larger.
 - The methodology registry (F425) is a lazy chunk of 28.24 kB (`methodology.content.ts` with its
-  constants and renderer), imported only by the home route, `/insiden`, the line details page,
-  `/profile`, `/methodology` and `/station/:id`. Nothing in the initial set reaches it.
+  constants and renderer; measured before the lift and escalator section), imported only by the home
+  route, `/insiden`, the line details page, `/profile`, `/methodology`, `/station/:id` and its unit
+  page. Nothing in the initial set reaches it.
 - F555 (2026-11-14, `npx ng build` on the staging tip `46b72d5b`, then on the branch):
   `AnalyticsService` imports `firebase/app` and `firebase/analytics` with `import()` on idle instead of
   at the top of the file. `Initial total | 729.08 kB | 199.29 kB` became `681.67 kB | 185.37 kB`, which is
@@ -728,11 +729,12 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   - Extend: schema-driven `@for` over `display`-flagged arrays; `STATUS_VARIANT` lookup for new
     project statuses.
 - **methodology** (`features/methodology/` — page + section component over `core/methodology/`;
-  [doc](components/methodology.md)) — Public "How this is counted" page: 8 anchored method sections,
-  each naming its owning spec and rendering the in-progress state until that spec's code lands; the
-  one registry that also feeds every `app-info-popover`.
-  - Deps: `core/methodology/` registry, `Meta`, `RouterLink`, `app-info-popover`,
-    `app-disclaimer-note`.
+  [doc](components/methodology.md)) — Public "How this is counted" page: 9 anchored method sections,
+  each naming its owning spec and rendering the in-progress state until that spec's code lands
+  (lifts and escalators has landed, with the backend's thresholds); the one registry that also feeds
+  every `app-info-popover`.
+  - Deps: `core/methodology/` registry, `graphqlResource` (`ASSET_RULES_QUERY`), `Meta`,
+    `RouterLink`, `app-info-popover`, `app-disclaimer-note`, `RetryBannerComponent`.
   - Extend: `methodology.constants.ts` / `methodology.content.ts` (add a `MetricDoc` + token);
     `renderMethodologyCopy()`; the `InfoPopover` `extraTpl` input.
 - **spotting** (`features/spotting/` — flagship; 7 subcomponent groups + route-scoped store;
@@ -812,8 +814,9 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   and in the browser its state, What happened as an ordered list, and its earlier issues.
   - Deps: `graphqlResource`, `Title`/`Meta`, `RouterLink`, domain-ui `line-status-badge`,
     `NotFoundPage`, home's incident and passenger-status utils, spotting's `humanizeSince`, the
-    methodology registry (`incidents.station`, `station.reports`). `station-faults` adds
-    `GraphQLClient`, `AuthService`, `core/time` and the `ui` sheet.
+    methodology registry (`incidents.station`, `station.reports`, `equipment.states`,
+    `equipment.tally`). `station-faults` adds `GraphQLClient`, `AuthService`, `core/time` and the
+    `ui` sheet.
   - Extend: `data/station.queries.ts` (one server read whose only variable is the route's id;
     `stationReportsRequest` for the per-line reports), `data/station-reports.util.ts`
     (`stationTaggedReports`, the swap point for a backend station filter on reports);

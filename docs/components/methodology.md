@@ -11,11 +11,12 @@
   (`src/app/core/methodology/`). The route is a `loadComponent` entry in `src/app/app.routes.ts`
   (after `gdpr`, title `"MLPTF | Methodology"`) with `RenderMode.Server` in
   `src/app/app.routes.server.ts`, so the whole method is in the initial HTML for crawlers and link
-  previews. It is **not** Firestore- or GraphQL-backed in v1.
+  previews. The copy is code, not Firestore. The one backend read is the lift and escalator
+  thresholds (below).
 
 ### The registry (one registry, two readers)
 
-Three files under `src/app/core/methodology/`:
+Under `src/app/core/methodology/`:
 
 - `methodology.constants.ts`: `METHODOLOGY_CONSTANTS`, every number that appears in copy, each tagged
   with its owning `source` spec (seven at present). Header comments separate frontend rules and
@@ -23,11 +24,27 @@ Three files under `src/app/core/methodology/`:
   count, the push cooldown) is pinned only against frontend code, so a backend change fails no test and has
   to be mirrored by hand. Transit numbers (reliability, episodes,
   arrivals, staleness windows) are backend-owned and do not belong here.
-- `methodology.content.ts`: `METHODOLOGY_SECTIONS` (8 anchored sections, all `inProgress: true` in v1)
-  and `METRIC_DOCS` (one `MetricDoc` per metric, keyed by `id`), with the `MethodologySection` and
-  `MetricDoc` interfaces.
+- `methodology.content.ts`: `METHODOLOGY_SECTIONS` (9 anchored sections, every one `inProgress: true`
+  except `equipment`) and `METRIC_DOCS` (one `MetricDoc` per metric, keyed by `id`), with the
+  `MethodologySection` and `MetricDoc` interfaces.
 - `methodology-render.util.ts`: `renderMethodologyCopy()`, `methodologyTokenValues()`, `metricDoc(id)`,
   `metricTooltip(id)`, `section(id)`, `isReviewStale(lastReviewed, now?)`.
+- `asset-rules.queries.ts` and `asset-rule-tokens.util.ts`: `ASSET_RULES_QUERY` (`assetRules`, the
+  16 lift and escalator thresholds riders see) and `assetRuleTokens(rules)`, which turns one answer
+  into `{{assetRules.<field>}}` values with their units ("1 day", "2 riders").
+
+### Backend-owned numbers: the `equipment` section
+
+A section with `backendValues: true` takes its numbers from the backend, never from
+`METHODOLOGY_CONSTANTS`. `MethodologyPage` reads `ASSET_RULES_QUERY` through `graphqlResource()`
+(anonymous, so the server render holds the numbers and hydration reuses them) and passes the token
+values into each section as `values`. Until they arrive the section lists no definition, and the page
+projects "Loading the current numbers…", or a retry banner after a failure, into it. A landed section
+(`inProgress: false`) lists every definition in full (`<dl>`), not as popovers.
+
+Metrics `equipment.states` and `equipment.tally` are also read by popovers on the station and unit
+pages, which have no backend values: their `summary` holds no token, and the registry spec checks
+that every `summary` renders from constants alone.
 
 **Loading.** No file in the initial graph imports the registry, so it ships as a shared lazy chunk
 (about 20 kB, nearly all of it section and `MetricDoc` prose) fetched by the first page that reads
@@ -44,8 +61,8 @@ rendering `undefined`.
 
 ### Token rule: never a literal in copy
 
-Any number or rule in copy is a `{{TOKEN}}`, resolved from `METHODOLOGY_CONSTANTS` at render time by
-`renderMethodologyCopy()`. A consuming template must **never** type the digit. An unknown token
+Any number or rule in copy is a `{{TOKEN}}`, resolved at render time by `renderMethodologyCopy()`
+from `METHODOLOGY_CONSTANTS`, or for `{{assetRules.*}}` from the backend's answer. A consuming template must **never** type the digit. An unknown token
 **throws** (the global `ErrorHandler` is Sentry-backed), and a raw `{{` must never reach the DOM.
 `MethodologySectionComponent` routes its body and its `lastReviewed` line through the renderer too.
 To change a documented value, edit the constant, not the prose.
@@ -79,23 +96,24 @@ stamped by `ngTemplateOutlet` renders empty).
 
 A section whose owning spec has landed its **prose but not its code** renders the "in progress" state
 (`data-testid="in-progress"`), naming the owning spec, and **no number**. Never invent a formula or
-threshold. All 8 v1 sections are in this state. Spec files live in `z_ideas/` (outside this repo);
+threshold. Every section but `equipment` is in this state. Spec files live in `z_ideas/` (outside this repo);
 see `z_ideas/completed/METHODOLOGY_DOCS.md`. When a sibling spec's code lands, flip its section's
 `inProgress` to `false`. Numbers then come from the registry or the backend query, never a literal.
 
 ### `ownerRoute: null`: the one documented exception
 
 Sections link to a feature route, **except** `reliability` (its `/review` route is created by
-MONTHLY_REVIEW.md, not this work) and `limitations` (no owning route). Both carry `ownerRoute: null`
-and render their `sourceSpec` filename instead of a link. Do not invent a route to satisfy the link
-rule.
+MONTHLY_REVIEW.md, not this work), `limitations` (no owning route) and `equipment` (its pages are
+`/station/:id`, which has no bare route). All carry `ownerRoute: null`. An in-progress one renders
+its `sourceSpec` filename instead of a link; the landed `equipment` shows neither. Do not invent a
+route to satisfy the link rule.
 
 ### CMS overlay (documented, **not built**)
 
 If editors later need to edit prose, a `public/methodology` Firestore document keyed by section id
 would merge **under** code. Code wins for any section containing a `{{TOKEN}}`, so CMS text can only
 replace token-free prose. Formulas stay in code; editorial prose becomes editable. This is
-deliberately not built in v1: there is no `onSnapshot`, no editor, and the page stays
+deliberately not built: there is no `onSnapshot`, no editor, and the page stays
 `RenderMode.Server`.
 
 ### Anti-drift layers
@@ -114,14 +132,17 @@ deliberately not built in v1: there is no `onSnapshot`, no editor, and the page 
 ## 🔌 Interface & Data Flow
 
 - **`MethodologyPage`** (`features/methodology/methodology.page.ts`): no inputs or outputs. Exposes
-  `sections = METHODOLOGY_SECTIONS` to its template and sets `<meta name="description">` in the
+  `sections = METHODOLOGY_SECTIONS` to its template, reads `ASSET_RULES_QUERY` (`rules`,
+  `assetValues`) and sets `<meta name="description">` in the
   constructor (`inject(Meta).updateTag(...)`). Renders `<app-nav>`, `<h1>How this is counted</h1>`, an
   inline `<app-disclaimer-note>`, one `<app-methodology-section>` per section, a footer
   `<app-disclaimer-note>`, and `<app-footer>`.
-- **`MethodologySectionComponent`** (`input.required<MethodologySection>()`): renders the anchored
-  `<section [id]>`, the "Last reviewed" date, the body, the in-progress note, the owning-route link (or
-  the `sourceSpec` when `ownerRoute` is `null`), and one `app-info-popover` per `MetricDoc` whose
-  `sectionId` matches, with that metric's own `lastReviewed` beside it (`data-testid="metric-reviewed"`).
+- **`MethodologySectionComponent`** (inputs `section` (required) and `values`, the backend's tokens):
+  renders the anchored `<section [id]>`, the "Last reviewed" date, the body, the in-progress note, the
+  owning-route link (or the `sourceSpec` of an in-progress section when `ownerRoute` is `null`), and
+  its metrics, each with its own `lastReviewed` beside it (`data-testid="metric-reviewed"`): one
+  `app-info-popover` each while in progress, a definition list once landed. It projects content after
+  them.
   The body, the section's `lastReviewed` and each metric's `content` go through `renderMethodologyCopy()`.
   A section or metric whose `lastReviewed` is more than `STALE_REVIEW_MONTHS` (6) old, by
   `isReviewStale()` against the clock, gets a "Needs review" pill (`data-testid="needs-review"`), shown
@@ -147,8 +168,15 @@ deliberately not built in v1: there is no `onSnapshot`, no editor, and the page 
   the server). The schedule-derived rail sentence was removed on purpose, because the app shows live
   GTFS data, not schedule estimates. Don't re-add it.
 - **Dependencies:** `@angular/platform-browser` (`Meta`), `@angular/router` (`RouterLink`), the
-  registry under `core/methodology/`, the shared UI primitives above, and shell chrome
-  (`AppNavComponent`, `AppFooterComponent`). No Firebase, no `GraphQLClient`, no HTTP in v1.
+  registry under `core/methodology/`, `graphqlResource()` for `ASSET_RULES_QUERY`,
+  `RetryBannerComponent`, the shared UI primitives above, and shell chrome (`AppNavComponent`,
+  `AppFooterComponent`). No Firebase.
+- **Cache:** the server render takes the 30 s live-data window (`server-cache-control.ts`), because
+  it holds the backend's thresholds.
+- **Specs:** `methodology.page.spec.ts` and `methodology-section.component.spec.ts`;
+  `methodology.content.spec.ts` (the registry, and that no `equipment` copy types a number);
+  `asset-rule-tokens.util.spec.ts`; `testing/asset-thresholds.ts` is a sample whose numbers differ
+  from the backend's on purpose; `e2e/station-ssr.spec.ts` checks the server HTML holds them.
 
 ## ⚙️ Internal State & Logic
 
@@ -189,7 +217,11 @@ deliberately not built in v1: there is no `onSnapshot`, no editor, and the page 
 - **Add a documented number:** add a `METHODOLOGY_CONSTANTS` entry (`value` plus owning `source`) and
   reference its `{{TOKEN}}` in copy. Never type the value.
 - **Flip a section live:** set `inProgress: false` once the owning spec's code lands, and render the
-  numbers from the registry (or from the backend query for backend-owned values).
+  numbers from the registry. For backend-owned values set `backendValues: true`, fetch them in
+  `MethodologyPage` and use tokens (`equipment` is the example).
+- **A new lift or escalator threshold:** add the field to `ASSET_RULES_QUERY`, to `AssetThresholds`
+  and its unit in `asset-rule-tokens.util.ts`, to `SAMPLE_THRESHOLDS`, and use its token in a
+  `MetricDoc`.
 - **Wire the `sources` section to the backend:** when DATA_PROVENANCE.md's public `dataSources` query
   lands, read it via `graphqlResource()` and render provider, license, sourceUrl and coverage from it.
   The section then drops its in-progress state. Never hardcode a license string. Not wired yet; only
