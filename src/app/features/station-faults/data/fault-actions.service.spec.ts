@@ -137,3 +137,29 @@ describe("FaultActionsService: a send still on its way when another page opens",
     unitPage.leave();
   });
 });
+
+describe("FaultActionsService: the account changes while a send is out", () => {
+  // Spec 9.3: only the account that tapped sees (or sends) it.
+  it.each([
+    ["another account", { uid: "u2" }],
+    ["signed out", null],
+  ])("shows no 'Not sent' or Retry to the next viewer (%s)", async (_, next) => {
+    const station = await page();
+    void station.actions.send(station.actions.brokenDraft(UNIT));
+    await settle();
+    const write = op("ReportAssetProblem");
+
+    auth.isLoggedIn.set(next !== null);
+    auth.user.set(next);
+    await settle();
+    station.read();
+    await settle();
+    write.error(new ProgressEvent("error"));
+    await settle();
+
+    expect(station.actions.rowState("42")).toBeNull();
+    // Still kept, for its owner.
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toContain('"u1"');
+    station.leave();
+  });
+});

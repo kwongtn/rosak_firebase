@@ -274,12 +274,12 @@ export class FaultActionsService {
       shownFor = uid;
       if (!uid || !station) return;
       const kept = pendingAt(readStorageItem("local", PENDING_SEND_KEY), uid, station.id);
-      untracked(() => kept.forEach((pending) => this.restore(pending)));
+      untracked(() => kept.forEach((pending) => this.restore(uid, pending)));
     });
   }
 
   /** A kept tap back on screen: still sending while this tab's request is out, else "Not sent". */
-  private restore(pending: PendingSend): void {
+  private restore(uid: string, pending: PendingSend): void {
     if (this._rows().has(pending.unitKey)) return;
     this.markActed(pending.unitKey);
     const answer = this.inFlight.get(pending.input.clientKey);
@@ -290,7 +290,7 @@ export class FaultActionsService {
     this.setRow(pending.unitKey, { kind: "sending", action: pending.kind });
     // This page may have read the board before the server had the send: read it again either way
     // (`follow` does after an answer).
-    void this.follow(pending, answer).then((result) => {
+    void this.follow(uid, pending, answer).then((result) => {
       if (!result && !this.destroyed) this.board.reload();
     });
   }
@@ -406,14 +406,14 @@ export class FaultActionsService {
     // shortcut: without a Firebase uid (the e2e auth override) nothing is kept across a reload.
     if (uid) this.writePending((raw) => withPending(raw, uid, pending));
     this.setRow(draft.unitKey, { kind: "sending", action: draft.kind });
-    return this.follow(pending, this.deliver(pending, uid));
+    return this.follow(uid, pending, this.deliver(uid, pending));
   }
 
   /**
    * The write, seen to its end even after the page that made it is gone: the kept tap is dropped
    * once the server answers. `null` when it got no answer.
    */
-  private deliver(pending: PendingSend, uid: string | null): Promise<AssetReportResult | null> {
+  private deliver(uid: string | null, pending: PendingSend): Promise<AssetReportResult | null> {
     const key = pending.input.clientKey;
     const answer = this.write(pending)
       .then(
@@ -437,16 +437,23 @@ export class FaultActionsService {
 
   /**
    * Words a send's answer on this page's row and reads the board again: the page that sent it, or
-   * one that restored the tap while it was out. `null` when there is no answer, or this page was
-   * left meanwhile.
+   * one that restored the tap while it was out. `null` when there is no answer, or this page or
+   * the account (`uid`) was left meanwhile.
    */
   private async follow(
+    uid: string | null,
     pending: PendingSend,
     answer: Promise<AssetReportResult | null>,
   ): Promise<AssetReportResult | null> {
     const result = await answer;
     if (this.destroyed) return null;
     const { unitKey } = pending;
+    // The answer belongs to the account that tapped: whoever looks now sees none of it, and a
+    // "Not sent" stays kept for its owner (spec 9.3).
+    if ((this.auth.user()?.uid ?? null) !== uid) {
+      this.clearRow(unitKey);
+      return null;
+    }
     if (!result) {
       this.setRow(unitKey, { kind: "not-sent", pending });
       return null;
