@@ -1,7 +1,8 @@
 /**
- * Product spec 9.4 in a real browser, on the station page, its report sheet and a unit page: at
- * 200% text (the root font size doubled) and down to 320px nothing leaves its button, its badge,
- * its card or the screen (WCAG 1.4.4, 1.4.10). Also the lift banner's spacing.
+ * Product spec 9.4 in a real browser, on the station page, its report sheet and a unit page, and
+ * the moderators' screens: at 200% text (the root font size doubled) and down to 320px nothing
+ * leaves its button, its badge, its card or the screen (WCAG 1.4.4, 1.4.10). Also the lift
+ * banner's spacing.
  */
 import type { Locator, Page } from "@playwright/test";
 
@@ -16,6 +17,7 @@ import {
   ESCALATOR,
   faultAsset,
   faultIssue,
+  FLAG_ON,
   klAgo,
   openStation,
   openTimeline,
@@ -23,6 +25,7 @@ import {
   reportedLift,
   row,
   RULES,
+  STATION,
   stationStubs,
   unitPageStatus,
   unitStatus,
@@ -77,7 +80,7 @@ function spills(root: Locator): Promise<string[]> {
     const screen = document.documentElement.clientWidth;
     const BOX = "button, a, [data-testid='unit-state']";
     const CARD =
-      "[data-testid='unit-row'], [data-testid='sheet-pick-unit'], [data-testid='sheet-similar-unit'], [data-testid='lift-banner']";
+      "[data-testid='unit-row'], [data-testid='sheet-pick-unit'], [data-testid='sheet-similar-unit'], [data-testid='lift-banner'], [data-testid='review-item']";
     const found = new Set<string>();
     const name = (e: Element) =>
       `"${(e.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40)}"`;
@@ -335,6 +338,90 @@ for (const [width, percent] of [
       await page.getByTestId("vote-works").click();
       await expect(page.getByTestId("works-question")).toBeVisible();
       expect.soft(await spills(content), "the works question").toEqual([]);
+    });
+
+    test("a moderator's To review, More and merge questions stay inside their boxes", async ({
+      page,
+    }) => {
+      const station = { id: STATION.id, displayName: STATION.displayName };
+      const asset = {
+        id: "42",
+        assetType: "LIFT",
+        shortDescription: KJ_LIFT.shortDescription,
+        officialid: null,
+        station,
+      };
+      const flagged = noteEntry({
+        id: "r:1",
+        at: klAgo(90),
+        noteState: "HIDDEN",
+        flags: [{ reason: "PERSONAL_INFO", count: 1 }],
+      });
+      await configureMock({
+        AssetFlag: FLAG_ON,
+        FinderStations: { stations: [station] },
+        FinderBoard: { assetRules: { enabled: true, closedShownHours: 24 }, unitBoard: [] },
+        ModeratorGate: {
+          canModerateAssets: true,
+          assetRules: { enabled: true, notesEnabled: true, teamMarkReviewDays: 14 },
+        },
+        ToReview: {
+          assetModerationQueue: [
+            {
+              reason: "FLAGGED_NOTE",
+              since: klAgo(60),
+              asset,
+              issue: { id: "i1" },
+              entry: flagged,
+            },
+            { reason: "OLD_TEAM_MARK", since: klAgo(30000), asset, issue: null, entry: null },
+          ],
+        },
+      });
+      await page.goto("/station");
+      await expect(page.getByTestId("review-item")).toHaveCount(2);
+      await setText(page, percent);
+      expect.soft(await spills(page.getByTestId("to-review")), "To review").toEqual([]);
+
+      const unit = unitPageStatus({
+        asset: { ...KJ_LIFT, isVerified: false, source: "RIDER" },
+        code: "BROKEN_CONFIRMED",
+        openIssues: [openTimeline()],
+        viewerCanSayWorks: true,
+      });
+      const stubs = unitStubs(unit, [openTimeline()]);
+      await configureMock({
+        ...stubs,
+        UnitBoard: { ...(stubs["UnitBoard"] as object), canModerateAssets: true },
+        MergeTargets: {
+          unitBoard: [
+            {
+              asset: {
+                id: "46",
+                assetType: "LIFT",
+                shortDescription: "Street to ticket level",
+                longDescription: "Entrance A, next to the bus stop",
+                officialid: null,
+                isVerified: false,
+                source: "OSM",
+              },
+            },
+          ],
+        },
+      });
+      await page.goto("/station/7/unit/42");
+      await page.getByTestId("mod-more").click();
+      await setText(page, percent);
+      const content = page.getByTestId("unit-page");
+      const check = async (where: string) => expect.soft(await spills(content), where).toEqual([]);
+      await check("More");
+      await page.getByTestId("mod-merge").click();
+      await expect(page.getByTestId("mod-merge-target")).toBeVisible();
+      await check("which unit");
+      await page.getByTestId("mod-merge-target").click();
+      await check("the first question");
+      await page.getByTestId("mod-merge-continue").click();
+      await check("the second question");
     });
 
     test("rider notes, their questions and the note boxes stay on screen", async ({ page }) => {

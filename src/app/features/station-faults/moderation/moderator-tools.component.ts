@@ -161,7 +161,7 @@ let nextId = 0;
                         hlmBtn
                         size="xl"
                         variant="outline"
-                        class="flex-col items-start text-left"
+                        class="flex-col items-start text-left wrap-anywhere"
                         (click)="ask({ kind: 'merge', target })"
                         data-testid="mod-merge-target"
                       >
