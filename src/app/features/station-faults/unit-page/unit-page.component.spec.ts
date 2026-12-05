@@ -652,6 +652,51 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(localStorage.getItem(PENDING_SEND_KEY) ?? "").not.toContain("k-kept");
   });
 
+  // Spec 9.3: a kept "Not sent" stays until sent or discarded, as on the station page.
+  it.each([
+    ["not listed when the page was rendered", { assets: [] }],
+    ["gone since the page was rendered", {}],
+  ])("offers Discard for a kept send on a unit %s", async (_, identity) => {
+    localStorage.setItem(
+      PENDING_SEND_KEY,
+      JSON.stringify({
+        u1: {
+          "7/42": {
+            kind: "BROKEN",
+            stationId: "7",
+            unitKey: "42",
+            unitText: "lift KJ: Ticket level to platform 2",
+            assetType: "LIFT",
+            input: { assetId: "42", clientKey: "k-gone" },
+            tappedAt: NOW.getTime() - 5 * 60_000,
+          },
+        },
+      }),
+    );
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData(identity) });
+    await h.settle();
+    // Nothing is read for a unit not listed here.
+    if (!("assets" in identity)) {
+      h.expectOp("UnitBoard").flush({ data: unitBoardData([]) });
+      await h.settle();
+    }
+
+    expect(textOf(h.byTestId("gone-send"))).toContain(
+      "Not sent: 'Broken' for lift KJ: Ticket level to platform 2. That unit is no longer listed.",
+    );
+    const discard = h.byTestId("gone-send-discard")!;
+    expect(discard.getAttribute("aria-label")).toBe(
+      "Discard: 'Broken' for lift KJ: Ticket level to platform 2",
+    );
+    await h.click(discard);
+
+    expect(h.byTestId("gone-send")).toBeNull();
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    expect(document.activeElement).toBe(h.byTestId("unit-not-listed-link"));
+  });
+
   it("keeps History off this page's row, and the operator block while reporting is paused", async () => {
     await open([brokenLift()], [], {
       assetRules: { ...RULES, enabled: false },

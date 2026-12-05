@@ -176,7 +176,7 @@ export class FaultActionsService {
 
   private readonly _source = signal<Signal<FaultStation | undefined> | null>(null);
   readonly station = computed(() => this._source()?.() ?? null);
-  private readonly _unit = signal<Signal<string> | null>(null);
+  private readonly _unit = signal<Signal<string | undefined> | null>(null);
   /** The one unit the board is read for (the unit page), or `null` for the whole station. */
   readonly assetId = computed(() => this._unit()?.() ?? null);
 
@@ -190,9 +190,10 @@ export class FaultActionsService {
       // Read again on sign-in or sign-out, so `mySide` and `viewerCanSay…` follow the viewer.
       void this.auth.user();
       const assetId = this.assetId();
-      return assetId
-        ? { query: UNIT_BOARD_QUERY, variables: { assetId } }
-        : { query: STATION_BOARD_QUERY, variables: { stationId: station.id } };
+      if (this._unit()) {
+        return assetId ? { query: UNIT_BOARD_QUERY, variables: { assetId } } : undefined;
+      }
+      return { query: STATION_BOARD_QUERY, variables: { stationId: station.id } };
     },
     { authenticated: true },
   );
@@ -296,10 +297,11 @@ export class FaultActionsService {
   }
 
   /**
-   * Called once by the component that provides this service. Nothing is read while `station` is
-   * `undefined`. With `assetId` (the unit page) the board holds that unit only, with its timeline.
+   * Called once by the component that provides this service. Nothing is read, and no kept tap comes
+   * back, while `station` is `undefined`. With `assetId` (the unit page) the board holds that unit
+   * only, with its timeline; nothing is read while it is `undefined` (a unit not listed there).
    */
-  bind(station: Signal<FaultStation | undefined>, assetId?: Signal<string>): void {
+  bind(station: Signal<FaultStation | undefined>, assetId?: Signal<string | undefined>): void {
     this._source.set(station);
     this._unit.set(assetId ?? null);
   }

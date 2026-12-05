@@ -23,15 +23,9 @@ import { FaultSheetService } from "../data/fault-sheet.service";
 import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
-import { NEW_UNIT_KEY, type PendingSend } from "../data/pending-send.util";
-import {
-  FAULT_TEXT,
-  hasProblem,
-  isLift,
-  keptSendText,
-  twinIds,
-  unitName,
-} from "../data/status-labels.util";
+import { NEW_UNIT_KEY } from "../data/pending-send.util";
+import { FAULT_TEXT, hasProblem, isLift, twinIds, unitName } from "../data/status-labels.util";
+import { GoneSendComponent } from "../gone-send/gone-send.component";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
 import { SendStatusComponent } from "../send-status/send-status.component";
@@ -87,6 +81,7 @@ const LIFTS_INFO =
     HlmButton,
     InfoPopover,
     RetryBannerComponent,
+    GoneSendComponent,
     OperatorContactComponent,
     ReportSheetComponent,
     SendStatusComponent,
@@ -163,22 +158,8 @@ const LIFTS_INFO =
           </div>
         }
 
-        <!-- A kept send whose unit has since been merged or hidden: it can only be discarded. -->
         @for (pending of goneSends(); track pending.unitKey) {
-          <div class="flex flex-col gap-2 rounded-lg border p-3" data-testid="gone-send">
-            <p class="text-base">Not sent: {{ keptText(pending) }}. {{ text.unitGone }}</p>
-            <button
-              hlmBtn
-              size="xl"
-              variant="outline"
-              class="self-start"
-              [attr.aria-label]="'Discard: ' + keptText(pending)"
-              (click)="discardGone(pending)"
-              data-testid="gone-send-discard"
-            >
-              Discard
-            </button>
-          </div>
+          <app-gone-send [pending]="pending" (discarded)="focusHeading()" />
         }
 
         @if (units.length === 0) {
@@ -401,7 +382,6 @@ export class StationEquipmentComponent {
       .notSent()
       .filter((pending) => pending.unitKey !== NEW_UNIT_KEY && !listed.has(pending.unitKey));
   });
-  protected readonly keptText = keptSendText;
 
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
   private readonly injector = inject(Injector);
@@ -425,9 +405,8 @@ export class StationEquipmentComponent {
     this.sheet.open({ step: "unit", assetId: unit.asset.id });
   }
 
-  /** Drops a kept send for a unit that is gone; focus goes to the section, as its block goes. */
-  protected discardGone(pending: PendingSend): void {
-    this.actions.discard(pending);
+  /** Where focus goes when the block or control that held it goes. */
+  protected focusHeading(): void {
     afterNextRender(() => this.heading().nativeElement.focus(), { injector: this.injector });
   }
 

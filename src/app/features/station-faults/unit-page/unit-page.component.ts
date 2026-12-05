@@ -1,4 +1,16 @@
-import { Component, RESPONSE_INIT, computed, effect, inject, input, signal } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  Injector,
+  RESPONSE_INIT,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from "@angular/core";
 import { Meta, Title } from "@angular/platform-browser";
 import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
@@ -25,6 +37,7 @@ import {
   type UnitStatus,
 } from "../data/fault.queries";
 import { operatorsFor } from "../data/operator-contacts";
+import type { PendingSend } from "../data/pending-send.util";
 import { FAULT_TEXT, classLabel, unitName } from "../data/status-labels.util";
 import {
   earlierIssueLine,
@@ -33,6 +46,7 @@ import {
   reportCountLine,
   topIssue,
 } from "../data/timeline.util";
+import { GoneSendComponent } from "../gone-send/gone-send.component";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
 import { TimelineComponent } from "../timeline/timeline.component";
@@ -67,6 +81,7 @@ const SUMMARY =
     HlmButton,
     HlmSkeleton,
     RetryBannerComponent,
+    GoneSendComponent,
     AppNavComponent,
     AppFooterComponent,
     NotFoundPage,
@@ -140,7 +155,11 @@ const SUMMARY =
                 } @else {
                   <h1 class="text-xl font-semibold">That unit is no longer listed.</h1>
                 }
+                @if (goneSend(); as pending) {
+                  <app-gone-send [pending]="pending" (discarded)="focusStationLink()" />
+                }
                 <a
+                  #stationLink
                   hlmBtn
                   variant="outline"
                   size="xl"
@@ -310,6 +329,7 @@ export class UnitPage {
   private readonly meta = inject(Meta);
   private readonly responseInit = inject(RESPONSE_INIT);
   private readonly client = inject(GraphQLClient);
+  private readonly injector = inject(Injector);
   protected readonly text = FAULT_TEXT;
   protected readonly summary = SUMMARY;
 
@@ -346,6 +366,11 @@ export class UnitPage {
   protected readonly notListed = computed(
     () => this.notListedHere() || this.board()?.unitBoard.length === 0,
   );
+  /** A kept tap on this unit that never reached the server, once no row can show it. */
+  protected readonly goneSend = computed<PendingSend | undefined>(() =>
+    this.actions.notSent().find((pending) => pending.unitKey === this.assetId()),
+  );
+  private readonly stationLink = viewChild<ElementRef<HTMLElement>>("stationLink");
 
   protected readonly kind = computed(() => classLabel(this.asset()?.assetType ?? ""));
   protected readonly name = computed(() => {
@@ -408,10 +433,11 @@ export class UnitPage {
   });
 
   constructor() {
-    // Nothing is read until the identity says the unit is listed at this station.
+    // Nothing is read until the identity says the unit is listed at this station. The station is
+    // bound either way: a kept tap on a unit that is gone still shows, to be discarded.
     this.actions.bind(
-      computed(() => (this.asset() ? this.station() : undefined)),
-      this.assetId,
+      this.station,
+      computed(() => (this.asset() ? this.assetId() : undefined)),
     );
 
     // The unit's title and share tags, identity only (the server HTML is cached for everyone). Read
@@ -447,6 +473,11 @@ export class UnitPage {
       this.title.setTitle(NOT_FOUND_TITLE);
       onCleanup(() => this.title.setTitle(routeTitle));
     });
+  }
+
+  /** The gone-send block goes with its Discard. */
+  protected focusStationLink(): void {
+    afterNextRender(() => this.stationLink()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected openSheet(unit: UnitStatus): void {
