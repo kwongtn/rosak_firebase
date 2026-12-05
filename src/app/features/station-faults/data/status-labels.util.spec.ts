@@ -18,6 +18,7 @@ import {
   statusLabel,
   stillBrokenDue,
   timeText,
+  twinIds,
   uncheckedLine,
   unitName,
   updatedLine,
@@ -253,6 +254,20 @@ describe("the lines under the label", () => {
     ["nothing", {}, null],
   ])("evidenceText: %s", (_, overrides, expected) => {
     expect(evidenceText(unitStatus(overrides), NOW)).toBe(expected);
+  });
+});
+
+describe("twinIds: units that would otherwise share a name (spec 6.3)", () => {
+  it("names both twins of a class, not a namesake of another class", () => {
+    const unit = (id: string, assetType: string, shortDescription: string): UnitStatus =>
+      unitStatus({ asset: faultAsset({ id, assetType, shortDescription }) });
+    const ids = twinIds([
+      unit("1", "LIFT", "Ticket level to platform 1"),
+      unit("2", "LIFT", "Ticket level to platform 1"),
+      unit("3", "ESCALATOR", "Ticket level to platform 1"),
+      unit("4", "LIFT", "Street to ticket level"),
+    ]);
+    expect([...ids].sort()).toEqual(["1", "2"]);
   });
 });
 

@@ -90,7 +90,7 @@ What riders and moderators of this site report about the station's units (it is 
 - **Still broken?** shows over the vote buttons when the open issue's `lastEntryAt` is at least `assetRules.nudgeDaysReported` days old (`nudgeDaysConfirmed` once the issue was ever confirmed), while the viewer can tap either button (`stillBrokenDue` in `status-labels.util.ts`). The unit page gets it from the same row.
 - **Undo** shows on the viewer's latest "broken" or "works" for `assetRules.undoMinutes`.
 - The add-unit form's platform and entrance chips are the ones already listed at the station (`listedPlaces` in `add-unit.util.ts`), plus "Other" (a short box) and "Not sure"; a station with none listed offers only those two.
-- `longDescription` ("how to find it") shows on the page only where two units of a class share a name, and always on the sheet's chosen unit.
+- `longDescription` ("how to find it") shows on the page and in the sheet's "Which one?" list only where two units of a class share a name (`twinIds` in `status-labels.util.ts`), and always on the sheet's chosen unit.
 - **Trapped in a lift?** is English only. Its wording needs a safety review before release.
 
 **Services and utilities** (`data/`)
@@ -141,7 +141,7 @@ What riders and moderators of this site report about the station's units (it is 
 - Unit row: `unit-row` (with `data-unit`), `unit-name`, `unit-hint`, `unit-state` (with `data-tone`), `unit-info`, `vote-buttons`, `vote-broken`, `vote-works`, `report-broken`, `your-vote`, `works-not-counted`, `works-needed`, `still-broken-nudge`, `signed-out-hint`, `undo`, `unit-status-line`, `retry`, `discard`, `try-again`, `copy-link`.
 - Row questions: `works-question`, `works-yes`, `works-no`, `problem-question`, `problem-choice`, `problem-back`, `still-broken-question`, `still-broken-yes`, `still-broken-no`.
 - Send status: `send-status`, `send-status-line`, `send-status-question`, `send-status-retry`, `send-status-discard`, `send-status-try-again`, `send-status-copy-link`.
-- Sheet: `fault-sheet`, `fault-sheet-title`, `sheet-pick`, `sheet-pick-unit` (with `data-unit`), `sheet-not-listed`, `sheet-unit`, `sheet-problem`, `sheet-lift-only`, `sheet-send`, `sheet-back`, `sheet-unit-gone`, `sheet-similar`, `sheet-similar-unit`, `sheet-similar-yes`, `sheet-similar-no`, `sheet-similar-back`, `sheet-sent`, `sheet-sent-text`, `sheet-undo`, `sheet-done`.
+- Sheet: `fault-sheet`, `fault-sheet-title`, `sheet-pick`, `sheet-pick-unit` (with `data-unit`), `sheet-pick-hint`, `sheet-not-listed`, `sheet-unit`, `sheet-problem`, `sheet-lift-only`, `sheet-send`, `sheet-back`, `sheet-unit-gone`, `sheet-similar`, `sheet-similar-unit`, `sheet-similar-yes`, `sheet-similar-no`, `sheet-similar-back`, `sheet-sent`, `sheet-sent-text`, `sheet-undo`, `sheet-done`.
 - Add unit: `add-unit`, `add-kind`, `add-level`, `add-problem`, `add-lift-only`, `add-line`, `add-platform`, `add-platform-other`, `add-entrance`, `add-entrance-other`, `add-more-toggle`, `add-more`, `add-direction`, `add-gates`, `add-floor-labels`, `add-location-hint`, `add-send`.
 - Operator and trapped: `operator-contact`, `operator`, `operator-whatsapp`, `operator-call`, `operator-hours`, `trapped-toggle`, `trapped-panel`, `trapped-call`.
 

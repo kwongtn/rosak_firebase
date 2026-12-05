@@ -24,7 +24,14 @@ import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
 import { NEW_UNIT_KEY, type PendingSend } from "../data/pending-send.util";
-import { FAULT_TEXT, hasProblem, isLift, keptSendText, unitName } from "../data/status-labels.util";
+import {
+  FAULT_TEXT,
+  hasProblem,
+  isLift,
+  keptSendText,
+  twinIds,
+  unitName,
+} from "../data/status-labels.util";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
 import { SendStatusComponent } from "../send-status/send-status.component";
@@ -368,17 +375,8 @@ export class StationEquipmentComponent {
     return this.allEscalators().filter((unit) => !hidden.has(unit));
   });
 
-  /** Names that two units of one class share: those rows also show "how to find it". */
-  private readonly sharedNames = computed(() => {
-    const seen = new Set<string>();
-    const shared = new Set<string>();
-    for (const unit of this.units() ?? []) {
-      const key = `${unit.asset.assetType}|${unitName(unit.asset)}`;
-      if (seen.has(key)) shared.add(key);
-      seen.add(key);
-    }
-    return shared;
-  });
+  /** Units another unit of their class shares a name with: those rows also show "how to find it". */
+  private readonly twins = computed(() => twinIds(this.units() ?? []));
 
   protected readonly banner = computed(() => liftBanner(this.ordered(), this.actions.now()));
   protected readonly bannerOperators = computed(() =>
@@ -420,7 +418,7 @@ export class StationEquipmentComponent {
   }
 
   protected sharesName(unit: UnitStatus): boolean {
-    return this.sharedNames().has(`${unit.asset.assetType}|${unitName(unit.asset)}`);
+    return this.twins().has(unit.asset.id);
   }
 
   protected openUnit(unit: UnitStatus): void {

@@ -95,6 +95,36 @@ describe("ReportSheetComponent: Which one?", () => {
   });
 });
 
+describe("ReportSheetComponent: telling twins apart", () => {
+  it("shows 'how to find it' under units that would otherwise share a name", async () => {
+    const twin = (id: string, hint: string): UnitStatus =>
+      unitStatus({
+        asset: faultAsset({
+          id,
+          shortDescription: "Ticket level to platform 1",
+          longDescription: hint,
+        }),
+      });
+    const unique = unitStatus({
+      asset: faultAsset({
+        id: "a7",
+        shortDescription: "Street to ticket level",
+        longDescription: "By the stairs",
+      }),
+    });
+    await openSheet([
+      twin("a5", "Beside the ticket machines"),
+      twin("a6", "Near entrance B"),
+      unique,
+    ]);
+
+    const hints = h
+      .allByTestId("sheet-pick-unit")
+      .map((button) => textOf(button.querySelector('[data-testid="sheet-pick-hint"]')));
+    expect(hints).toEqual(["Beside the ticket machines", "Near entrance B", ""]);
+  });
+});
+
 describe("ReportSheetComponent: a listed unit", () => {
   it("reports a lift in two taps, then shows Sent with the operator and Undo", async () => {
     await openSheet();

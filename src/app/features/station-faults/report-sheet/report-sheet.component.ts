@@ -37,6 +37,7 @@ import {
   isLift,
   openIssue,
   spokenUnit,
+  twinIds,
   unitName,
 } from "../data/status-labels.util";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
@@ -137,6 +138,13 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                           </span>
                           {{ name(unit) }}
                         </span>
+                        @if (twins().has(unit.asset.id) && unit.asset.longDescription) {
+                          <span
+                            class="text-muted-foreground text-sm"
+                            data-testid="sheet-pick-hint"
+                            >{{ unit.asset.longDescription }}</span
+                          >
+                        }
                         <app-unit-state [unit]="unit" />
                       </button>
                     </li>
@@ -414,6 +422,9 @@ export class ReportSheetComponent {
       (isLift(unit.asset) ? 0 : 2) + (hasProblem(unit.code) ? 0 : 1);
     return [...units].sort((a, b) => rank(a) - rank(b));
   });
+
+  /** Units that share a name with another: "Which one?" shows their "how to find it" (spec 6.3). */
+  protected readonly twins = computed(() => twinIds(this.actions.units() ?? []));
 
   protected readonly problems = computed(() => {
     const unit = this.chosen();

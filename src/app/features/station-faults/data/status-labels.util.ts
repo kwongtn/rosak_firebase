@@ -44,6 +44,19 @@ export function unitName(asset: FaultAsset): string {
   return asset.shortDescription || asset.officialid || classLabel(asset.assetType);
 }
 
+/**
+ * The ids of units whose class and name another unit at the station shares (spec 6.3): those show
+ * the moderator's "how to find it" (`longDescription`) under the name, on rows and in "Which one?".
+ */
+export function twinIds(units: readonly UnitStatus[]): Set<string> {
+  const key = (unit: UnitStatus): string => `${unit.asset.assetType}|${unitName(unit.asset)}`;
+  const counts = new Map<string, number>();
+  for (const unit of units) counts.set(key(unit), (counts.get(key(unit)) ?? 0) + 1);
+  return new Set(
+    units.filter((unit) => (counts.get(key(unit)) ?? 0) > 1).map((unit) => unit.asset.id),
+  );
+}
+
 /** The unit as a screen reader names it after a button: "lift KJ: Ticket level to platform 2". */
 export function spokenUnit(asset: FaultAsset): string {
   return `${classLabel(asset.assetType).toLowerCase()} ${unitName(asset)}`;
