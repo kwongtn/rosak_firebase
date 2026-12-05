@@ -24,8 +24,11 @@
  * spec-side stub data, not server code; this file only has to not choke on the
  * new variables, which the pass-through already guarantees.
  *
- * One operation has a default answer (DEFAULT_STUBS, replaced by a configured one): AssetFlag,
- * which every visit to the front page reads, answers "off", as in production.
+ * Two operations have a default answer (DEFAULT_STUBS, replaced by a configured one): AssetFlag,
+ * which every visit to the front page reads, answers "off", as in production; ModeratorGate,
+ * which a signed-in visit to the station finder reads, answers "no moderator". The moderators'
+ * other operations (ToReview, MergeTargets, ModerateIssue, ModerateEntry, ModerateUnit) are in
+ * e2e/station-moderation.spec.ts.
  *
  * Two things fail loudly instead of passing for the wrong reason:
  *   - an operation with no configured stub answers a GraphQL error AND its name is recorded
@@ -45,7 +48,13 @@ import { createServer } from "node:http";
 
 const PORT = Number(process.env["MOCK_GRAPHQL_PORT"] ?? 4301);
 
-const DEFAULT_STUBS = { AssetFlag: { assetRules: { enabled: false } } };
+const DEFAULT_STUBS = {
+  AssetFlag: { assetRules: { enabled: false } },
+  ModeratorGate: {
+    canModerateAssets: false,
+    assetRules: { enabled: false, notesEnabled: false, teamMarkReviewDays: 14 },
+  },
+};
 
 let stubs = {};
 const calls = [];
