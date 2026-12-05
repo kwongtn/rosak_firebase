@@ -575,6 +575,93 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(inRow("a1", "retry")).not.toBeNull();
   });
 
+  it("drops the previous viewer's side, Undo and moderator buttons at sign-out, even if the re-read fails", async () => {
+    await open(
+      [
+        brokenLift({
+          viewerCanSayBroken: false,
+          openIssues: [
+            faultIssue({
+              mySide: "BROKEN",
+              myLastEntry: { id: "r:abc", kind: "BROKEN", at: "2026-12-04T18:55:00.000000" },
+            }),
+          ],
+          myLastEntry: { id: "r:abc", kind: "BROKEN", at: "2026-12-04T18:55:00.000000" },
+        }),
+      ],
+      { assetRules: { ...board([]).assetRules, enabled: false }, canModerateAssets: true },
+    );
+    expect(inRow("a1", "vote-broken")?.getAttribute("aria-pressed")).toBe("true");
+    expect(inRow("a1", "undo")).not.toBeNull();
+
+    h.auth.isLoggedIn.set(false);
+    h.auth.user.set(null);
+    await h.settle();
+    // Before the re-read lands: reporting is paused for a signed-out rider, and nothing of the
+    // moderator who signed out is left.
+    expect(textOf(h.byTestId("equipment-paused"))).toBe(
+      "Reporting is paused. These may be out of date.",
+    );
+    expect(h.byTestId("vote-broken")).toBeNull();
+    expect(h.byTestId("undo")).toBeNull();
+    expect(h.byTestId("your-vote")).toBeNull();
+
+    h.expectOp("StationBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    expect(h.byTestId("vote-broken")).toBeNull();
+    expect(h.byTestId("undo")).toBeNull();
+  });
+
+  it("drops the previous account's side and Undo at an account change, until the re-read lands", async () => {
+    const mineAt = "2026-12-04T18:55:00.000000";
+    await open([
+      brokenLift({
+        viewerCanSayBroken: false,
+        openIssues: [
+          faultIssue({
+            mySide: "BROKEN",
+            myLastEntry: { id: "r:abc", kind: "BROKEN", at: mineAt },
+          }),
+        ],
+        myLastEntry: { id: "r:abc", kind: "BROKEN", at: mineAt },
+      }),
+    ]);
+
+    h.auth.user.set({ uid: "u2" });
+    await h.settle();
+    const broken = inRow("a1", "vote-broken")!;
+    expect(broken.getAttribute("aria-pressed")).toBe("false");
+    expect(broken.hasAttribute("aria-disabled")).toBe(false);
+    expect(inRow("a1", "undo")).toBeNull();
+    expect(inRow("a1", "your-vote")).toBeNull();
+
+    const theirs = brokenLift({
+      openIssues: [
+        faultIssue({ mySide: "BROKEN", myLastEntry: { id: "v:7", kind: "BROKEN", at: mineAt } }),
+      ],
+      myLastEntry: { id: "v:7", kind: "BROKEN", at: mineAt },
+    });
+    h.expectOp("StationBoard").flush({ data: board([theirs]) });
+    await h.settle();
+    expect(inRow("a1", "vote-broken")?.getAttribute("aria-pressed")).toBe("true");
+    expect(inRow("a1", "undo")).not.toBeNull();
+  });
+
+  it("keeps a moderator's buttons when the next moderator's board reads the same", async () => {
+    const paused = {
+      assetRules: { ...board([]).assetRules, enabled: false },
+      canModerateAssets: true,
+    };
+    await open([brokenLift()], paused);
+    h.auth.user.set({ uid: "u2" });
+    await h.settle();
+    expect(h.byTestId("vote-broken")).toBeNull();
+
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()], paused) });
+    await h.settle();
+    expect(h.byTestId("vote-broken")).not.toBeNull();
+  });
+
   it("brings back a kept send after a reload, and asks 'Is it still broken?' when it is over an hour old", async () => {
     localStorage.setItem(
       PENDING_SEND_KEY,

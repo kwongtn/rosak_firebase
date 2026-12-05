@@ -114,6 +114,19 @@ function whenTrue(read: () => boolean, injector: Injector, timeoutMs: number): P
   });
 }
 
+/** A unit as anyone may see it: no side, no claim to undo, and both buttons tappable (the server
+ *  answers a repeat with "You already reported this"). */
+function withoutViewer(unit: UnitStatus): UnitStatus {
+  return {
+    ...unit,
+    myLastEntry: null,
+    viewerCanSayBroken: true,
+    // False for everyone only when there is nothing to say "works" about.
+    viewerCanSayWorks: unit.openIssues.length > 0 || unit.code === "TEAM_MAINTENANCE",
+    openIssues: unit.openIssues.map((issue) => ({ ...issue, mySide: null, myLastEntry: null })),
+  };
+}
+
 /**
  * The station equipment board and every write a rider makes on it (provided by
  * `StationEquipmentComponent`, so the rows and the report sheet share one board and one set of row
@@ -150,10 +163,24 @@ export class FaultActionsService {
     { authenticated: true },
   );
 
-  readonly units = computed(() => this.board.data()?.unitBoard ?? null);
+  /** The board as last read for a viewer who has since signed out or switched account. The read
+   *  keeps it on screen until the re-read lands (and through a failed one), so it is shown without
+   *  that viewer's side, Undo and moderator rights. A re-read is always a new object. */
+  private readonly _staleBoard = signal<StationBoardQueryData | undefined>(undefined);
+  private readonly isStale = computed(() => {
+    const data = this.board.data();
+    return data !== undefined && data === this._staleBoard();
+  });
+
+  readonly units = computed(() => {
+    const units = this.board.data()?.unitBoard ?? null;
+    return units && this.isStale() ? units.map(withoutViewer) : units;
+  });
   readonly rules = computed(() => this.board.data()?.assetRules ?? null);
   readonly classes = computed(() => this.board.data()?.assetClasses ?? []);
-  readonly isModerator = computed(() => this.board.data()?.canModerateAssets === true);
+  readonly isModerator = computed(
+    () => this.board.data()?.canModerateAssets === true && !this.isStale(),
+  );
   /** Riders may report and vote; moderators may also while reporting is paused. */
   readonly reportingOpen = computed(() => this.rules()?.enabled === true || this.isModerator());
 
@@ -201,11 +228,12 @@ export class FaultActionsService {
       const uid = this.auth.user()?.uid ?? null;
       const station = this.station();
       if (shownFor !== null && shownFor !== uid) {
-        untracked(() =>
+        untracked(() => {
+          this._staleBoard.set(this.board.data());
           this._rows.update(
             (rows) => new Map([...rows].filter(([, state]) => state.kind !== "not-sent")),
-          ),
-        );
+          );
+        });
       }
       shownFor = uid;
       if (!uid || !station) return;
