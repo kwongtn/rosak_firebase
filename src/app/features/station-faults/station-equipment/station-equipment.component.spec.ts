@@ -204,8 +204,10 @@ describe("StationEquipmentComponent: the board", () => {
     expect(h.root().querySelector("#station-escalator-list")).not.toBeNull();
   });
 
-  it("keeps the sticky report bar clear of the phone's home indicator", async () => {
+  it("keeps the sticky report bar solid and clear of the phone's home indicator", async () => {
     await open([quietLift]);
+    // Solid: nothing under **Report a problem** may show through it.
+    expect(h.byTestId("report-bar")?.classList).toContain("bg-background");
     expect(h.byTestId("report-bar")?.className).toContain(
       "pb-[calc(env(safe-area-inset-bottom)+0.75rem)]",
     );

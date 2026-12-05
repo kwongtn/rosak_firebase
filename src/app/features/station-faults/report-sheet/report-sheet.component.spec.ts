@@ -198,6 +198,9 @@ describe("ReportSheetComponent: a listed unit", () => {
     const tell = h.byTestId("sheet-sent")!.querySelector('[data-testid="operator-contact"]');
     expect(textOf(tell)).toContain("This site does not send your report to the operator.");
     expect(textOf(tell)).toContain("Tell Rapid KL (6am to midnight daily):");
+    // The hours are said once, and the number stays for a rider who cannot tap **Call**.
+    expect(textOf(tell).match(/6am to midnight daily/g)).toHaveLength(1);
+    expect(textOf(tell)).toContain("03-7885 2585");
 
     await press(h.byTestId("sheet-undo"));
     const undo = h.expectOp("RetractAssetEntry");

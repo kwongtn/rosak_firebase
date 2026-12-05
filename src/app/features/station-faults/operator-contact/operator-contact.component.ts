@@ -68,7 +68,7 @@ import {
                 </a>
               </div>
               <p class="text-muted-foreground text-sm" data-testid="operator-hours">
-                {{ operator.phone }} · {{ operator.hours }}
+                {{ contactLine(operator) }}
               </p>
             </li>
           }
@@ -88,6 +88,12 @@ export class OperatorContactComponent {
   readonly at = input.required<number>();
 
   protected readonly names = computed(() => operatorNames(this.operators()));
+
+  /** The number, for a rider who cannot tap **Call**, and the hours unless already said above. */
+  protected contactLine(operator: OperatorContact): string {
+    const said = this.mode() === "tell" && this.operators().length === 1;
+    return said ? operator.phone : `${operator.phone} · ${operator.hours}`;
+  }
 
   protected whatsapp(operator: OperatorContact): string | null {
     return whatsappLink(

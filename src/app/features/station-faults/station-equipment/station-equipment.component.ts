@@ -276,7 +276,7 @@ const LIFTS_INFO =
         @if (actions.reportingOpen()) {
           <!-- Sticky on phones only; html's scroll-padding keeps a focused control clear of it. -->
           <div
-            class="bg-background/95 border-border fixed inset-x-0 bottom-0 z-40 border-t p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:static sm:border-0 sm:bg-transparent sm:p-0"
+            class="bg-background border-border fixed inset-x-0 bottom-0 z-40 border-t p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:static sm:border-0 sm:bg-transparent sm:p-0"
             data-testid="report-bar"
           >
             <button
