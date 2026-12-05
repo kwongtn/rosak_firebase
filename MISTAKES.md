@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-05] functions: The bundle never loaded, and no check noticed
+
+**Problem**: `functions/lib` threw `app/no-app` on load, so no deploy could have passed function discovery. CI stayed green and the deploy steps were skipped for lack of WIF secrets.
+**Root Cause**: `api.ts` called `admin.firestore()` at import with no `initializeApp()`, and no test imported it.
+**Fix**: `initializeApp()` plus an HTTP spec that imports `index.ts` and pins the deploy manifest (`96514854`, `c04e3c00`).
+**Prevention**: Keep `functions/src/api.spec.ts` importing `index.ts`. Stay on `firebase-functions/v1`: the bare import is the 2nd gen API since v6, and a 1st gen function cannot be upgraded under the same name. 1st gen runtimes stop at `nodejs22`.
+
 ## [2026-12-05] station-faults: A confirm button landed under the thumb once the buttons stacked
 
 **Problem**: With large text, "Yes, it works" appeared where **It works now** was just tapped; in the sheet, a board re-read could also swap the two answers while the question was open.
