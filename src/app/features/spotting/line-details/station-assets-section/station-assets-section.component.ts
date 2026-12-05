@@ -90,11 +90,16 @@ import {
               } @else {
                 <div class="flex flex-col gap-1.5">
                   @for (asset of station.assets; track asset.id) {
-                    <div class="flex items-center gap-2 text-xs" data-testid="station-asset">
+                    <!-- A long name wraps, under the kind where its longest word does not fit
+                         beside it. -->
+                    <div
+                      class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs"
+                      data-testid="station-asset"
+                    >
                       <span hlmBadge variant="outline">{{
                         ASSET_TYPE_LABEL[asset.assetType]
                       }}</span>
-                      <span class="text-muted-foreground truncate">
+                      <span class="text-muted-foreground max-w-full grow basis-0 break-words">
                         {{ asset.shortDescription || asset.officialid || "—" }}
                       </span>
                     </div>

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { loginAs } from "./helpers/auth";
+import { splitWords } from "./helpers/layout";
 import { configureMock, expect, routeGraphQLToMock, test } from "./helpers/mock-graphql";
 import { dayKey, LINE, vehicleRange, vehicleType, yearKey } from "./helpers/spotting-fixtures";
 
@@ -295,5 +296,50 @@ async function firstSectionVehicleRowCount(page: Page): Promise<number> {
       node = node.nextElementSibling;
     }
     return count;
+  });
+}
+
+// 320px with every rem size doubled: a rider's own 200% text setting.
+for (const [width, percent] of [
+  [390, 100],
+  [320, 200],
+]) {
+  test.describe(`the Assets tab at ${width}px with ${percent}% text`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("wraps a long unit name between words and cuts none of it", async ({ page }) => {
+      const name = "KJ: Street level at Bukit Bintang Central Interchange to platform 2";
+      await configureMock({
+        ...STUBS,
+        LineStationAssets: {
+          lines: [
+            {
+              id: "1",
+              stations: [
+                {
+                  id: "7",
+                  displayName: "Pasar Seni",
+                  assets: [
+                    { id: "a1", assetType: "ESCALATOR", officialid: null, shortDescription: name },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      });
+      await page.goto("/spotting/1/details/assets");
+      const row = page.getByTestId("station-asset");
+      const label = row.getByText(name);
+      await expect(label).toBeVisible();
+      await page.addStyleTag({ content: `html { font-size: ${percent}% !important }` });
+
+      // No ellipsis, nothing past the row, and no word broken in two.
+      expect(await label.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      const outer = (await row.boundingBox())!;
+      const inner = (await label.boundingBox())!;
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
+      expect(await splitWords(label)).toEqual([]);
+    });
   });
 }
