@@ -386,7 +386,7 @@ buttons use them; other components still use raw palette utilities.
   brotli) and the tracker map chunk from 2.27 MB to 569 kB over brotli (597 kB over gzip).
   `ssrCacheControl()` stamps the edge-cache policy on a 200 GET of a server-rendered route: `/` 20 s
   with 60 s stale; `/methodology` 600 s with 3600 s stale; `/gallery`, `/insiden`, `/spotting` (and any
-  path below them) and `/station/:id` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
+  path below them), `/station/:id` and `/station/:id/unit/:assetId` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
   row is never cached: `/profile` and `/console` are client-rendered, and `/tracker` is server-rendered
   but has no row yet (it was not in the audit's list and its render cost is unmeasured; add one if the
   Cloud Run log shows it among the slow renders). On any path, a redirect, an error status, a response
@@ -807,6 +807,9 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   unknown id renders the 404 page. Station names in incident cards, the report station strip of an
   expanded line on the front page, spotting history origins and destinations, and the line page's
   assets tab link here (the station names inside a line card's report rows are still plain text).
+  Each lift and escalator row's **History** opens the lazy, server-rendered unit page
+  `/station/:id/unit/:assetId` (the moderator alerts' "Unit page" link): its identity on the server,
+  and in the browser its state, What happened as an ordered list, and its earlier issues.
   - Deps: `graphqlResource`, `Title`/`Meta`, `RouterLink`, domain-ui `line-status-badge`,
     `NotFoundPage`, home's incident and passenger-status utils, spotting's `humanizeSince`, the
     methodology registry (`incidents.station`, `station.reports`). `station-faults` adds
