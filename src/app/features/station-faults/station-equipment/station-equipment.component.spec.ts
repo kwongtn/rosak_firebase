@@ -361,6 +361,22 @@ describe("StationEquipmentComponent: the board", () => {
     expect(lines).toEqual(["Expected back 12 Dec"]);
   });
 
+  it("moves a row's age on without re-creating its lines", async () => {
+    await open([brokenLift()]);
+    const before = textOf(inRow("a1", "unit-info"));
+    const warn = vi.spyOn(console, "warn");
+
+    vi.setSystemTime(new Date(NOW.getTime() + 3_600_000));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    expect(textOf(inRow("a1", "unit-info"))).not.toBe(before);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("NG0956");
+    warn.mockRestore();
+  });
+
   it("keeps the buttons for a moderator while reporting is paused", async () => {
     await open([brokenLift()], {
       assetRules: { ...board([]).assetRules, enabled: false },

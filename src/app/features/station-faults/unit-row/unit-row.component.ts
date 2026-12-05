@@ -96,7 +96,7 @@ let nextId = 0;
       <app-unit-state [unit]="unit()" />
       <!-- The unit page's headline and counts. -->
       <ng-content />
-      @for (line of infoLines(); track line) {
+      @for (line of infoLines(); track $index) {
         <p class="text-muted-foreground text-sm" data-testid="unit-info">{{ line }}</p>
       }
 
