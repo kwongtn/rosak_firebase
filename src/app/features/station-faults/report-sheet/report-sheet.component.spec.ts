@@ -52,6 +52,9 @@ async function openSheet(units: UnitStatus[] = UNITS, auth = fakeAuth()): Promis
   await h.settle();
   await h.click(h.byTestId(units.length > 0 ? "report-problem" : "report-broken-one"));
   await h.settle();
+  // The sheet is a @defer block: the first open in a file can take more settles on a busy machine
+  // (the full suite once failed here with "the sheet is not open").
+  for (let i = 0; i < 20 && !h.byTestId("fault-sheet-title"); i++) await h.settle();
 }
 
 function title(): HTMLElement {

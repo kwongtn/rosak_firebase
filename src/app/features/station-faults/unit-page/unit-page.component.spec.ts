@@ -463,6 +463,8 @@ describe("UnitPage: the state, read in the browser", () => {
     await open([unitPageStatus({ asset: LIFT })]);
 
     await h.click(h.byTestId("report-broken"));
+    // The sheet is a @defer block: its chunk can take more than one settle on a busy machine.
+    for (let i = 0; i < 20 && !h.byTestId("fault-sheet-title"); i++) await h.settle();
     expect(textOf(h.byTestId("fault-sheet-title"))).toBe("Report this lift as not working");
     expect(h.byTestId("sheet-send")).not.toBeNull();
     expect(h.byTestId("sheet-back")).toBeNull();
