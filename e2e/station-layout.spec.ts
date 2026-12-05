@@ -175,6 +175,26 @@ for (const [width, percent] of [
       expect(await spills(page.getByTestId("station-equipment"))).toEqual([]);
     });
 
+    test("the station and unit pages' loading skeletons stay on screen", async ({ page }) => {
+      await configureMock({ ...stationStubs(units()), ...unitStubs(unitPageStatus()) });
+      // Neither page's own query is answered, so each stays on its skeleton.
+      await routeGraphQLToMock(page, (body) =>
+        /query (StationPage|UnitPage)\b/.test(body) ? new Promise(() => {}) : Promise.resolve(),
+      );
+      for (const path of ["/station/7", "/station/7/unit/42"]) {
+        await page.goto(path);
+        const skeletons = page.locator("[hlmskeleton]");
+        await expect(skeletons.first()).toBeVisible();
+        await setText(page, percent);
+        const past = await skeletons.evaluateAll((elements) =>
+          elements
+            .filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth)
+            .map((e) => e.className),
+        );
+        expect.soft(past, path).toEqual([]);
+      }
+    });
+
     test("the report sheet's list stays inside the screen", async ({ page }) => {
       await configureMock(stationStubs(units()));
       await openStation(page);
