@@ -235,6 +235,14 @@ describe("UnitPage: the server render", () => {
 });
 
 describe("UnitPage: the state, read in the browser", () => {
+  it("scrolls a focused control clear of the sticky nav, only while it is open", async () => {
+    await open([brokenLift()]);
+    expect(document.documentElement.style.scrollPaddingTop).toBe("4.5rem");
+
+    h.fixture.destroy();
+    expect(document.documentElement.style.scrollPaddingTop).toBe("");
+  });
+
   it("reads this one unit, and shows its state, headline, counts, votes and operator", async () => {
     h = await createUnitPage();
     await h.settle();

@@ -30,7 +30,11 @@ import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.comp
 import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
 import { NotFoundPage } from "../../not-found/not-found.page";
 import { FaultActionsService } from "../data/fault-actions.service";
-import { FaultSheetService, focusIsLost } from "../data/fault-sheet.service";
+import {
+  FaultSheetService,
+  STICKY_NAV_SCROLL_PADDING,
+  focusIsLost,
+} from "../data/fault-sheet.service";
 import {
   UNIT_ISSUES_QUERY,
   UNIT_PAGE_QUERY,
@@ -519,7 +523,13 @@ export class UnitPage {
   });
 
   constructor() {
-    if (injectIsBrowser()) afterNextRender(() => this.contactsShown.set(true));
+    if (injectIsBrowser()) {
+      afterNextRender(() => this.contactsShown.set(true));
+      // A control that takes focus under the sticky nav is scrolled clear of it (WCAG 2.4.11).
+      const root = document.documentElement;
+      root.style.scrollPaddingTop = STICKY_NAV_SCROLL_PADDING;
+      this.destroyRef.onDestroy(() => root.style.removeProperty("scroll-padding-top"));
+    }
 
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());

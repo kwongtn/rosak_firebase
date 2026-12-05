@@ -246,6 +246,55 @@ for (const [width, percent] of [
   });
 }
 
+test.describe("at 320px with 200% text, a focused question is clear of the sticky nav", () => {
+  test.use({ viewport: { width: 320, height: 800 } });
+
+  test.beforeEach(async ({ page }) => {
+    await loginAs(page);
+    await routeGraphQLToMock(page);
+  });
+
+  /** Taps It works now while Still broken is under the nav: the question that replaces both
+   *  buttons starts where Still broken was, and must be scrolled into view (WCAG 2.4.11). */
+  async function askUnderNav(page: Page, scope: Locator) {
+    await setText(page, 200);
+    const nav = (await page.locator("app-nav").boundingBox())!;
+    const navBottom = nav.y + nav.height;
+    const broken = scope.getByTestId("vote-broken");
+    await broken.evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY - 40));
+    expect((await broken.boundingBox())!.y, "the set-up").toBeLessThan(navBottom);
+
+    // A bare tap: `click()` may first scroll the page itself, which a rider's thumb does not.
+    const works = (await scope.getByTestId("vote-works").boundingBox())!;
+    await page.mouse.click(works.x + works.width / 2, works.y + works.height / 2);
+
+    const question = scope.getByTestId("works-question");
+    await expect(question).toBeFocused();
+    await expect
+      .poll(async () => (await question.boundingBox())!.y)
+      .toBeGreaterThanOrEqual(navBottom);
+  }
+
+  test("on the station page", async ({ page }) => {
+    await configureMock(stationStubs([...units(), quietLift({ asset: faultAsset({ id: "45" }) })]));
+    await openStation(page);
+    await askUnderNav(page, row(page, "42"));
+  });
+
+  test("on a unit page", async ({ page }) => {
+    const unit = unitPageStatus({
+      asset: KJ_LIFT,
+      code: "BROKEN_CONFIRMED",
+      openIssues: [openTimeline()],
+      viewerCanSayWorks: true,
+    });
+    await configureMock(unitStubs(unit, [openTimeline(), closedTimeline("c1", 30)], true));
+    await page.goto("/station/7/unit/42");
+    await expect(page.getByTestId("vote-buttons")).toBeVisible();
+    await askUnderNav(page, page.getByTestId("unit-page"));
+  });
+});
+
 test("the lift banner leaves no empty gap when no operator is known", async ({ page }) => {
   await routeGraphQLToMock(page);
   await configureMock(

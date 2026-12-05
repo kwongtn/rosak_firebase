@@ -23,7 +23,11 @@ import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { FaultActionsService, type FaultStation } from "../data/fault-actions.service";
-import { FaultSheetService, focusIsLost } from "../data/fault-sheet.service";
+import {
+  FaultSheetService,
+  STICKY_NAV_SCROLL_PADDING,
+  focusIsLost,
+} from "../data/fault-sheet.service";
 import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
@@ -407,12 +411,16 @@ export class StationEquipmentComponent {
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
     });
-    // The sticky bar sits over the page's last 5rem on phones: a control that takes focus there is
-    // scrolled clear of it (WCAG 2.4.11). Removed with the page.
+    // The nav sits over the top of the page, and the sticky bar over its last 5rem on phones: a
+    // control that takes focus there is scrolled clear of them (WCAG 2.4.11). Removed with the page.
     if (injectIsBrowser()) {
       const root = document.documentElement;
+      root.style.scrollPaddingTop = STICKY_NAV_SCROLL_PADDING;
       root.style.scrollPaddingBottom = "calc(5.5rem + env(safe-area-inset-bottom))";
-      inject(DestroyRef).onDestroy(() => root.style.removeProperty("scroll-padding-bottom"));
+      inject(DestroyRef).onDestroy(() => {
+        root.style.removeProperty("scroll-padding-top");
+        root.style.removeProperty("scroll-padding-bottom");
+      });
     }
   }
 

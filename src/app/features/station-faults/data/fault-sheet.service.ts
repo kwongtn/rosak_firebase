@@ -40,6 +40,14 @@ export class FaultSheetService {
   }
 }
 
+/**
+ * `scroll-padding-top` for a page under the sticky `<app-nav>`, which is 3.8rem tall at any text
+ * size: a control that takes focus is scrolled clear of it (spec 9.4, WCAG 2.4.11).
+ * shortcut: leaves out the offline strip under the nav; measure the nav if offline reading with a
+ * focused control matters.
+ */
+export const STICKY_NAV_SCROLL_PADDING = "4.5rem";
+
 /** Nothing has focus, or only something inside a closed (`inert`) panel. */
 export function focusIsLost(): boolean {
   const active = document.activeElement;

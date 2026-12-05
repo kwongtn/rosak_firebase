@@ -234,6 +234,12 @@ describe("StationEquipmentComponent: the board", () => {
     expect(document.documentElement.style.scrollPaddingBottom).toBe(
       "calc(5.5rem + env(safe-area-inset-bottom))",
     );
+    // Nor does the sticky nav: a focused control is scrolled clear of it too.
+    expect(document.documentElement.style.scrollPaddingTop).toBe("4.5rem");
+
+    h.fixture.destroy();
+    expect(document.documentElement.style.scrollPaddingTop).toBe("");
+    expect(document.documentElement.style.scrollPaddingBottom).toBe("");
   });
 
   it("names the lifts out and the lifts that may not work together, with the operator to ask", async () => {
