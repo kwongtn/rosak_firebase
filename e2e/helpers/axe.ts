@@ -14,8 +14,12 @@ export async function expectNoNewAxeViolations(
   page: Page,
   where: string,
   known: readonly string[] = [],
+  /** An element with a reported defect, left out whole: narrower than allowing its rule anywhere. */
+  exclude?: string,
 ): Promise<void> {
-  const { violations } = await new AxeBuilder({ page }).disableRules(["color-contrast"]).analyze();
+  const axe = new AxeBuilder({ page }).disableRules(["color-contrast"]);
+  if (exclude) axe.exclude(exclude);
+  const { violations } = await axe.analyze();
   await test.info().attach(`axe ${where}`, {
     body: JSON.stringify(violations, null, 2),
     contentType: "application/json",

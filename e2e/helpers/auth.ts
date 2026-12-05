@@ -47,6 +47,57 @@ function fakeIdToken(admin: boolean): string {
  * Resolves to the ID token the app will send, for specs that assert the header.
  */
 export async function loginAs(page: Page, user: { admin?: boolean } = {}): Promise<string> {
+  const { token, write } = await session(page, user);
+  await page.addInitScript(
+    ({ flag, ...record }) => {
+      if (sessionStorage.getItem(flag)) {
+        return;
+      }
+      sessionStorage.setItem(flag, "1");
+      const open = indexedDB.open(record.db, 1);
+      open.onupgradeneeded = () =>
+        open.result.createObjectStore(record.store, { keyPath: "fbase_key" });
+      open.onsuccess = () => {
+        const tx = open.result.transaction(record.store, "readwrite");
+        tx.objectStore(record.store).put({ fbase_key: record.key, value: record.value });
+        tx.oncomplete = () => open.result.close();
+      };
+    },
+    { flag: SEEDED_FLAG, ...write },
+  );
+  return token;
+}
+
+/**
+ * Signs in a page that is already open, as a sign-in finished in another tab reaches it: the same
+ * persisted user is written into the SDK's store, which the SDK watches. For "sign in, then send"
+ * after a first tap that could not sign in. Resolves to the ID token the app will send.
+ */
+export async function signInNow(page: Page): Promise<string> {
+  const { token, write } = await session(page, {});
+  await page.evaluate(
+    (record) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open(record.db, 1);
+        open.onupgradeneeded = () =>
+          open.result.createObjectStore(record.store, { keyPath: "fbase_key" });
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction(record.store, "readwrite");
+          tx.objectStore(record.store).put({ fbase_key: record.key, value: record.value });
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+        };
+      }),
+    write,
+  );
+  return token;
+}
+
+/** The persisted user, where it goes, and the local answer to the SDK's one validating request. */
+async function session(page: Page, user: { admin?: boolean }) {
   const token = fakeIdToken(user.admin === true);
   const persisted = {
     uid: E2E_UID,
@@ -85,27 +136,11 @@ export async function loginAs(page: Page, user: { admin?: boolean } = {}): Promi
     }),
   );
 
-  await page.addInitScript(
-    ({ db, store, flag, key, record }) => {
-      if (sessionStorage.getItem(flag)) {
-        return;
-      }
-      sessionStorage.setItem(flag, "1");
-      const open = indexedDB.open(db, 1);
-      open.onupgradeneeded = () => open.result.createObjectStore(store, { keyPath: "fbase_key" });
-      open.onsuccess = () => {
-        const tx = open.result.transaction(store, "readwrite");
-        tx.objectStore(store).put({ fbase_key: key, value: record });
-        tx.oncomplete = () => open.result.close();
-      };
-    },
-    {
-      db: FIREBASE_DB,
-      store: FIREBASE_STORE,
-      flag: SEEDED_FLAG,
-      key: `firebase:authUser:${firebaseConfig.apiKey}:[DEFAULT]`,
-      record: persisted,
-    },
-  );
-  return token;
+  const write = {
+    db: FIREBASE_DB,
+    store: FIREBASE_STORE,
+    key: `firebase:authUser:${firebaseConfig.apiKey}:[DEFAULT]`,
+    value: persisted,
+  };
+  return { token, write };
 }
