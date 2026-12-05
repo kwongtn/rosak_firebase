@@ -1,8 +1,8 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
-  DestroyRef,
   afterNextRender,
   computed,
   inject,

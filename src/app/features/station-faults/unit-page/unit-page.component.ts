@@ -547,7 +547,6 @@ export class UnitPage {
     });
   }
 
-  /** The gone-send block goes with its Discard. */
   /** The sheet's opener can be gone: focus goes to the row, else the "no longer listed" message
    *  (spec 9.4). Focus the rider has moved elsewhere stays there. */
   private returnFocus(): void {
@@ -573,6 +572,7 @@ export class UnitPage {
     );
   }
 
+  /** The gone-send block goes with its Discard. */
   protected focusStationLink(): void {
     afterNextRender(() => this.stationLink()?.nativeElement.focus(), { injector: this.injector });
   }
