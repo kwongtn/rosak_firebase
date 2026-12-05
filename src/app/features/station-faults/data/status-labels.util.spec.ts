@@ -16,6 +16,7 @@ import {
   outcomeText,
   spokenUnit,
   statusLabel,
+  stillBrokenDue,
   timeText,
   uncheckedLine,
   unitName,
@@ -341,6 +342,36 @@ describe("worksNeededLine: what it takes, from the backend's numbers", () => {
     ["enough already", { worksCount: 2 }, rules, false, null],
   ])("%s", (_, issue, numbers, teamMarked, expected) => {
     expect(worksNeededLine(faultIssue(issue), numbers, teamMarked)).toBe(expected);
+  });
+});
+
+describe("stillBrokenDue: the 'Still broken?' prompt, from the backend's numbers", () => {
+  const rules = { nudgeDaysReported: 3, nudgeDaysConfirmed: 7 };
+  // NOW is 12:00 on 5 Dec in Kuala Lumpur.
+  it.each([
+    [
+      "one report, 3 days quiet",
+      { confirmedAt: null, lastEntryAt: "2026-12-02T12:00:00" },
+      rules,
+      true,
+    ],
+    [
+      "one report, a minute short of 3 days",
+      { confirmedAt: null, lastEntryAt: "2026-12-02T12:01:00" },
+      rules,
+      false,
+    ],
+    ["confirmed, 6 days quiet", { lastEntryAt: "2026-11-29T12:00:00" }, rules, false],
+    ["confirmed, 7 days quiet", { lastEntryAt: "2026-11-28T12:00:00" }, rules, true],
+    [
+      "other numbers from the backend",
+      { confirmedAt: null, lastEntryAt: "2026-12-04T12:00:00" },
+      { nudgeDaysReported: 1, nudgeDaysConfirmed: 2 },
+      true,
+    ],
+    ["an unreadable time", { lastEntryAt: "soon" }, rules, false],
+  ])("%s", (_, issue, numbers, expected) => {
+    expect(stillBrokenDue(faultIssue(issue), numbers, NOW)).toBe(expected);
   });
 });
 

@@ -265,6 +265,21 @@ export function worksNeededLine(
     : line;
 }
 
+/**
+ * Whether the row asks "Still broken?" (spec 7.5, 8.7; build notes 5.3): the open issue's latest
+ * entry is at least `nudgeDaysReported` days old, or `nudgeDaysConfirmed` for an issue that was
+ * ever confirmed. Both numbers come from `assetRules`.
+ */
+export function stillBrokenDue(
+  issue: Pick<FaultIssue, "confirmedAt" | "lastEntryAt">,
+  rules: Pick<FaultRules, "nudgeDaysReported" | "nudgeDaysConfirmed">,
+  now: number,
+): boolean {
+  const days = issue.confirmedAt ? rules.nudgeDaysConfirmed : rules.nudgeDaysReported;
+  const quiet = now - klInstant(issue.lastEntryAt);
+  return Number.isFinite(quiet) && quiet >= days * 86_400_000;
+}
+
 /** "Your vote, 3 h ago" under the side the viewer is counted on, from their latest claim's time. */
 export function yourVoteLine(issue: FaultIssue, now: number): string | null {
   const entry = issue.myLastEntry;

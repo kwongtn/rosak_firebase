@@ -26,6 +26,7 @@ import {
   keptSendText,
   openIssue,
   spokenUnit,
+  stillBrokenDue,
   uncheckedLine,
   unitName,
   updatedLine,
@@ -196,6 +197,9 @@ let nextId = 0;
           }
           @default {
             @if (issue(); as issue) {
+              @if (askStillBroken()) {
+                <p class="text-base font-medium" data-testid="still-broken-nudge">Still broken?</p>
+              }
               <div class="flex max-w-lg gap-3" data-testid="vote-buttons">
                 <button
                   #brokenButton
@@ -418,6 +422,18 @@ export class UnitRowComponent {
   });
   protected readonly canSayBroken = computed(() => this.unit().viewerCanSayBroken && !this.busy());
   protected readonly canSayWorks = computed(() => this.unit().viewerCanSayWorks && !this.busy());
+
+  /** "Still broken?" over the vote buttons after a quiet spell, while the viewer can answer. */
+  protected readonly askStillBroken = computed(() => {
+    const issue = this.issue();
+    const rules = this.actions.rules();
+    return (
+      !!issue &&
+      !!rules &&
+      (this.canSayBroken() || this.canSayWorks()) &&
+      stillBrokenDue(issue, rules, this.actions.now())
+    );
+  });
 
   protected readonly brokenText = computed(() =>
     voteText("BROKEN", this.issue()?.stillBrokenCount ?? 0),

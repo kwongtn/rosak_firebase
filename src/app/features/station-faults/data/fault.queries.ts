@@ -133,6 +133,10 @@ export interface FaultRules {
   enabled: boolean;
   ridersToClose: number;
   quietCloseHours: number;
+  /** Days after an open issue's latest entry before its row asks "Still broken?" (one report). */
+  nudgeDaysReported: number;
+  /** The same for an issue that was ever confirmed. */
+  nudgeDaysConfirmed: number;
   undoMinutes: number;
 }
 
@@ -214,6 +218,8 @@ export const STATION_BOARD_QUERY = gql`
       enabled
       ridersToClose
       quietCloseHours
+      nudgeDaysReported
+      nudgeDaysConfirmed
       undoMinutes
     }
     assetClasses {

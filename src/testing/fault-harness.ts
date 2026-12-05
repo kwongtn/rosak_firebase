@@ -39,6 +39,8 @@ export const RULES: FaultRules = {
   enabled: true,
   ridersToClose: 2,
   quietCloseHours: 72,
+  nudgeDaysReported: 3,
+  nudgeDaysConfirmed: 7,
   undoMinutes: 15,
 };
 

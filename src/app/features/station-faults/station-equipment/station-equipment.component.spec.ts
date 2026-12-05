@@ -388,6 +388,59 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(ids("vote-works")).toContain(status);
   });
 
+  describe("'Still broken?' after a quiet spell (spec 7.5, from assetRules)", () => {
+    const quietFor = (over: Partial<UnitStatus> = {}, issue = {}): UnitStatus =>
+      brokenLift({
+        code: "REPORTED_BROKEN",
+        openIssues: [
+          faultIssue({
+            state: "REPORTED",
+            confirmedAt: null,
+            stillBrokenCount: 1,
+            lastEntryAt: "2026-12-01T10:00:00",
+            ...issue,
+          }),
+        ],
+        ...over,
+      });
+
+    it("asks on the row, above the vote buttons, once the backend's days have passed", async () => {
+      await open([quietFor()]);
+      const prompt = inRow("a1", "still-broken-nudge")!;
+      expect(textOf(prompt)).toBe("Still broken?");
+      expect(
+        prompt.compareDocumentPosition(inRow("a1", "vote-buttons")!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("uses the confirmed number for a confirmed issue", async () => {
+      await open([quietFor({ code: "BROKEN_CONFIRMED" }, { confirmedAt: "2026-11-30T10:00:00" })]);
+      expect(inRow("a1", "still-broken-nudge")).toBeNull();
+    });
+
+    it("waits for the backend's number of days", async () => {
+      await open([quietFor()], {
+        assetRules: { ...board([]).assetRules, nudgeDaysReported: 5 },
+      });
+      expect(inRow("a1", "still-broken-nudge")).toBeNull();
+    });
+
+    it("does not ask a viewer who cannot answer", async () => {
+      await open([
+        quietFor({ viewerCanSayBroken: false, viewerCanSayWorks: false }),
+        quietFor({ asset: faultAsset({ id: "a5", shortDescription: "Street to ticket level" }) }),
+      ]);
+      expect(inRow("a1", "still-broken-nudge")).toBeNull();
+      expect(inRow("a5", "still-broken-nudge")).not.toBeNull();
+    });
+
+    it("does not ask while reporting is paused", async () => {
+      await open([quietFor()], { assetRules: { ...board([]).assetRules, enabled: false } });
+      expect(inRow("a1", "still-broken-nudge")).toBeNull();
+    });
+  });
+
   it("says when an earlier 'It works now' is not counted, and leaves that side unselected", async () => {
     await open([
       brokenLift({
