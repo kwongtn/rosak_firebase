@@ -171,7 +171,7 @@ for (const [width, percent] of [
       const unit = unitPageStatus({
         asset: KJ_LIFT,
         code: "BROKEN_CONFIRMED",
-        openIssues: [faultIssue({ lastBrokenAt: klAgo(60), lastEntryAt: klAgo(60) })],
+        openIssues: [openTimeline()],
         viewerCanSayWorks: true,
       });
       await configureMock(unitStubs(unit, [openTimeline(), closedTimeline("c1", 30)], true));
