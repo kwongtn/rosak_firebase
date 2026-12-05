@@ -289,8 +289,14 @@ export function worksQuestion(assetType: string, moderator: boolean, teamMarked:
     : "Did you just use this lift, or see it working?";
 }
 
+/** What a kept send was, for "Not sent: …" and its buttons: "'Broken' for lift KJ: …". */
+export function keptSendText(send: { kind: VoteSide; unitText: string }): string {
+  return `${send.kind === "WORKS" ? "'It works now'" : "'Broken'"} for ${send.unitText}`;
+}
+
 /** Fixed wording of the interface states (spec 9.3, 7.3, 7.4). */
 export const FAULT_TEXT = {
+  unitGone: "That unit is no longer listed.",
   sending: "Sending",
   signedOutHint: "Sign in with Google to vote. Other riders never see your name.",
   notSignedIn: "Not sent: you are not signed in.",
@@ -356,7 +362,7 @@ export function errorText(error: AssetReportError, ctx: ResultContext): string {
     case "UNDO_REFUSED":
       return "This unit already has a newer report.";
     case "UNIT_GONE":
-      return "That unit is no longer listed.";
+      return FAULT_TEXT.unitGone;
     case "CHANGED":
       return "This changed. Check again.";
     case "PROBLEM_REQUIRED":

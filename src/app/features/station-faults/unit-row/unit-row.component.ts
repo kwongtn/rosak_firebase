@@ -23,6 +23,7 @@ import {
   classLabel,
   evidenceText,
   expectedBackLine,
+  keptSendText,
   openIssue,
   spokenUnit,
   uncheckedLine,
@@ -489,9 +490,7 @@ export class UnitRowComponent {
   /** "'Still broken' for lift KJ: …", what a kept send was. */
   protected readonly notSentWhat = computed(() => {
     const state = this.rowState();
-    if (state?.kind !== "not-sent") return "";
-    const what = state.pending.kind === "WORKS" ? "'It works now'" : "'Broken'";
-    return `${what} for ${state.pending.unitText}`;
+    return state?.kind === "not-sent" ? keptSendText(state.pending) : "";
   });
 
   protected readonly worksQuestionText = computed(() =>

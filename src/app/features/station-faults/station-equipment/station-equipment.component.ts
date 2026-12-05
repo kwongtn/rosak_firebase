@@ -1,11 +1,15 @@
 import {
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   input,
   linkedSignal,
   signal,
+  viewChild,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideOctagonX, lucideTriangleAlert } from "@ng-icons/lucide";
@@ -19,8 +23,8 @@ import { FaultSheetService } from "../data/fault-sheet.service";
 import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
-import { NEW_UNIT_KEY } from "../data/pending-send.util";
-import { FAULT_TEXT, hasProblem, isLift, unitName } from "../data/status-labels.util";
+import { NEW_UNIT_KEY, type PendingSend } from "../data/pending-send.util";
+import { FAULT_TEXT, hasProblem, isLift, keptSendText, unitName } from "../data/status-labels.util";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
 import { SendStatusComponent } from "../send-status/send-status.component";
@@ -93,7 +97,14 @@ const LIFTS_INFO =
       aria-labelledby="station-equipment-heading"
       data-testid="station-equipment"
     >
-      <h2 id="station-equipment-heading" class="text-lg font-semibold">Lifts and escalators</h2>
+      <h2
+        #heading
+        id="station-equipment-heading"
+        tabindex="-1"
+        class="text-lg font-semibold outline-none"
+      >
+        Lifts and escalators
+      </h2>
 
       @if (units(); as units) {
         @if (!actions.reportingOpen()) {
@@ -142,6 +153,24 @@ const LIFTS_INFO =
         @if (newUnitShown()) {
           <div class="rounded-lg border p-3" data-testid="new-unit-pending">
             <app-send-status [unitKey]="newUnitKey" />
+          </div>
+        }
+
+        <!-- A kept send whose unit has since been merged or hidden: it can only be discarded. -->
+        @for (pending of goneSends(); track pending.unitKey) {
+          <div class="flex flex-col gap-2 rounded-lg border p-3" data-testid="gone-send">
+            <p class="text-base">Not sent: {{ keptText(pending) }}. {{ text.unitGone }}</p>
+            <button
+              hlmBtn
+              size="xl"
+              variant="outline"
+              class="self-start"
+              [attr.aria-label]="'Discard: ' + keptText(pending)"
+              (click)="discardGone(pending)"
+              data-testid="gone-send-discard"
+            >
+              Discard
+            </button>
           </div>
         }
 
@@ -361,6 +390,17 @@ export class StationEquipmentComponent {
   protected readonly newUnitShown = computed(
     () => !this.sheet.isOpen() && this.actions.rowState(NEW_UNIT_KEY) !== null,
   );
+  /** Kept sends for units the board no longer lists (merged or hidden): no row would show them. */
+  protected readonly goneSends = computed(() => {
+    const listed = new Set((this.units() ?? []).map((unit) => unit.asset.id));
+    return this.actions
+      .notSent()
+      .filter((pending) => pending.unitKey !== NEW_UNIT_KEY && !listed.has(pending.unitKey));
+  });
+  protected readonly keptText = keptSendText;
+
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>("heading");
+  private readonly injector = inject(Injector);
 
   constructor() {
     this.actions.bind(this.station);
@@ -379,6 +419,12 @@ export class StationEquipmentComponent {
 
   protected openUnit(unit: UnitStatus): void {
     this.sheet.open({ step: "unit", assetId: unit.asset.id });
+  }
+
+  /** Drops a kept send for a unit that is gone; focus goes to the section, as its block goes. */
+  protected discardGone(pending: PendingSend): void {
+    this.actions.discard(pending);
+    afterNextRender(() => this.heading().nativeElement.focus(), { injector: this.injector });
   }
 
   protected openReport(): void {

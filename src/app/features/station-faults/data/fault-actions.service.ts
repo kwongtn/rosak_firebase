@@ -167,6 +167,12 @@ export class FaultActionsService {
   readonly now = this._now.asReadonly();
 
   private readonly _rows = signal<ReadonlyMap<string, RowState>>(new Map());
+  /** Every "Not sent" on screen, oldest tap first: rows, the unlisted unit, and units now gone. */
+  readonly notSent = computed(() =>
+    [...this._rows().values()]
+      .flatMap((state) => (state.kind === "not-sent" ? [state.pending] : []))
+      .sort((a, b) => a.tappedAt - b.tappedAt),
+  );
   private readonly _acted = signal<ReadonlySet<string>>(new Set());
   /** Units the rider acted on in this page view: they never collapse until a reload. */
   readonly acted = this._acted.asReadonly();

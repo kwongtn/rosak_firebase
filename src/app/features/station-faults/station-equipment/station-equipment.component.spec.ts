@@ -544,6 +544,30 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(inRow("e1", "retry")).not.toBeNull();
   });
 
+  it("keeps a kept send for a unit no longer listed on screen until it is discarded", async () => {
+    keep({
+      kind: "WORKS",
+      unitKey: "gone",
+      unitText: "lift Old lift",
+      assetType: "LIFT",
+      input: { assetId: "gone", issueId: "i9", clientKey: "k-gone" },
+    });
+    await open([quietLift]);
+
+    const gone = h.byTestId("gone-send")!;
+    expect(textOf(gone)).toContain(
+      "Not sent: 'It works now' for lift Old lift. That unit is no longer listed.",
+    );
+    const discard = h.byTestId("gone-send-discard")!;
+    expect(discard.getAttribute("aria-label")).toBe("Discard: 'It works now' for lift Old lift");
+
+    await h.click(discard);
+    expect(h.byTestId("gone-send")).toBeNull();
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    expect(document.activeElement?.id).toBe("station-equipment-heading");
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+  });
+
   it("signs a signed-out rider in from the tap, then sends", async () => {
     const auth = fakeAuth(false);
     auth.login.mockImplementation(async () => {
