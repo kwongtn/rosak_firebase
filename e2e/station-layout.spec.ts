@@ -295,6 +295,17 @@ test.describe("at 320px with 200% text, a focused question is clear of the stick
   });
 });
 
+test("the retry banner's button is a 44px target", async ({ page }) => {
+  await routeGraphQLToMock(page);
+  await configureMock(stationStubs([], { StationBoard: { __error: "boom" } }));
+  await page.goto("/station/7");
+
+  const retry = page.getByTestId("station-equipment").getByRole("button", { name: "Try Now" });
+  await expect(retry).toBeVisible();
+
+  expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
 test("the lift banner leaves no empty gap when no operator is known", async ({ page }) => {
   await routeGraphQLToMock(page);
   await configureMock(
