@@ -13,6 +13,7 @@ import {
   createUnitPage,
   fakeAuth,
   issuePage,
+  result,
   RULES,
   textOf,
   unitBoardData,
@@ -676,6 +677,24 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(h.byTestId("vote-buttons")).toBeNull();
     expect(textOf(h.byTestId("unit-headline"))).toBe("Out of use for about 2 days 4 hours");
     expect(h.byTestId("timeline")).not.toBeNull();
+  });
+
+  it("says reporting is paused once when it refuses a stale page's tap", async () => {
+    await open([brokenLift()]);
+    await h.click(h.byTestId("vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "DISABLED", entryId: null }) },
+    });
+    await h.settle();
+    const paused = unitBoardData([brokenLift()], [], { assetRules: { ...RULES, enabled: false } });
+    h.expectOp("UnitBoard").flush({ data: paused });
+    await h.settle();
+
+    expect(h.byTestId("vote-buttons")).toBeNull();
+    expect(textOf(h.byTestId("unit-status-line"))).toBe(
+      "Reporting is paused. These may be out of date.",
+    );
+    expect(textOf(h.root()).split("Reporting is paused.")).toHaveLength(2);
   });
 
   it("opens the report sheet on this unit from Report broken, with no other unit to choose", async () => {

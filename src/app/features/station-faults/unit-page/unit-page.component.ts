@@ -188,7 +188,7 @@ const SUMMARY =
               </div>
             } @else {
               @if (unit(); as unit) {
-                @if (!actions.reportingOpen()) {
+                @if (!actions.reportingOpen() && !pausedSaidByRow()) {
                   <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
                 }
                 <app-unit-row
@@ -394,6 +394,11 @@ export class UnitPage {
   protected readonly notListed = computed(
     () => this.notListedHere() || this.board()?.unitBoard.length === 0,
   );
+  /** The row's answer to a tap refused for the pause already says it: once on this screen. */
+  protected readonly pausedSaidByRow = computed(() => {
+    const state = this.actions.rowState(this.assetId());
+    return state?.kind === "message" && state.text === FAULT_TEXT.paused;
+  });
   /** A kept tap on this unit that never reached the server, once no row can show it. */
   protected readonly goneSend = computed<PendingSend | undefined>(() =>
     this.actions.notSent().find((pending) => pending.unitKey === this.assetId()),
