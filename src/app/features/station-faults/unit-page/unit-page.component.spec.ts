@@ -392,6 +392,46 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(h.allByTestId("earlier-issue")).toHaveLength(2);
   });
 
+  it.each([
+    // Issues pushed down, with more pages after them.
+    ["more pages remain", true, "(2+)"],
+    ["the fresh first page is the whole list", false, "(1)"],
+  ])("drops an older issue the next read shows is gone, when %s", async (_, more, count) => {
+    const mine = timelineIssue({
+      id: "i3",
+      state: "REPORTED",
+      openedAt: "2026-12-04T12:00:00",
+      lastBrokenAt: "2026-12-04T12:00:00",
+      phases: [phase("REPORTED", "2026-12-04T12:00:00", null, 1, 0)],
+    });
+    const i2 = earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6);
+    const i1 = earlier("i1", "2026-10-01T07:00:00", "2026-10-01T09:30:00", 1);
+    await open(
+      [unitPageStatus({ asset: LIFT, code: "REPORTED_BROKEN", openIssues: [mine] })],
+      [mine, i2],
+      { hasNextPage: true },
+    );
+    await h.click(h.byTestId("earlier-issues-more"));
+    h.expectOp("UnitIssues").flush({ data: { assetIssues: issuePage([i1], more) } });
+    await h.settle();
+
+    // The report is undone: the backend lists that issue nowhere any more.
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("UnitBoard").flush({
+      data: unitBoardData([unitPageStatus({ asset: LIFT })], [i2], { hasNextPage: more }),
+    });
+    await h.settle();
+
+    expect(h.allByTestId("earlier-issue-line").map(textOf)).toEqual(
+      more
+        ? ["12 Nov: out of use 3 days, 6 reports", "1 Oct: out of use 2 hours 30 minutes, 1 report"]
+        : ["12 Nov: out of use 3 days, 6 reports"],
+    );
+    expect(textOf(h.byTestId("earlier-issues-summary"))).toBe(`Earlier issues ${count}`);
+    expect(h.byTestId("earlier-issues-more") !== null).toBe(more);
+  });
+
   it("says so when older issues fail to load, and tries again", async () => {
     await open(
       [unitPageStatus({ asset: LIFT })],

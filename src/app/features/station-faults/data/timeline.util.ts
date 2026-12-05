@@ -270,6 +270,24 @@ export function earlierIssueLine(issue: TimelineIssue, now: number): string {
   return day ? `${day}: ${line}` : capitalised(line);
 }
 
+/**
+ * Of the issues **Show older issues** read earlier, those a fresh first page (newest opened first)
+ * says nothing about: not on it, and opened no later than its last. A newer one it leaves out is
+ * gone (withdrawn, dismissed or merged), and when that page is the whole list so is every other.
+ * shortcut: an issue gone from further down than the first page stays listed until a reload.
+ */
+export function beyondFirstPage<T extends { id: string; openedAt: string }>(
+  older: readonly T[],
+  page: readonly T[],
+  hasNextPage: boolean,
+): T[] {
+  const last = page.at(-1);
+  if (!last || !hasNextPage) return [];
+  const onPage = new Set(page.map((issue) => issue.id));
+  const cutoff = klInstant(last.openedAt);
+  return older.filter((issue) => !onPage.has(issue.id) && klInstant(issue.openedAt) <= cutoff);
+}
+
 /** The unit's listed issues (newest first, as the backend sends them) but the one the page leads with. */
 export function earlierIssues<T extends { id: string }>(
   history: readonly T[],

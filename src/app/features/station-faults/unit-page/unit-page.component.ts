@@ -41,6 +41,7 @@ import { operatorsFor } from "../data/operator-contacts";
 import type { PendingSend } from "../data/pending-send.util";
 import { FAULT_TEXT, classLabel, unitName } from "../data/status-labels.util";
 import {
+  beyondFirstPage,
   earlierIssueLine,
   earlierIssues,
   headline,
@@ -417,14 +418,16 @@ export class UnitPage {
   protected readonly olderState = signal<"idle" | "loading" | "failed">("idle");
   /** Every listed issue, newest first and each once; the board's fresh copy wins. */
   private readonly listed = computed(() => {
-    const page = this.board()?.assetIssues.edges.map((edge) => edge.node) ?? [];
-    const onPage = new Set(page.map((issue) => issue.id));
-    const older = this.olderHere()?.issues.filter((issue) => !onPage.has(issue.id)) ?? [];
-    return [...page, ...older];
+    const connection = this.board()?.assetIssues;
+    const page = connection?.edges.map((edge) => edge.node) ?? [];
+    const older = this.olderHere()?.issues ?? [];
+    return [...page, ...beyondFirstPage(older, page, connection?.pageInfo.hasNextPage === true)];
   });
-  private readonly pageInfo = computed(
-    () => this.olderHere()?.pageInfo ?? this.board()?.assetIssues.pageInfo ?? null,
-  );
+  private readonly pageInfo = computed(() => {
+    const first = this.board()?.assetIssues.pageInfo ?? null;
+    // A first page that is the whole list overrules what was read before it.
+    return first && !first.hasNextPage ? first : (this.olderHere()?.pageInfo ?? first);
+  });
   protected readonly earlier = computed(() => earlierIssues(this.listed(), this.top()));
   /** The connection has no total, so with more to read the count says "N+". */
   protected readonly olderHidden = computed(() => this.pageInfo()?.hasNextPage === true);

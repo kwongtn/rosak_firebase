@@ -15,6 +15,7 @@ import type {
   UnitStatusCode,
 } from "./fault.queries";
 import {
+  beyondFirstPage,
   closedHow,
   durationText,
   earlierIssueLine,
@@ -479,5 +480,26 @@ describe("earlierIssues: every listed issue but the one the page leads with", ()
     const history = [top, closedIssue({ id: "i2" }), closedIssue({ id: "i1" })];
     expect(earlierIssues(history, top).map((issue) => issue.id)).toEqual(["i2", "i1"]);
     expect(earlierIssues(history, null).map((issue) => issue.id)).toEqual(["i3", "i2", "i1"]);
+  });
+});
+
+describe("beyondFirstPage: older issues kept beside a fresh first page (newest first)", () => {
+  const issue = (id: string, openedAt: string) => ({ id, openedAt });
+  const page = [issue("c", "2026-12-04T09:00:00"), issue("b", "2026-12-02T09:00:00")];
+  const older = [
+    // Between the page's two, but not on it: withdrawn, dismissed or merged since.
+    issue("gone", "2026-12-03T09:00:00"),
+    issue("c", "2026-12-04T09:00:00"),
+    // Opened the same instant as the page's last: it may be on the next page.
+    issue("tie", "2026-12-02T09:00:00"),
+    issue("a", "2026-12-01T09:00:00.500000"),
+  ];
+
+  it.each([
+    ["keeps those the first page cannot speak for", page, true, ["tie", "a"]],
+    ["keeps nothing once the first page is the whole list", page, false, []],
+    ["keeps nothing beside an empty page", [], false, []],
+  ])("%s", (_label, first, hasNextPage, kept) => {
+    expect(beyondFirstPage(older, first, hasNextPage).map((i) => i.id)).toEqual(kept);
   });
 });
