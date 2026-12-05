@@ -5,6 +5,8 @@ import { mytInstant } from "../../../../testing/naive-myt";
 import type { UnitStatus, UnitStatusCode } from "./fault.queries";
 import {
   ageText,
+  classedName,
+  classWord,
   dayText,
   errorText,
   evidenceText,
@@ -279,6 +281,20 @@ describe("names", () => {
       "Escalator",
     );
     expect(spokenUnit(faultAsset())).toBe("lift KJ: Ticket level to platform 2");
+  });
+
+  // The backend names a unit with no known floors after its class (operation/unit_names.py).
+  it.each([
+    ["LIFT", "Lift, entrance D", "", "Lift, entrance D", "Lift, entrance D"],
+    ["LIFT", "KJ: Lift, entrance D", "", "KJ: Lift, entrance D", "KJ: Lift, entrance D"],
+    ["ESCALATOR", "Escalator (2)", "", "Escalator (2)", "Escalator (2)"],
+    ["LIFT", "", "", "Lift", "Lift"],
+    ["LIFT", "KJ: Ticket level", "Lift", "Lift KJ: Ticket level", "lift KJ: Ticket level"],
+    ["LIFT", "Lifts to platform", "Lift", "Lift Lifts to platform", "lift Lifts to platform"],
+    ["ESCALATOR", "Lift lobby", "Escalator", "Escalator Lift lobby", "escalator Lift lobby"],
+  ])("says the class of a %s named '%s' only once", (assetType, name, word, full, spoken) => {
+    const asset = faultAsset({ assetType, shortDescription: name, officialid: "" });
+    expect([classWord(asset), classedName(asset), spokenUnit(asset)]).toEqual([word, full, spoken]);
   });
 });
 

@@ -24,7 +24,7 @@ import type { UnitStatus } from "../data/fault.queries";
 import { liftBanner } from "../data/lift-banner.util";
 import { operatorsFor } from "../data/operator-contacts";
 import { NEW_UNIT_KEY } from "../data/pending-send.util";
-import { FAULT_TEXT, hasProblem, isLift, twinIds, unitName } from "../data/status-labels.util";
+import { FAULT_TEXT, classedName, hasProblem, isLift, twinIds } from "../data/status-labels.util";
 import { GoneSendComponent } from "../gone-send/gone-send.component";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
@@ -367,7 +367,7 @@ export class StationEquipmentComponent {
     ),
   );
   protected readonly bannerUnitNames = computed(() =>
-    (this.banner()?.lifts ?? []).map((unit) => `Lift ${unitName(unit.asset)}`),
+    (this.banner()?.lifts ?? []).map((unit) => classedName(unit.asset)),
   );
 
   protected readonly newUnitKey = NEW_UNIT_KEY;

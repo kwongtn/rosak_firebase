@@ -324,6 +324,28 @@ describe("StationEquipmentComponent: the board", () => {
   });
 });
 
+describe("StationEquipmentComponent: a unit named after its class", () => {
+  // operation/unit_names.py: with no known floors a unit is "Lift, entrance D" or "KJ: Lift, ...".
+  it("does not say 'Lift' twice to a screen reader or to the operator", async () => {
+    await open([
+      brokenLift({
+        asset: faultAsset({ id: "a1", lineId: "4", shortDescription: "KJ: Lift, entrance D" }),
+      }),
+    ]);
+
+    expect(inRow("a1", "vote-broken")?.getAttribute("aria-label")).toBe(
+      "Still broken, 4 riders, KJ: Lift, entrance D",
+    );
+    expect(inRow("a1", "unit-history")?.getAttribute("aria-label")).toBe(
+      "History of KJ: Lift, entrance D",
+    );
+    const whatsapp = h.byTestId("lift-banner")!.querySelector('[data-testid="operator-whatsapp"]');
+    expect(decodeURIComponent(whatsapp?.getAttribute("href") ?? "")).toContain(
+      "is this working now: KJ: Lift, entrance D?",
+    );
+  });
+});
+
 describe("StationEquipmentComponent: a unit's row", () => {
   it.each([
     ["CHECKED_WORKING", "green"],

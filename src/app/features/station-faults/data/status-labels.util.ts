@@ -59,9 +59,30 @@ export function twinIds(units: readonly UnitStatus[]): Set<string> {
   );
 }
 
+/**
+ * The class word to put before the unit's name ("Lift"), or "" when the name already starts with
+ * it, after an optional line prefix: the backend names a unit with no known floors "Lift, entrance
+ * D" or "KJ: Lift, ..." (rosak_backend `operation/unit_names.py`).
+ */
+export function classWord(
+  asset: Pick<FaultAsset, "shortDescription" | "officialid" | "assetType">,
+): string {
+  const label = classLabel(asset.assetType);
+  return new RegExp(`^(?:[A-Z]+: )?${label}\\b`, "i").test(unitName(asset)) ? "" : label;
+}
+
+/** "Lift KJ: Ticket level to platform 2", or "KJ: Lift, entrance D". */
+export function classedName(
+  asset: Pick<FaultAsset, "shortDescription" | "officialid" | "assetType">,
+): string {
+  const word = classWord(asset);
+  return word ? `${word} ${unitName(asset)}` : unitName(asset);
+}
+
 /** The unit as a screen reader names it after a button: "lift KJ: Ticket level to platform 2". */
 export function spokenUnit(asset: FaultAsset): string {
-  return `${classLabel(asset.assetType).toLowerCase()} ${unitName(asset)}`;
+  const word = classWord(asset).toLowerCase();
+  return word ? `${word} ${unitName(asset)}` : unitName(asset);
 }
 
 /** Codes that mean something is wrong now (or nobody knows): they sort first and never collapse. */

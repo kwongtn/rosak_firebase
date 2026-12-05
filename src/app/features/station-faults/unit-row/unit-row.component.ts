@@ -21,7 +21,7 @@ import type { AssetReportResult, UnitStatus } from "../data/fault.queries";
 import type { PendingSend } from "../data/pending-send.util";
 import {
   FAULT_TEXT,
-  classLabel,
+  classWord,
   evidenceText,
   expectedBackLine,
   keptSendText,
@@ -74,8 +74,8 @@ let nextId = 0;
     >
       @if (!onPage()) {
         <p class="text-base font-semibold" [id]="ids.name" data-testid="unit-name">
-          @if (showClass()) {
-            <span class="text-muted-foreground font-normal">{{ kindLabel() }} · </span>
+          @if (showClass() && kindWord()) {
+            <span class="text-muted-foreground font-normal">{{ kindWord() }} · </span>
           }
           {{ name() }}
         </p>
@@ -413,7 +413,7 @@ export class UnitRowComponent {
 
   protected readonly issue = computed(() => openIssue(this.unit()));
   protected readonly name = computed(() => unitName(this.unit().asset));
-  protected readonly kindLabel = computed(() => classLabel(this.unit().asset.assetType));
+  protected readonly kindWord = computed(() => classWord(this.unit().asset));
   protected readonly spoken = computed(() => spokenUnit(this.unit().asset));
   private readonly teamMarked = computed(() => this.unit().code === "TEAM_MAINTENANCE");
   /** The unit page, from a row on the station page (spec 7.6). */

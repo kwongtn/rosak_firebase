@@ -37,6 +37,8 @@ import { NEW_UNIT_KEY } from "../data/pending-send.util";
 import {
   FAULT_TEXT,
   classLabel,
+  classWord,
+  classedName,
   hasProblem,
   isLift,
   openIssue,
@@ -139,9 +141,9 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                         [attr.data-unit]="unit.asset.id"
                       >
                         <span class="text-base font-semibold">
-                          <span class="text-muted-foreground font-normal"
-                            >{{ kindLabel(unit) }} ·
-                          </span>
+                          @if (kindWord(unit); as word) {
+                            <span class="text-muted-foreground font-normal">{{ word }} · </span>
+                          }
                           {{ name(unit) }}
                         </span>
                         @if (twins().has(unit.asset.id) && unit.asset.longDescription) {
@@ -317,9 +319,9 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                         data-testid="sheet-similar-unit"
                       >
                         <span class="text-base font-semibold">
-                          <span class="text-muted-foreground font-normal"
-                            >{{ kindLabel(unit) }} ·
-                          </span>
+                          @if (kindWord(unit); as word) {
+                            <span class="text-muted-foreground font-normal">{{ word }} · </span>
+                          }
                           {{ name(unit) }}
                         </span>
                         @if (unit.asset.longDescription) {
@@ -333,7 +335,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                           size="xl"
                           variant="outline"
                           class="self-start"
-                          [attr.aria-label]="'Yes, this one: ' + kindLabel(unit) + ' ' + name(unit)"
+                          [attr.aria-label]="'Yes, this one: ' + fullName(unit)"
                           (click)="go({ kind: 'unit', assetId: unit.asset.id })"
                           data-testid="sheet-similar-yes"
                         >
@@ -566,8 +568,12 @@ export class ReportSheetComponent {
     }
   }
 
-  protected kindLabel(unit: UnitStatus): string {
-    return classLabel(unit.asset.assetType);
+  protected kindWord(unit: UnitStatus): string {
+    return classWord(unit.asset);
+  }
+
+  protected fullName(unit: UnitStatus): string {
+    return classedName(unit.asset);
   }
 
   protected name(unit: UnitStatus): string {

@@ -40,7 +40,7 @@ import {
 } from "../data/fault.queries";
 import { operatorsFor } from "../data/operator-contacts";
 import type { PendingSend } from "../data/pending-send.util";
-import { FAULT_TEXT, classLabel, unitName } from "../data/status-labels.util";
+import { FAULT_TEXT, classWord, classedName, unitName } from "../data/status-labels.util";
 import {
   beyondFirstPage,
   earlierIssueLine,
@@ -147,7 +147,9 @@ const SUMMARY =
             @if (asset(); as asset) {
               <header class="flex flex-col gap-1">
                 <h1 class="text-2xl font-bold" data-testid="unit-title">
-                  <span class="text-muted-foreground font-normal">{{ kind() }} ·</span>
+                  @if (kindWord(); as word) {
+                    <span class="text-muted-foreground font-normal">{{ word }} ·</span>
+                  }
                   {{ name() }}
                 </h1>
                 @if (gatesLine(); as gates) {
@@ -216,7 +218,7 @@ const SUMMARY =
                   mode="ask"
                   [operators]="operators()"
                   [station]="station.displayName"
-                  [units]="['Lift ' + name()]"
+                  [units]="[fullName()]"
                   [at]="actions.now()"
                 />
               }
@@ -400,10 +402,18 @@ export class UnitPage {
   private readonly earlierSummary = viewChild<ElementRef<HTMLElement>>("earlierSummary");
   private readonly issueSummaries = viewChildren<ElementRef<HTMLElement>>("issueSummary");
 
-  protected readonly kind = computed(() => classLabel(this.asset()?.assetType ?? ""));
+  protected readonly kindWord = computed(() => {
+    const asset = this.asset();
+    return asset ? classWord(asset) : "";
+  });
   protected readonly name = computed(() => {
     const asset = this.asset();
     return asset ? unitName(asset) : "";
+  });
+  /** "Lift KJ: …", for the tab title, the share tags and the message to the operator. */
+  protected readonly fullName = computed(() => {
+    const asset = this.asset();
+    return asset ? classedName(asset) : "";
   });
   protected readonly isLift = computed(() => this.asset()?.assetType === "LIFT");
   protected readonly gatesLine = computed(() => {
@@ -472,9 +482,8 @@ export class UnitPage {
     // before setting, so the cleanup puts back what the router and index.html left.
     effect((onCleanup) => {
       const station = this.station()?.displayName;
-      const name = this.name();
-      if (!station || !name) return;
-      const unit = `${this.kind()} ${name}`;
+      const unit = this.fullName();
+      if (!station || !unit) return;
       const title = `${unit}, ${station} | MLPTF`;
       const description = `${unit} at ${station} station: what riders report about it, and its history.`;
       const routeTitle = this.title.getTitle();

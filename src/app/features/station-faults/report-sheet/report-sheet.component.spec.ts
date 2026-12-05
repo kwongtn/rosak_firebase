@@ -98,6 +98,39 @@ describe("ReportSheetComponent: Which one?", () => {
   });
 });
 
+describe("ReportSheetComponent: a unit named after its class", () => {
+  const named = unitStatus({
+    asset: faultAsset({ id: "n1", shortDescription: "Lift, entrance D" }),
+  });
+
+  it("does not say 'Lift' twice in the list, or on 'Yes, this one'", async () => {
+    await openSheet([named]);
+    expect(h.allByTestId("sheet-pick-unit").map(textOf)).toEqual([
+      "Lift, entrance D No current reports",
+    ]);
+
+    await h.click(h.byTestId("sheet-not-listed"));
+    await h.click(
+      [...h.allByTestId("add-kind")]
+        .map((input) => input.closest("label")!)
+        .find((label) => textOf(label) === "Lift")!,
+    );
+    await h.click(
+      [...h.allByTestId("add-level")]
+        .map((input) => input.closest("label")!)
+        .find((label) => textOf(label) === "Not sure")!,
+    );
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [named] } });
+    await h.settle();
+    expect(textOf(h.allByTestId("sheet-similar-unit")[0])).toContain("Lift, entrance D");
+    expect(textOf(h.allByTestId("sheet-similar-unit")[0])).not.toContain("Lift · Lift");
+    expect(h.byTestId("sheet-similar-yes")!.getAttribute("aria-label")).toBe(
+      "Yes, this one: Lift, entrance D",
+    );
+  });
+});
+
 describe("ReportSheetComponent: telling twins apart", () => {
   it("shows 'how to find it' under units that would otherwise share a name", async () => {
     const twin = (id: string, hint: string): UnitStatus =>

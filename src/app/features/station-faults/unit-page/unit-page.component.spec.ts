@@ -142,6 +142,28 @@ describe("UnitPage: the server render", () => {
     expect(meta.getTag('property="og:description"')?.content).toBe(description);
   });
 
+  it("does not say 'Lift' twice for a unit the backend named after its class", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({
+      data: unitPageData({
+        assets: [{ ...unitPageData().assets[0], shortDescription: "KJ: Lift, entrance D" }],
+      }),
+    });
+    await h.settle();
+
+    expect(textOf(h.byTestId("unit-title"))).toBe("KJ: Lift, entrance D");
+    expect(TestBed.inject(Title).getTitle()).toBe("KJ: Lift, entrance D, Pasar Seni | MLPTF");
+    const whatsapp = h
+      .byTestId("operator-contact")!
+      .querySelector('[data-testid="operator-whatsapp"]');
+    expect(decodeURIComponent(whatsapp?.getAttribute("href") ?? "")).toContain(
+      "is this working now: KJ: Lift, entrance D?",
+    );
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([unitPageStatus({ asset: LIFT })]) });
+    await h.settle();
+  });
+
   it("answers 404 with 'That unit is no longer listed' and the station link when the unit is not there", async () => {
     const responseInit: ResponseInit = {};
     h = await createUnitPage({ platform: "server", responseInit });
