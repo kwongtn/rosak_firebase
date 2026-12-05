@@ -143,11 +143,16 @@ export class AuthService {
         return undefined;
       }
       // Firebase's own words are for Sentry; the rider reads what to do (spec 7.3's wording for
-      // the in-app browsers Google refuses to run in).
-      this.errorHandler.handleError(err);
+      // the in-app browsers Google refuses to run in). A dropped connection is the rider's, not a
+      // fault to report.
+      if (code !== "auth/network-request-failed") this.errorHandler.handleError(err);
+      const advice =
+        code === "auth/popup-blocked"
+          ? "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again."
+          : "Please try again.";
       this.toast.error(
         "Couldn't sign you in",
-        "Please try again. Inside Telegram or WhatsApp? Copy the link and open it in your browser.",
+        `${advice} Inside Telegram or WhatsApp? Copy the link and open it in your browser.`,
       );
       return undefined;
     }

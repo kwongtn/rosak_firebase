@@ -286,26 +286,40 @@ describe("AuthService on Firebase Auth", () => {
       expect(handleError).not.toHaveBeenCalled();
     });
 
+    // Never Firebase's own words: spec 7.3 has the in-app browser sentence.
+    const BROWSER = "Inside Telegram or WhatsApp? Copy the link and open it in your browser.";
+    const TRY_AGAIN = `Please try again. ${BROWSER}`;
+    const ALLOW_POPUPS = `Your browser blocked the sign-in window. Allow pop-ups for this site, then try again. ${BROWSER}`;
+
     it.each([
-      [firebaseError("auth/popup-blocked", "Firebase: Error (auth/popup-blocked).")],
-      [firebaseError("auth/network-request-failed", "Firebase: Error (auth/network).")],
-      ["nope"],
+      ["auth/popup-blocked", firebaseError("auth/popup-blocked", "blocked"), ALLOW_POPUPS],
+      ["an unknown failure", "nope", TRY_AGAIN],
+      ["auth/internal-error", firebaseError("auth/internal-error", "boom"), TRY_AGAIN],
     ])(
-      "says what to do in plain words, keeps the error for Sentry and resolves to undefined, on %s",
-      async (failure) => {
+      "says what to do in plain words and keeps the error for Sentry on %s",
+      async (_, failure, words) => {
         const service = TestBed.inject(AuthService);
         sdk.signInWithPopup.mockRejectedValue(failure);
 
         await expect(service.login()).resolves.toBeUndefined();
 
-        // Never Firebase's own words: spec 7.3 has the in-app browser sentence.
-        expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-          "Couldn't sign you in",
-          "Please try again. Inside Telegram or WhatsApp? Copy the link and open it in your browser.",
-        );
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't sign you in", words);
         expect(handleError).toHaveBeenCalledExactlyOnceWith(failure);
       },
     );
+
+    // The rider's connection, not a fault to fix.
+    it("says to try again on a network failure, and sends Sentry nothing", async () => {
+      const service = TestBed.inject(AuthService);
+      sdk.signInWithPopup.mockRejectedValue(
+        firebaseError("auth/network-request-failed", "Firebase: Error (auth/network)."),
+      );
+
+      await expect(service.login()).resolves.toBeUndefined();
+
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Couldn't sign you in", TRY_AGAIN);
+      expect(handleError).not.toHaveBeenCalled();
+    });
   });
 
   describe("logout and the ID token", () => {
