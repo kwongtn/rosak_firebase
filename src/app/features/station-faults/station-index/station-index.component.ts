@@ -14,6 +14,7 @@ import {
 import { Meta, Title } from "@angular/platform-browser";
 import { Router, RouterLink } from "@angular/router";
 
+import { AuthService } from "../../../core/auth/auth.service";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { metricTooltip } from "../../../core/methodology/methodology-render.util";
@@ -31,6 +32,7 @@ import { injectAssetFaultsFlag } from "../data/asset-flag";
 import { FaultActionsService } from "../data/fault-actions.service";
 import { STICKY_NAV_SCROLL_PADDING, focusIsLost } from "../data/fault-sheet.service";
 import { EQUIPMENT_METHOD_LINK, FAULT_TEXT } from "../data/status-labels.util";
+import { ToReviewComponent } from "../moderation/to-review.component";
 import { FinderRowComponent } from "./finder-row.component";
 import {
   FINDER_BOARD_QUERY,
@@ -65,6 +67,9 @@ const DESCRIPTION =
  * available, and until the flag is known it renders nothing (spec 1.1a). The reports are read in
  * the browser only: the server HTML is cached, so it says "Checking rider reports…" and never what
  * any lift is doing.
+ *
+ * Moderators get **To review** first (spec 7.10): `ToReviewComponent`, loaded lazily and for a
+ * signed-in account only, which asks the backend whether it is a moderator's.
  */
 @Component({
   selector: "app-station-index",
@@ -77,6 +82,7 @@ const DESCRIPTION =
     InfoPopover,
     RetryBannerComponent,
     FinderRowComponent,
+    ToReviewComponent,
   ],
   // `app-unit-state` reads its minute clock and class labels from this. Nothing is bound to it, so
   // it reads no board and sends nothing.
@@ -91,7 +97,13 @@ const DESCRIPTION =
         (focusin)="riderWasHere = true"
       >
         @if (shown()) {
-          <!-- Moderators' "To review" (spec 9.2) goes here, first on the page. -->
+          <!-- Moderators' "To review" (spec 9.2), first on the page. Keyed by account, so nothing
+               of one account is shown to the next. -->
+          @for (viewer of signedInViewer(); track viewer) {
+            @defer (on immediate) {
+              <app-to-review />
+            }
+          }
           <div class="flex flex-col gap-3">
             <h1 class="text-2xl font-bold" data-testid="finder-title">Find a station</h1>
             <hlm-combobox
@@ -309,6 +321,12 @@ export class StationIndexPage {
   private readonly injector = inject(Injector);
   protected readonly actions = inject(FaultActionsService);
   protected readonly equipment = injectAssetFaultsFlag();
+  private readonly auth = inject(AuthService);
+  /** The signed-in account, as a list of one for the template; none signed out. */
+  protected readonly signedInViewer = computed(() => {
+    const uid = this.auth.user()?.uid;
+    return this.auth.isLoggedIn() && uid ? [uid] : [];
+  });
 
   /** Nothing of the finder is read on the server, or unless the flag is known and not off. */
   private readonly reading = computed(() => this.isBrowser && this.equipment.shown() === true);

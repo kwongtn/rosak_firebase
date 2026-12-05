@@ -46,9 +46,11 @@ async function createPage(
     flag?: boolean | "fails" | "unanswered";
     platform?: "browser" | "server";
     recent?: string;
+    signedIn?: boolean;
   } = {},
 ) {
   localStorage.clear();
+  const auth = fakeAuth(options.signedIn ?? false);
   if (options.recent !== undefined) localStorage.setItem(RECENT_STATIONS_KEY, options.recent);
   await TestBed.configureTestingModule({
     imports: [StationIndexPage],
@@ -57,7 +59,7 @@ async function createPage(
       provideHttpClient(),
       provideHttpClientTesting(),
       provideRouter([{ path: "**", component: Blank }]),
-      { provide: AuthService, useValue: fakeAuth(false) },
+      { provide: AuthService, useValue: auth },
       { provide: PLATFORM_ID, useValue: options.platform ?? "browser" },
     ],
   })
@@ -81,6 +83,7 @@ async function createPage(
   const op = (name: string) => http.expectOne(isOp(name), name);
   const pending = (name: string) => http.match(isOp(name)).filter((r) => !r.cancelled);
   const page = {
+    auth,
     fixture,
     http,
     root,
@@ -688,5 +691,55 @@ describe("StationIndexPage", () => {
     const page = await showing([BROKEN, UNKNOWN, ESCALATOR, FIXED], { recent: '["7"]' });
 
     await expectNoAxeViolations(page.fixture);
+  });
+
+  describe("moderators' To review (spec 7.10)", () => {
+    const gate = (canModerateAssets: boolean) => ({
+      data: {
+        canModerateAssets,
+        assetRules: { enabled: true, notesEnabled: false, teamMarkReviewDays: 14 },
+      },
+    });
+
+    it("asks nothing about moderation for a signed-out visitor", async () => {
+      const page = await showing([]);
+
+      expect(page.pending("ModeratorGate")).toHaveLength(0);
+    });
+
+    it("asks once signed in, and shows a rider nothing", async () => {
+      const page = await showing([], { signedIn: true });
+      page.op("ModeratorGate").flush(gate(false));
+      await page.settle();
+
+      expect(page.byTestId("to-review")).toBeNull();
+      expect(page.pending("ToReview")).toHaveLength(0);
+    });
+
+    it("puts To review first for a moderator, and drops it at sign-out", async () => {
+      const page = await showing([], { signedIn: true });
+      page.op("ModeratorGate").flush(gate(true));
+      await page.settle();
+      page.op("ToReview").flush({ data: { assetModerationQueue: [] } });
+      await page.settle();
+
+      const headings = [...page.byTestId("station-finder")!.querySelectorAll("h1, h2")];
+      expect(headings.map((heading) => textOf(heading)).slice(0, 2)).toEqual([
+        "To review",
+        "Find a station",
+      ]);
+
+      page.auth.isLoggedIn.set(false);
+      page.auth.user.set(null);
+      await page.settle();
+      expect(page.byTestId("to-review")).toBeNull();
+    });
+
+    it("asks nothing while the finder is off", async () => {
+      const page = await createPage({ flag: false, signedIn: true });
+
+      expect(page.pending("ModeratorGate")).toHaveLength(0);
+      expect(page.byTestId("to-review")).toBeNull();
+    });
   });
 });
