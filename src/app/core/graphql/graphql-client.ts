@@ -287,6 +287,11 @@ export interface GraphQLRequestOptions {
    * anonymous `graphqlResource()` page it continues (`userVote`, `isMine`).
    */
   anonymous?: boolean;
+  /**
+   * For a read only: when no token can be got, send it unsigned instead of failing
+   * ({@link ANONYMOUS_IF_NO_TOKEN}).
+   */
+  anonymousIfNoToken?: boolean;
 }
 
 /**
@@ -316,7 +321,11 @@ export class GraphQLClient {
       this.http.post<GraphQLResponse<TData>>(environment.backendGraphqlUrl, body, {
         headers: extraHeaders,
         timeout: options?.timeout,
-        context: options?.anonymous ? new HttpContext().set(ANONYMOUS, true) : undefined,
+        context: options?.anonymous
+          ? new HttpContext().set(ANONYMOUS, true)
+          : options?.anonymousIfNoToken
+            ? new HttpContext().set(ANONYMOUS_IF_NO_TOKEN, true)
+            : undefined,
       }),
     );
     // Check errors FIRST before returning data. If GraphQL returned any errors,

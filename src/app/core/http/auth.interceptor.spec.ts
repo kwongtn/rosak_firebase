@@ -222,6 +222,26 @@ describe("authInterceptor", () => {
       await sent;
     });
 
+    // A public read worded for the viewer: signed when it can be, still answered when it cannot.
+    it("signs an `anonymousIfNoToken` request, and sends it unsigned when no token can be got", async () => {
+      const options = { anonymousIfNoToken: true };
+      const signed = TestBed.inject(GraphQLClient).request(query, {}, undefined, options);
+      await flushToken();
+      const first = httpMock.expectOne(isGraphql);
+      expect(first.request.headers.get("firebase-auth-key")).toBe("tok-1");
+      first.flush({ data: {} });
+      await signed;
+
+      idToken.mockRejectedValue(new Error("token expired offline"));
+      vi.spyOn(TestBed.inject(ErrorHandler), "handleError").mockImplementation(() => {});
+      const unsigned = TestBed.inject(GraphQLClient).request(query, {}, undefined, options);
+      await flushToken();
+      const second = httpMock.expectOne(isGraphql);
+      expect(second.request.headers.has("firebase-auth-key")).toBe(false);
+      second.flush({ data: {} });
+      await unsigned;
+    });
+
     it("rejects GraphQLClient.request with the refresh error, not an HTTP error", async () => {
       const refreshFailed = new Error("token expired offline");
       idToken.mockRejectedValue(refreshFailed);
