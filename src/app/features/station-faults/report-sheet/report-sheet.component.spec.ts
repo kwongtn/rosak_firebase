@@ -790,3 +790,36 @@ describe("ReportSheetComponent: Not in this list", () => {
     h.http.expectNone(() => true);
   });
 });
+
+describe("ReportSheetComponent: every step starts at the top (spec 7.13)", () => {
+  const body = (): HTMLElement =>
+    h.byTestId("fault-sheet")!.querySelector<HTMLElement>("[hlmsheetbody]")!;
+  /** Scrolls the body as a rider would, then takes `tap` to the next step. */
+  async function scrolledThen(tap: () => Promise<void>): Promise<void> {
+    body().scrollTop = 120;
+    await tap();
+    expect(body().scrollTop).toBe(0);
+  }
+
+  it("opens each step, and each reopen, at the top of the body", async () => {
+    await openSheet();
+    await scrolledThen(() => h.click(h.byTestId("sheet-not-listed")));
+
+    await h.click(h.allByTestId("add-kind").find((i) => textOf(i.closest("label")) === "Lift")!);
+    await h.click(h.allByTestId("add-level").find((i) => textOf(i.closest("label")) === "Street")!);
+    await scrolledThen(async () => {
+      await h.click(h.byTestId("add-send"));
+      h.expectOp("SimilarUnits").flush({ data: { similarAssets: [quietLift] } });
+      await h.settle();
+    });
+    expect(textOf(title())).toBe("Is it this one?");
+
+    await scrolledThen(() => h.click(h.byTestId("sheet-similar-yes")));
+    expect(textOf(title())).toBe("Report this lift as not working");
+    await scrolledThen(() => h.click(h.byTestId("sheet-back")));
+
+    await h.click(h.root().querySelector<HTMLElement>('[aria-label="Close"]'));
+    await scrolledThen(() => h.click(h.byTestId("report-problem")));
+    expect(textOf(title())).toBe("Report at Pasar Seni");
+  });
+});

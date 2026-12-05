@@ -453,6 +453,7 @@ export class ReportSheetComponent {
   protected readonly undone = signal(false);
 
   private readonly heading = viewChild<ElementRef<HTMLElement>>("heading");
+  private readonly body = viewChild(HlmSheetBody, { read: ElementRef<HTMLElement> });
   private readonly problemChoices = viewChild<ElementRef<HTMLElement>>("problemChoices");
   private readonly goneText = viewChild<ElementRef<HTMLElement>>("goneText");
   private readonly doneButton = viewChild<ElementRef<HTMLElement>>("doneButton");
@@ -601,6 +602,10 @@ export class ReportSheetComponent {
 
   protected go(step: Step, focus = true): void {
     this.step.set(step);
+    // The sheet stays mounted when closed: without this a step opens where the last one was left,
+    // which can hide its first unit or **Trapped in a lift?** (spec 7.13).
+    const body = this.body()?.nativeElement;
+    if (body) body.scrollTop = 0;
     if (step.kind === "unit") this.sheet.unitKey = step.assetId;
     this.chosenProblem.set(null);
     this.problemError.set(null);
