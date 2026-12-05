@@ -7,6 +7,7 @@
 - Phase 0 review fixes: refused photos (the upload view's 404, nginx 413) leave the upload queue with a toast instead of retrying forever; no "all photos uploaded" after a held or refused photo; the line status outbox moved to `rosak:report-outbox:v2` so an old build's tab cannot strip its station version; the verification-code hint is read with Copy.
 - Sheet layout fixes from the visual check: the line status sheet scrolls so every field is reachable on a phone, incident Start and End stack on narrow screens, and the line alert prompt and tracker panel buttons line up.
 - Station equipment fault tracking, phase 1a (station page): lifts and escalators from rider reports with votes, the report sheet, adding a unit, the operator contacts and "Trapped in a lift?". The line page's assets tab no longer shows a status.
+- Station page review fixes: kept "Not sent" taps always stay visible, the trapped link survives a failed load, "Still broken?" from the backend's quiet days, a re-read after sign-in-then-send, no leftover rights from the previous viewer, a client key fallback for old in-app browsers, and the plate-number box.
 
 ## Highlights
 

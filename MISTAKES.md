@@ -11,6 +11,55 @@
 
 ---
 
+## [2026-12-05] station-faults: graphqlResource reload() is ignored while a new request loads
+
+**Problem**: After a signed-out rider tapped a vote, signed in and the write was answered, the row
+could keep the old tally with no selected side and no Undo.
+**Root Cause**: Signing in changes the board's request (a new viewer), so a re-read starts before
+the write. `refresh()` called `board.reload()`, which returns false and does nothing while a new
+request is loading; the only read was the one that left before the write.
+**Fix**: `refresh()` waits for the in-flight read and reads again when `reload()` is refused
+(`74b26a2a`).
+**Prevention**: Check `reload()`'s return value; a read that must follow a write cannot rely on a read
+that started before it.
+
+## [2026-12-05] station-faults: a question's answer sent a discarded or another account's tap
+
+**Problem**: Retry and Discard stayed on screen under "It works now?" / "Is it still broken?".
+Discard then "Yes" sent the discarded tap; after an account change, "Yes" would send the old
+account's tap as the new account.
+**Root Cause**: The confirm handlers used the pending send captured when the question opened and did
+not check that it was still the row's.
+**Fix**: Hide Retry, Discard and Try again while a question is open; act only when the row's kept
+send has the same `clientKey` (`2d9509c7`).
+**Prevention**: An answer to a question about a kept send re-reads the current state before writing.
+
+## [2026-12-05] station-faults: the previous viewer's side and Undo outlived sign-out
+
+**Problem**: After sign-out or an account change, the board on screen kept the previous viewer's
+selected side, Undo and moderator buttons until the re-read landed, and for good if it failed.
+**Root Cause**: The resource keeps the last good payload while the new request loads.
+**Fix**: The service strips viewer fields and moderator rights from the board kept from the previous
+viewer (`55b33090`).
+**Prevention**: Per-viewer fields in a kept payload must be dropped when the viewer changes.
+
+## [2026-12-05] station-faults: kept "Not sent" hidden or lost
+
+**Problem**: After a reload, a kept "Not sent" on a quiet escalator was folded away, and a kept send
+for a unit no longer listed never showed and stayed in local storage.
+**Root Cause**: The fold looked only at the unit's code; kept sends were shown only on rows.
+**Fix**: Units with a row state never fold; gone units' kept sends get their own block with Discard
+(`13cbe0e4`, `2ab8fd07`).
+**Prevention**: Every kept send needs a visible place on screen, whatever the board says.
+
+## [2026-12-05] station-faults: crypto.randomUUID missing in old in-app browsers
+
+**Problem**: In browsers without `crypto.randomUUID` (older engines, such as old in-app browsers), a
+vote tap threw and nothing was sent or kept.
+**Root Cause**: The client key was made with `crypto.randomUUID()` alone.
+**Fix**: `newClientKey()` falls back to a v4 UUID from `crypto.getRandomValues` (`c854bac0`).
+**Prevention**: Check newer Web APIs before calling them in code that runs inside in-app browsers.
+
 ## [2026-12-05] station-faults: a kept "Not sent" tap outlived its account
 
 **Problem**: A tap that failed to send is kept per account in `localStorage` and shown as "Not sent. Retry · Discard". After a sign-out or an account switch the row stayed, and Retry would have sent one rider's tap as another's.
