@@ -87,7 +87,8 @@ third-party GTFS-realtime feeds for the tracker.
   `ngOnDestroy`.
 - **Lazy-load** new features via `loadChildren`/`loadComponent` in `src/app/app.routes.ts`. Error
   budgets: 1 MB initial bundle, 8 kB per component stylesheet. Angular 22.2 counts eager shared
-  chunks as initial. The initial total is 679.82 kB in the `ng build` table at `9157b82e`, the end
+  chunks as initial. The initial total is 724.52 kB after the 2026-12-05 dependency update (Angular
+  22.3, Sentry 11); it was 679.82 kB in the `ng build` table at `9157b82e`, the end
   of the performance pass (2026-11-14; 681.67 kB after F555 moved the Firebase Analytics SDK out of
   `main`, 729.08 kB just before that, and 729.10 kB
   right after F120 moved markdown and reCAPTCHA out of `main` on 2026-11-13; before that 828.55 kB,

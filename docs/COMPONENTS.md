@@ -661,6 +661,10 @@ eager graph.
   request to `firestore.googleapis.com`. With the analytics chunk's request aborted the page showed no
   toast and no page error.
 
+**Dependency update** (2026-12-05): `Initial total` went from 684.46 kB to 724.52 kB. Measured one
+branch at a time, Angular 22.3 and the minor releases added about 13 kB and Sentry 11 about 27 kB.
+Angular 22.3 also merges the eager shared chunks into `main`.
+
 **Next candidates**, smallest risk first:
 
 1. Sentry: the largest, about 230 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
