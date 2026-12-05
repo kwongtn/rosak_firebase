@@ -74,7 +74,13 @@ let nextId = 0;
       [attr.data-unit]="unit().asset.id"
     >
       @if (!onPage()) {
-        <p class="text-base font-semibold" [id]="ids.name" data-testid="unit-name">
+        <p
+          #nameLine
+          tabindex="-1"
+          class="text-base font-semibold outline-none"
+          [id]="ids.name"
+          data-testid="unit-name"
+        >
           @if (showClass() && kindWord()) {
             <span class="text-muted-foreground font-normal">{{ kindWord() }} · </span>
           }
@@ -413,6 +419,7 @@ export class UnitRowComponent {
   private readonly worksButton = viewChild<ElementRef<HTMLElement>>("worksButton");
   private readonly questionText = viewChild<ElementRef<HTMLElement>>("questionText");
   private readonly statusLine = viewChild<ElementRef<HTMLElement>>("statusLine");
+  private readonly nameLine = viewChild<ElementRef<HTMLElement>>("nameLine");
 
   protected readonly question = signal<Question | null>(null);
 
@@ -637,7 +644,7 @@ export class UnitRowComponent {
   protected onDiscard(): void {
     const state = this.rowState();
     if (state?.kind === "not-sent") this.actions.discard(state.pending);
-    this.focusLater(() => this.brokenButton() ?? this.worksButton());
+    afterNextRender(() => this.focus(), { injector: this.injector });
   }
 
   protected onTryAgain(): void {
@@ -659,13 +666,14 @@ export class UnitRowComponent {
 
   /**
    * Brings focus back to this row after the control that had it went (spec 9.4): to its first
-   * button, else to the answer on its status line. `false` when it has neither.
+   * button, else to the answer on its status line, else to its name. `false` when it has none
+   * (the unit page's row, which names no unit).
    */
   focus(): boolean {
     const target =
       this.brokenButton() ??
       this.worksButton() ??
-      (this.statusText() ? this.statusLine() : undefined);
+      (this.statusText() ? this.statusLine() : this.nameLine());
     target?.nativeElement.focus();
     return target !== undefined;
   }
@@ -691,8 +699,14 @@ export class UnitRowComponent {
   /** Hides the question and gives focus back to the button that asked it. */
   protected closeQuestion(back: "works" | "broken"): void {
     this.question.set(null);
-    this.focusLater(() =>
-      back === "works" ? (this.worksButton() ?? this.brokenButton()) : this.brokenButton(),
+    afterNextRender(
+      () => {
+        const works = back === "works" ? this.worksButton() : undefined;
+        const button = works ?? this.brokenButton();
+        if (button) button.nativeElement.focus();
+        else this.focus();
+      },
+      { injector: this.injector },
     );
   }
 

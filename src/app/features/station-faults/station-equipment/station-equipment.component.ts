@@ -154,7 +154,7 @@ const LIFTS_INFO =
 
         @if (newUnitShown()) {
           <div class="rounded-lg border p-3" data-testid="new-unit-pending">
-            <app-send-status [unitKey]="newUnitKey" />
+            <app-send-status [unitKey]="newUnitKey" (discarded)="focusHeading()" />
           </div>
         }
 

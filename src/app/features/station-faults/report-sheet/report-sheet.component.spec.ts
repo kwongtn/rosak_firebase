@@ -69,6 +69,12 @@ function pick(assetId: string): Promise<void> {
   );
 }
 
+/** A keyboard user's tap: the button has focus when it is pressed. */
+async function press(el: Element | null): Promise<void> {
+  (el as HTMLElement | null)?.focus();
+  await h.click(el as HTMLElement | null);
+}
+
 /** Answers the board read a write's refresh sends. */
 async function refreshed(units: UnitStatus[] = UNITS): Promise<void> {
   h.expectOp("StationBoard").flush({ data: board(units) });
@@ -193,7 +199,7 @@ describe("ReportSheetComponent: a listed unit", () => {
     expect(textOf(tell)).toContain("This site does not send your report to the operator.");
     expect(textOf(tell)).toContain("Tell Rapid KL (6am to midnight daily):");
 
-    await h.click(h.byTestId("sheet-undo"));
+    await press(h.byTestId("sheet-undo"));
     const undo = h.expectOp("RetractAssetEntry");
     expect(undo.request.body.variables).toEqual({ entryId: "r:x" });
     undo.flush({ data: { retractAssetEntry: result({ entryId: null }) } });
@@ -204,6 +210,7 @@ describe("ReportSheetComponent: a listed unit", () => {
     // Nothing was sent after all: neither the title nor "Tell Rapid KL" may say it was.
     expect(textOf(title())).toBe("Undone");
     expect(h.byTestId("sheet-sent")!.querySelector('[data-testid="operator-contact"]')).toBeNull();
+    expect(document.activeElement).toBe(h.byTestId("sheet-done"));
 
     await h.click(h.byTestId("sheet-done"));
     expect(h.byTestId("fault-sheet")?.querySelector("[role='dialog']")).toBeNull();
@@ -371,7 +378,7 @@ describe("ReportSheetComponent: a listed unit", () => {
   it("says the chosen unit is no longer listed once the server and the board drop it", async () => {
     await openSheet();
     await pick("a2");
-    await h.click(h.byTestId("sheet-send"));
+    await press(h.byTestId("sheet-send"));
     h.expectOp("ReportAssetProblem").flush({
       data: { reportAssetProblem: result({ outcome: null, error: "UNIT_GONE", entryId: null }) },
     });
@@ -381,10 +388,83 @@ describe("ReportSheetComponent: a listed unit", () => {
     expect(textOf(title())).toBe("Report a problem");
     const gone = h.byTestId("sheet-unit-gone")!;
     expect(textOf(gone)).toContain("That unit is no longer listed.");
+    expect(textOf(document.activeElement)).toBe("That unit is no longer listed.");
     expect(h.byTestId("sheet-sent")).toBeNull();
     await h.click(gone.querySelector("button"));
     expect(textOf(title())).toBe("Report at Pasar Seni");
     expect(h.allByTestId("sheet-pick-unit")).toHaveLength(2);
+  });
+});
+
+describe("ReportSheetComponent: focus when a button goes (spec 9.4)", () => {
+  const statusLine = (): Element | null =>
+    h.byTestId("sheet-unit")!.querySelector('[data-testid="unit-status-line"]');
+
+  it("goes to 'Not sent' when no answer takes the form away, and to the unit after Discard", async () => {
+    await openSheet();
+    await pick("a2");
+    await press(h.byTestId("sheet-send"));
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+
+    expect(h.byTestId("sheet-send")).toBeNull();
+    expect(document.activeElement).toBe(statusLine());
+
+    await press(h.byTestId("sheet-unit")!.querySelector('[data-testid="discard"]'));
+    expect(textOf(document.activeElement)).toBe("Lift · Ticket level to platform 1");
+  });
+
+  it("goes to 'not signed in' when sign-in ends without a user", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockResolvedValue(undefined);
+    await openSheet(UNITS, auth);
+    await pick("a2");
+    await press(h.byTestId("sheet-send"));
+
+    expect(textOf(statusLine())).toBe("Not sent: you are not signed in.");
+    expect(document.activeElement).toBe(statusLine());
+  });
+
+  it("throws nothing when the page is left while the Sent step's Undo is out", async () => {
+    await openSheet();
+    await pick("a2");
+    await h.click(h.byTestId("sheet-send"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ assetId: "a2", entryId: "r:x" }) },
+    });
+    await h.settle();
+    await refreshed();
+    await h.click(h.byTestId("sheet-undo"));
+    const undo = h.expectOp("RetractAssetEntry");
+
+    h.fixture.destroy();
+    undo.flush({ data: { retractAssetEntry: result({ entryId: null }) } });
+    // Not `h.settle()`: there is no fixture left to render.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it("stays on the add step's status through its Retry, and goes to the heading on Discard", async () => {
+    await openSheet([]);
+    for (const [testId, label] of [
+      ["add-kind", "Lift"],
+      ["add-level", "Street"],
+    ]) {
+      await h.click(
+        h.allByTestId(testId).find((input) => textOf(input.closest("label")) === label)!,
+      );
+    }
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+
+    await press(h.byTestId("send-status-retry"));
+    expect(document.activeElement).toBe(h.byTestId("send-status-line"));
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+    await press(h.byTestId("send-status-discard"));
+    expect(document.activeElement).toBe(title());
   });
 });
 

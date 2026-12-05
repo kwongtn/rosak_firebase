@@ -1,4 +1,16 @@
-import { Component, DestroyRef, computed, inject, input, output, signal } from "@angular/core";
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from "@angular/core";
 
 import { HlmButton } from "../../../ui/button/button";
 import { FaultActionsService, type SendDraft } from "../data/fault-actions.service";
@@ -19,7 +31,14 @@ const STALE_MS = 3_600_000;
   imports: [HlmButton],
   template: `
     <div class="flex flex-col gap-2" data-testid="send-status">
-      <p role="status" class="text-base" [class.sr-only]="!text()" data-testid="send-status-line">
+      <p
+        #line
+        role="status"
+        tabindex="-1"
+        class="text-base outline-none"
+        [class.sr-only]="!text()"
+        data-testid="send-status-line"
+      >
         {{ text() }}
       </p>
       @switch (state()?.kind) {
@@ -82,9 +101,13 @@ export class SendStatusComponent {
   readonly unitKey = input.required<string>();
   /** The server answered a retried send: its answer and what was sent (for "Is it this one?"). */
   readonly sent = output<{ result: AssetReportResult; input: SendDraft["input"] }>();
+  /** Dropped by its Discard: the host takes the focus the button had. */
+  readonly discarded = output<void>();
 
   protected readonly actions = inject(FaultActionsService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly line = viewChild<ElementRef<HTMLElement>>("line");
   protected readonly fault = FAULT_TEXT;
   protected readonly retrying = signal(false);
 
@@ -119,6 +142,7 @@ export class SendStatusComponent {
     const state = this.state();
     if (state?.kind !== "not-sent" || this.retrying()) return;
     this.retrying.set(true);
+    this.focusLine();
     const { input } = state.pending;
     void this.actions.retry(state.pending).then((result) => {
       this.retrying.set(false);
@@ -128,14 +152,22 @@ export class SendStatusComponent {
 
   protected discard(): void {
     const state = this.state();
-    if (state?.kind === "not-sent") this.actions.discard(state.pending);
+    if (state?.kind !== "not-sent") return;
+    this.actions.discard(state.pending);
+    this.discarded.emit();
   }
 
   protected tryAgain(): void {
     const state = this.state();
     if (state?.kind !== "not-signed-in") return;
+    this.focusLine();
     const { input } = state.draft;
     void this.actions.send(state.draft).then((result) => this.emitSent(result, input));
+  }
+
+  /** Retry and Try again go as they are tapped: focus follows to the line that tells the rest. */
+  private focusLine(): void {
+    afterNextRender(() => this.line()?.nativeElement.focus(), { injector: this.injector });
   }
 
   /** Not once this is gone (another step, or the sheet's twin of this block): that only warns. */

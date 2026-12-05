@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -276,7 +277,9 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                 </div>
               } @else {
                 <div class="flex flex-col gap-3" data-testid="sheet-unit-gone">
-                  <p class="text-base">That unit is no longer listed.</p>
+                  <p #goneText tabindex="-1" class="text-base outline-none">
+                    That unit is no longer listed.
+                  </p>
                   @if (!actions.assetId()) {
                     <button
                       hlmBtn
@@ -303,6 +306,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
               <app-send-status
                 [unitKey]="newUnitKey"
                 (sent)="afterNewUnit($event.result, $event.input)"
+                (discarded)="focusHeading()"
               />
             }
 
@@ -357,6 +361,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                   <app-send-status
                     [unitKey]="newUnitKey"
                     (sent)="afterNewUnit($event.result, $event.input)"
+                    (discarded)="focusHeading()"
                   />
                   <button
                     hlmBtn
@@ -405,6 +410,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                       </button>
                     }
                     <button
+                      #doneButton
                       hlmBtn
                       size="xl"
                       class="ml-auto"
@@ -428,6 +434,7 @@ export class ReportSheetComponent {
   protected readonly sheet = inject(FaultSheetService);
   private readonly client = inject(GraphQLClient);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly isBrowser = injectIsBrowser();
 
   protected readonly fault = FAULT_TEXT;
@@ -447,6 +454,9 @@ export class ReportSheetComponent {
 
   private readonly heading = viewChild<ElementRef<HTMLElement>>("heading");
   private readonly problemChoices = viewChild<ElementRef<HTMLElement>>("problemChoices");
+  private readonly goneText = viewChild<ElementRef<HTMLElement>>("goneText");
+  private readonly doneButton = viewChild<ElementRef<HTMLElement>>("doneButton");
+  private readonly unitRow = viewChild(UnitRowComponent);
 
   protected readonly stationId = computed(() => this.actions.station()?.id ?? "");
   protected readonly stationName = computed(() => this.actions.station()?.displayName ?? "");
@@ -540,6 +550,10 @@ export class ReportSheetComponent {
     if (this.isBrowser && typeof window.matchMedia === "function") {
       this.isDesktop.set(window.matchMedia("(min-width: 640px)").matches);
     }
+    // The chosen unit can be merged or hidden under the rider: say so where focus was.
+    effect(() => {
+      if (this.goneText()) untracked(() => this.keepFocus());
+    });
     // Each open starts where it was opened from, with an empty form and without the last unlisted
     // unit's answer. A "Not sent" or "not signed in" for it stays: it is kept until sent or dropped.
     effect(() => {
@@ -558,6 +572,27 @@ export class ReportSheetComponent {
     });
   }
 
+  protected focusHeading(): void {
+    afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /**
+   * An answer can take away the button that had focus (spec 9.4): to the chosen unit's row, else
+   * `fallback`, else the gone message or the heading. Only while the sheet is open.
+   */
+  private keepFocus(fallback?: () => ElementRef<HTMLElement> | undefined): void {
+    // The page may be gone by the time an Undo answers.
+    if (this.destroyRef.destroyed) return;
+    afterNextRender(
+      () => {
+        if (!this.sheet.isOpen() || document.activeElement !== document.body) return;
+        if (this.unitRow()?.focus()) return;
+        (fallback?.() ?? this.goneText() ?? this.heading())?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
   protected go(step: Step, focus = true): void {
     this.step.set(step);
     this.chosenProblem.set(null);
@@ -566,9 +601,7 @@ export class ReportSheetComponent {
     this.plateError.set(null);
     this.moreOpen.set(false);
     this.undone.set(false);
-    if (focus) {
-      afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.injector });
-    }
+    if (focus) this.focusHeading();
   }
 
   protected kindWord(unit: UnitStatus): string {
@@ -632,6 +665,7 @@ export class ReportSheetComponent {
     });
     void this.actions.send(draft).then((result) => {
       if (result) this.afterSend(result, draft.unitKey, unit.asset.lineId, draft.unitText);
+      this.keepFocus();
     });
   }
 
@@ -733,6 +767,7 @@ export class ReportSheetComponent {
     void this.actions.undo(unitKey, entryId).then((ok) => {
       this.undoing.set(false);
       this.undone.set(ok);
+      this.keepFocus(this.doneButton);
     });
   }
 
