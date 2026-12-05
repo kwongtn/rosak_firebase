@@ -414,8 +414,15 @@ export class FaultActionsService {
 
   /** Reads the board again and resolves once the answer has landed. */
   async refresh(): Promise<void> {
-    this.board.reload();
-    await whenTrue(() => !this.board.isFetching(), this.injector, SEND_TIMEOUT_MS);
+    const settled = (): Promise<boolean> =>
+      whenTrue(() => !this.board.isFetching(), this.injector, SEND_TIMEOUT_MS);
+    // `reload()` is ignored while a new request is loading: the sign-in re-read went out before
+    // this write, so its answer may not hold it. Let that one land, then read again.
+    if (!this.board.reload()) {
+      await settled();
+      this.board.reload();
+    }
+    await settled();
   }
 
   private async write(draft: SendDraft): Promise<AssetReportResult> {

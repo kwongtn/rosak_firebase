@@ -725,6 +725,37 @@ describe("StationEquipmentComponent: a unit's row", () => {
     await h.settle();
   });
 
+  it("reads the board again after a sign-in-then-send answered before the sign-in re-read", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockImplementation(async () => {
+      auth.isLoggedIn.set(true);
+      auth.user.set({ uid: "u1" });
+      return { uid: "u1" };
+    });
+    use(createEquipment({ auth }));
+    await open([brokenLift()]);
+
+    await h.click(inRow("a1", "vote-broken"));
+    // The re-read for the new viewer went out before the write, and is still out when it answers.
+    const signInRead = h.expectOp("StationBoard");
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ joinedExisting: true }) },
+    });
+    await h.settle();
+    signInRead.flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    const mine = brokenLift({
+      openIssues: [faultIssue({ stillBrokenCount: 5, mySide: "BROKEN" })],
+      myLastEntry: { id: "v:10", kind: "BROKEN", at: "2026-12-04T18:59:30.000000" },
+    });
+    h.expectOp("StationBoard").flush({ data: board([mine]) });
+    await h.settle();
+    expect(textOf(inRow("a1", "vote-broken"))).toBe("Still broken · 5");
+    expect(inRow("a1", "vote-broken")?.getAttribute("aria-pressed")).toBe("true");
+    expect(inRow("a1", "undo")).not.toBeNull();
+  });
+
   it("says 'not signed in' with Try again and Copy link when sign-in ends without a user", async () => {
     const auth = fakeAuth(false);
     auth.login.mockResolvedValue(undefined);
