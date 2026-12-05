@@ -667,6 +667,25 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(textOf(h.byTestId("unit-page"))).not.toContain("No current reports");
   });
 
+  it("says the reports may be out of date when a re-read fails, and keeps them", async () => {
+    await open([brokenLift()]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    const banner = h.root().querySelector("app-retry-banner")!;
+    expect(textOf(banner)).toContain("Couldn't refresh reports. These may be out of date.");
+    const state = h.byTestId("unit-state")!;
+    expect(banner.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(textOf(h.byTestId("unit-headline"))).toBe("Out of use for about 2 days 4 hours");
+
+    await h.click(banner.querySelector("button"));
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+    expect(h.root().querySelector("app-retry-banner")).toBeNull();
+  });
+
   // Spec 7.12: a rider asks before travelling, whether or not the reports can be read.
   it("offers the operator to ask while reports load and when they fail", async () => {
     h = await createUnitPage();

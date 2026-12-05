@@ -137,6 +137,26 @@ describe("StationEquipmentComponent: before the board arrives", () => {
     expect(textOf(h.byTestId("station-equipment"))).not.toContain("No current reports");
   });
 
+  it("says the reports may be out of date when a re-read fails, and keeps them", async () => {
+    await open([brokenLift(), quietLift]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("StationBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    const banner = h.root().querySelector("app-retry-banner")!;
+    expect(textOf(banner)).toContain("Couldn't refresh reports. These may be out of date.");
+    // Above the states it is about, which stay.
+    const after = banner.compareDocumentPosition(row("a1")) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(after).toBeTruthy();
+    expect(textOf(row("a2"))).toContain("No current reports");
+
+    await h.click(banner.querySelector("button"));
+    h.expectOp("StationBoard").flush({ data: board([brokenLift(), quietLift]) });
+    await h.settle();
+    expect(h.root().querySelector("app-retry-banner")).toBeNull();
+  });
+
   it("keeps Trapped in a lift? when the board fails to load", async () => {
     h = createEquipment();
     await h.settle();

@@ -360,6 +360,7 @@ export const FAULT_TEXT = {
   stillBrokenQuestion: "Is it still broken?",
   worksNotCounted: "Your earlier 'It works now' is not counted.",
   paused: "Reporting is paused. These may be out of date.",
+  notRefreshed: "Couldn't refresh reports. These may be out of date.",
   pausedNoneListed: "Reporting is paused.",
   liftOnly: "Faults that do not stop you using it cannot be reported yet.",
   newUnitChecked: "A moderator will check the new entry.",

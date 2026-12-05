@@ -208,6 +208,10 @@ const SUMMARY =
               </div>
             } @else {
               @if (unit(); as unit) {
+                <!-- A failed re-read keeps the last state: it must not pass for the current one. -->
+                @if (actions.board.hasError()) {
+                  <app-retry-banner [resource]="actions.board" [message]="text.notRefreshed" />
+                }
                 @if (!actions.reportingOpen() && !pausedSaidByRow()) {
                   <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
                 }

@@ -116,6 +116,11 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
       </h2>
 
       @if (units(); as units) {
+        <!-- A failed re-read keeps the last states: they must not pass for current ones. -->
+        @if (actions.board.hasError()) {
+          <app-retry-banner [resource]="actions.board" [message]="text.notRefreshed" />
+        }
+
         @if (!actions.reportingOpen()) {
           <p class="text-base font-medium" data-testid="equipment-paused">
             {{ units.length ? text.paused : text.pausedNoneListed }}
