@@ -678,9 +678,12 @@ export class ReportSheetComponent {
       ...(problem ? { problem } : {}),
       ...(plate.value ? { labelSeen: plate.value } : {}),
     });
+    const tapped = document.activeElement;
     void this.actions.send(draft).then((result) => {
       if (result) this.afterSend(result, draft.unitKey, unit.asset.lineId, draft.unitText);
       this.settled();
+      // Refused: Send stays, and the answer is on the unit's row above it, maybe scrolled away.
+      if (this.sheet.isOpen() && this.step().kind === "unit") this.unitRow()?.showAnswer(tapped);
     });
   }
 

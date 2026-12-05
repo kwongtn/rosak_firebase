@@ -710,14 +710,16 @@ export class UnitRowComponent {
 
   /**
    * A tap's answer can land under the sticky report bar, or past the end of the sheet: bring it into
-   * view, with its Retry and Discard. A rider who has moved elsewhere is left there.
+   * view, with its Retry and Discard. A rider who has moved elsewhere is left there. `tapped` is a
+   * button outside this row that sent for it (the sheet's Send).
    */
-  private showAnswer(): void {
+  showAnswer(tapped?: Element | null): void {
     if (this.destroyRef.destroyed) return;
     afterNextRender(
       () => {
         const active = document.activeElement;
-        const elsewhere = !!active && active !== document.body && !this.host.contains(active);
+        const elsewhere =
+          !!active && active !== document.body && active !== tapped && !this.host.contains(active);
         if (elsewhere || !this.statusText()) return;
         // jsdom has no scrollIntoView. The status line goes last: it wins when both do not fit.
         this.answerActions()?.nativeElement.scrollIntoView?.({ block: "nearest" });

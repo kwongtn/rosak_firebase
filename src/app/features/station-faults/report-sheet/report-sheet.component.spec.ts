@@ -420,6 +420,56 @@ describe("ReportSheetComponent: a listed unit", () => {
   });
 });
 
+describe("ReportSheetComponent: Send's answer is brought into view (spec 9.4)", () => {
+  // jsdom has no scrollIntoView: record what it would be asked to show.
+  let shown: Array<[Element, unknown]>;
+  beforeEach(() => {
+    shown = [];
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value(this: Element, options: unknown) {
+        shown.push([this, options]);
+      },
+    });
+  });
+  afterEach(() => Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+
+  const statusLine = (): Element =>
+    h.byTestId("sheet-unit")!.querySelector('[data-testid="unit-status-line"]')!;
+
+  async function refuse(): Promise<void> {
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "BLOCKED", entryId: null }) },
+    });
+    await h.settle();
+    await refreshed();
+  }
+
+  it("shows a refusal, which is on the unit's row above the button", async () => {
+    await openSheet();
+    await pick("a2");
+    await press(h.byTestId("sheet-send"));
+    shown = [];
+    await refuse();
+
+    expect(textOf(statusLine())).toContain("cannot report equipment");
+    // Send stays, with focus: the page does not scroll to the answer by itself.
+    expect(document.activeElement).toBe(h.byTestId("sheet-send"));
+    expect(shown.at(-1)).toEqual([statusLine(), { block: "nearest" }]);
+  });
+
+  it("leaves the sheet where it is when the rider has moved elsewhere", async () => {
+    await openSheet();
+    await pick("a2");
+    await press(h.byTestId("sheet-send"));
+    h.byTestId("sheet-back")!.focus();
+    shown = [];
+    await refuse();
+
+    expect(shown).toEqual([]);
+  });
+});
+
 describe("ReportSheetComponent: focus when a button goes (spec 9.4)", () => {
   const statusLine = (): Element | null =>
     h.byTestId("sheet-unit")!.querySelector('[data-testid="unit-status-line"]');
