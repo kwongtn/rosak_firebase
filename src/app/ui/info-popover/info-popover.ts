@@ -33,9 +33,10 @@ const HOVER_CLOSE_DELAY_MS = 300;
 
 /**
  * Smallest gap the panel keeps from any viewport edge before it is nudged back inside. Applies to
- * the measured correction only — the panel's own `max-w-[calc(100vw-2rem)]` (2rem = 32px) already
- * caps its width, so this is the last-resort clamp for a panel whose *position*, not size, is off
- * (a left-anchored panel near the right edge, a right-anchored one near the left).
+ * the measured correction only — the panel's own `max-w-[calc(100vw-2rem)]` (2rem = 32px at the
+ * default text size; its `min-w-…` never exceeds it) already caps its width, so this is the
+ * last-resort clamp for a panel whose *position*, not size, is off (a left-anchored panel near the
+ * right edge, a right-anchored one near the left).
  */
 const VIEWPORT_MARGIN_PX = 8;
 
@@ -183,7 +184,7 @@ export class InfoPopoverRegistry {
       <div
         #panel
         [id]="_panelId()"
-        class="bg-popover text-popover-foreground border-border absolute z-50 min-w-56 max-w-[calc(100vw-2rem)] rounded-lg border p-3 text-left text-xs font-normal whitespace-normal shadow-md"
+        class="bg-popover text-popover-foreground border-border absolute z-50 min-w-[min(14rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-lg border p-3 text-left text-xs font-normal whitespace-normal shadow-md"
         [class]="_panelClasses()"
         [style]="_shiftStyles()"
         [attr.data-testid]="testId()"

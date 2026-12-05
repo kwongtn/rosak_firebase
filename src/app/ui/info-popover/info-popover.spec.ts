@@ -607,7 +607,9 @@ describe("InfoPopover", () => {
     await render();
     openByTap();
 
-    expect(panel()?.classList.contains("min-w-56")).toBe(true);
+    // The minimum gives way to the screen: CSS lets min-width beat max-width, and 14rem is 448px
+    // at 200% text.
+    expect(panel()?.classList.contains("min-w-[min(14rem,calc(100vw-2rem))]")).toBe(true);
     expect(panel()?.classList.contains("max-w-[calc(100vw-2rem)]")).toBe(true);
   });
 

@@ -167,6 +167,42 @@ for (const [width, percent] of [
       expect.soft(await spills(page.getByTestId("fault-sheet"))).toEqual([]);
     });
 
+    test("an open ⓘ panel stays on screen", async ({ page }) => {
+      const onScreen = async (testId: string) => {
+        const panel = page.getByTestId(testId);
+        await expect(panel).toBeVisible();
+        // Polled: the panel is nudged back inside after its first paint.
+        await expect
+          .poll(() =>
+            panel.evaluate((element) => {
+              const { left, right } = element.getBoundingClientRect();
+              return left >= 0 && right <= document.documentElement.clientWidth;
+            }),
+          )
+          .toBe(true);
+      };
+
+      await configureMock(stationStubs(units()));
+      await openStation(page);
+      await setText(page, percent);
+      await page.getByTestId("lifts").locator("app-info-popover button").click();
+      await onScreen("lifts-popover");
+
+      await configureMock(
+        unitStubs(
+          unitPageStatus({
+            asset: KJ_LIFT,
+            code: "BROKEN_CONFIRMED",
+            openIssues: [openTimeline()],
+          }),
+        ),
+      );
+      await page.goto("/station/7/unit/42");
+      await setText(page, percent);
+      await page.getByTestId("unit-report-info").getByRole("button").click();
+      await onScreen("tally-popover");
+    });
+
     test("a unit page, its question and Show older issues stay on screen", async ({ page }) => {
       const unit = unitPageStatus({
         asset: KJ_LIFT,
