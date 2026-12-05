@@ -1724,6 +1724,20 @@ describe("StationEquipmentComponent: a signed-in rider whose token cannot be got
     expect(reported).toHaveBeenCalledWith(noToken);
   });
 
+  it("reports the lost token once for the page view, not on every board read", async () => {
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    expect(idToken).toHaveBeenCalledTimes(2);
+    expect(reported).toHaveBeenCalledExactlyOnceWith(noToken);
+  });
+
   it("still says a tap was not sent", async () => {
     await open([brokenLift()]);
     await h.click(inRow("a1", "vote-broken"));

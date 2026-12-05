@@ -277,6 +277,38 @@ describe("authInterceptor", () => {
       call.flush({ data: {} });
     });
 
+    // A resource lives as long as the page that reads it: one report for each, however often the
+    // page reads again.
+    it("reports a lost token once for a 'when-possible' resource, and again for the next", async () => {
+      idToken.mockRejectedValue(new Error("token expired offline"));
+      const report = vi
+        .spyOn(TestBed.inject(ErrorHandler), "handleError")
+        .mockImplementation(() => {});
+      const read = () =>
+        TestBed.runInInjectionContext(() =>
+          graphqlResource(() => ({ query }), { authenticated: "when-possible" }),
+        );
+      const answer = async () => {
+        await flushToken();
+        TestBed.tick();
+        await flushToken();
+        httpMock.expectOne(isGraphql).flush({ data: {} });
+        await flushToken();
+      };
+
+      const first = read();
+      resolveReady();
+      await answer();
+      first.reload();
+      await answer();
+      expect(idToken).toHaveBeenCalledTimes(2);
+      expect(report).toHaveBeenCalledTimes(1);
+
+      read();
+      await answer();
+      expect(report).toHaveBeenCalledTimes(2);
+    });
+
     it("sends an authenticated graphqlResource read unsigned once ready for a signed-out viewer", async () => {
       isLoggedIn.set(false);
       TestBed.runInInjectionContext(() =>

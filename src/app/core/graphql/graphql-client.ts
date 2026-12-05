@@ -16,7 +16,7 @@ import * as Sentry from "@sentry/angular";
 
 import { AuthService } from "../auth/auth.service";
 import { injectIsBrowser } from "../composables/is-browser";
-import { ANONYMOUS, ANONYMOUS_IF_NO_TOKEN } from "../http/auth.interceptor";
+import { ANONYMOUS, ANONYMOUS_IF_NO_TOKEN, TOKEN_FAILURE_REPORT } from "../http/auth.interceptor";
 import { environment } from "../../../environments/environment";
 import { ToastService } from "../../ui/toast/toast.service";
 import { deepEqual } from "../util/deep-equal.util";
@@ -90,7 +90,8 @@ const RETRY_MAX_DELAY_MS = 3 * 60 * 1000;
  * does not refetch on a later sign-in or sign-out, and a signed-out viewer's read goes out unsigned.
  * A `requestFn` that must follow the viewer reads `auth.user()` or `auth.isLoggedIn()` itself.
  * `authenticated: "when-possible"` is for a read whose anonymous answer is public: when no token can
- * be got, it goes out unsigned ({@link ANONYMOUS_IF_NO_TOKEN}) instead of failing.
+ * be got, it goes out unsigned ({@link ANONYMOUS_IF_NO_TOKEN}) instead of failing, and the resource
+ * reports why once ({@link TOKEN_FAILURE_REPORT}).
  *
  * `timeout` (milliseconds) gives up on an answer that neither comes nor fails, which then counts as
  * any other failure. Unset, only the browser gives up.
@@ -111,6 +112,8 @@ export function graphqlResource<TData, TVars = Record<string, unknown>>(
   const retainIfEqual = options?.retainDataIfEqual ?? true;
   const authenticated = options?.authenticated ?? false;
   const authReady = signal(!authenticated);
+  // One for all this resource's reads: see TOKEN_FAILURE_REPORT.
+  const tokenFailure = { sent: false };
   if (authenticated) {
     void inject(AuthService).whenReady.then(() => authReady.set(true));
   }
@@ -133,7 +136,9 @@ export function graphqlResource<TData, TVars = Record<string, unknown>>(
       context:
         authenticated === true
           ? undefined
-          : new HttpContext().set(authenticated ? ANONYMOUS_IF_NO_TOKEN : ANONYMOUS, true),
+          : new HttpContext()
+              .set(authenticated ? ANONYMOUS_IF_NO_TOKEN : ANONYMOUS, true)
+              .set(TOKEN_FAILURE_REPORT, tokenFailure),
       timeout: options?.timeout,
     };
   }, resourceOptions);

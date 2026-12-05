@@ -24,6 +24,15 @@ export const ANONYMOUS = new HttpContextToken<boolean>(() => false);
 export const ANONYMOUS_IF_NO_TOKEN = new HttpContextToken<boolean>(() => false);
 
 /**
+ * Goes with {@link ANONYMOUS_IF_NO_TOKEN}: of the requests that share one of these, only the first
+ * that gets no token reports it. A `graphqlResource()` shares one between its reads, so a page view
+ * reports once, not on every read. A request that sets none reports its own.
+ */
+export const TOKEN_FAILURE_REPORT = new HttpContextToken<{ sent: boolean }>(() => ({
+  sent: false,
+}));
+
+/**
  * The signed-in session the interceptor reads. `AuthService` puts itself here when it starts: it
  * carries Firebase Auth (a lazy chunk of about 91 kB) and this interceptor is in `main`, so the
  * interceptor must not import it. Every page's nav starts it. Before that nothing has restored a
@@ -63,7 +72,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return from(session.idToken()).pipe(
     catchError((error: unknown) => {
       if (!errorHandler) return throwError(() => error);
-      errorHandler.handleError(error);
+      const report = req.context.get(TOKEN_FAILURE_REPORT);
+      if (!report.sent) errorHandler.handleError(error);
+      report.sent = true;
       return of(null);
     }),
     switchMap((token) =>
