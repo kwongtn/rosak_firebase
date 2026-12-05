@@ -37,8 +37,10 @@ export type Answer = (request: HttpRequest<unknown>) => Observable<HttpEvent<unk
  *
  * DOM emulation is off, so the render reuses the shared jsdom document like the other server specs
  * (Domino's `makeCurrent()` would overwrite the global DOM constructors for every later file). The
- * render then writes into that document, so the head and body are put back afterwards: a `<meta>`
- * a page sets would otherwise outlive the spec and break a later one that expects no such tag.
+ * render starts from an empty head, so the HTML holds no title, meta tag or CSS that an earlier spec
+ * of the worker left there. It writes into that document, so the head and body are put back
+ * afterwards: a `<meta>` a page sets would otherwise outlive the spec and break a later one that
+ * expects no such tag.
  */
 export async function renderOnServer(
   component: Type<unknown>,
@@ -59,6 +61,7 @@ export async function renderOnServer(
     },
   };
   const head = document.head.innerHTML;
+  document.head.innerHTML = "";
   // A non-empty string makes platform-server reuse the ambient document (the content is ignored
   // when DOM emulation is off); the host element is seeded here.
   document.body.innerHTML = host;
