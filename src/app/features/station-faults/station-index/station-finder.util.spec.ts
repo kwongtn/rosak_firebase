@@ -9,7 +9,6 @@ import {
   RECENT_STATIONS_MAX,
   finderLines,
   finderLists,
-  hintedUnits,
   parseRecentStations,
   withRecentStation,
 } from "./station-finder.util";
@@ -184,19 +183,6 @@ describe("finderLines", () => {
         asset: { isVerified: false, source: "RIDER" },
       }),
     ).toEqual(["1 rider · updated 20 min ago", "Added by a rider, not checked yet"]);
-  });
-});
-
-describe("hintedUnits", () => {
-  const lift = (id: string, station = PASAR_SENI) =>
-    finderUnit(station, { asset: { id, shortDescription: "Street to concourse" } });
-
-  it("hints units of one class that share a name at one station, and no others", () => {
-    expect(hintedUnits([lift("1"), lift("2"), lift("3", KL_SENTRAL)])).toEqual(new Set(["1", "2"]));
-  });
-
-  it("does not hint the same name at different stations", () => {
-    expect(hintedUnits([lift("1"), lift("2", KL_SENTRAL)])).toEqual(new Set());
   });
 });
 

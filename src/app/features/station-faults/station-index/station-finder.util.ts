@@ -11,7 +11,6 @@ import {
   hasProblem,
   isLift,
   openIssue,
-  twinIds,
   uncheckedLine,
   unitName,
   updatedLine,
@@ -72,16 +71,6 @@ export function finderLines(unit: UnitStatus, now: number): string[] {
   }
   return [news, expectedBackLine(unit, now), uncheckedLine(unit.asset)].filter(
     (line) => line !== null,
-  );
-}
-
-/** Units another unit of their class at the same station shares a name with (spec 6.3). */
-export function hintedUnits(units: readonly FinderUnit[]): Set<string> {
-  const stationIds = new Set(units.map((unit) => unit.asset.station.id));
-  return new Set(
-    [...stationIds].flatMap((id) => [
-      ...twinIds(units.filter((unit) => unit.asset.station.id === id)),
-    ]),
   );
 }
 

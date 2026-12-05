@@ -35,7 +35,6 @@ import {
 import {
   RECENT_STATIONS_KEY,
   finderLists,
-  hintedUnits,
   parseRecentStations,
   withRecentStation,
 } from "./station-finder.util";
@@ -167,7 +166,6 @@ const DESCRIPTION =
                         <app-finder-row
                           [unit]="unit"
                           [now]="actions.now()"
-                          [hint]="hinted().has(unit.asset.id)"
                           (opened)="remember($event)"
                         />
                       </li>
@@ -195,7 +193,6 @@ const DESCRIPTION =
                         <app-finder-row
                           [unit]="unit"
                           [now]="actions.now()"
-                          [hint]="hinted().has(unit.asset.id)"
                           (opened)="remember($event)"
                         />
                       </li>
@@ -235,7 +232,6 @@ const DESCRIPTION =
                         <app-finder-row
                           [unit]="unit"
                           [now]="actions.now()"
-                          [hint]="hinted().has(unit.asset.id)"
                           [showClass]="true"
                           (opened)="remember($event)"
                         />
@@ -293,7 +289,6 @@ export class StationIndexPage {
   });
 
   protected readonly lists = computed(() => finderLists(this.board.data()?.unitBoard ?? []));
-  protected readonly hinted = computed(() => hintedUnits(this.board.data()?.unitBoard ?? []));
 
   protected readonly text = FAULT_TEXT;
   protected readonly methodologyLink = EQUIPMENT_METHOD_LINK;

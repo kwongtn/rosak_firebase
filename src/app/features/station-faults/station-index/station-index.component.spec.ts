@@ -376,6 +376,21 @@ describe("StationIndexPage", () => {
       expect(rowsOf(page.byTestId("finder-lifts"))).toEqual(["l1"]);
       expect(page.text()).toContain("Couldn't refresh reports. These may be out of date.");
     });
+
+    // The quiet twin of a broken lift is not on the `problemsOnly` board, so no row can tell that
+    // its name is shared: every unit that says how to find it shows it.
+    it("shows how to find a unit on every row that says it", async () => {
+      const page = await showing([
+        {
+          ...BROKEN,
+          asset: { ...BROKEN.asset, longDescription: "Left lift as you face the doors" },
+        },
+        { ...FIXED, asset: { ...FIXED.asset, longDescription: "Beside the ticket machines" } },
+      ]);
+
+      expect(textOf(page.byTestId("finder-lifts"))).toContain("Left lift as you face the doors");
+      expect(textOf(page.byTestId("finder-fixed"))).toContain("Beside the ticket machines");
+    });
   });
 
   describe("the station picker", () => {

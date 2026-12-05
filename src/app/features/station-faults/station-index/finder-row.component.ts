@@ -38,8 +38,12 @@ import { finderLines } from "./station-finder.util";
         }
         {{ name() }}
       </span>
-      @if (hint() && unit().asset.longDescription) {
-        <span class="text-muted-foreground text-sm">{{ unit().asset.longDescription }}</span>
+      <!-- On every unit that has one: a quiet twin is not on this board, so the finder cannot
+           tell which names are shared (spec 6.3). -->
+      @if (unit().asset.longDescription) {
+        <span class="text-muted-foreground text-sm wrap-anywhere">{{
+          unit().asset.longDescription
+        }}</span>
       }
       <app-unit-state [unit]="unit()" />
       @for (line of lines(); track $index) {
@@ -52,8 +56,6 @@ export class FinderRowComponent {
   readonly unit = input.required<FinderUnit>();
   /** Epoch ms, for "x h ago". */
   readonly now = input.required<number>();
-  /** Show "how to find it": another unit at the station shares the name. */
-  readonly hint = input(false);
   /** Say "Lift" or "Escalator" before the name, in a list that mixes them. */
   readonly showClass = input(false);
   /** The station id, as its link is opened. */
