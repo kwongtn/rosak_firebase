@@ -13,6 +13,7 @@ import type {
   FaultAsset,
   FaultIssue,
   FaultRules,
+  NoteFlagReason,
   UnitStatus,
   UnitStatusCode,
 } from "./fault.queries";
@@ -382,6 +383,15 @@ export const FAULT_TEXT = {
   noteHasOne: "That report already has a note.",
   noteNotSent: "Not sent. Check your connection and send the note again.",
   noteEmpty: "Write a note first.",
+  flagQuestion: "Why are you flagging this note?",
+  flagChoose: "Choose why first.",
+  flagSent: "Flag sent. A moderator will check the note.",
+  flaggedAlready: "You already flagged this note.",
+  flagged: "You flagged this note.",
+  flagNotSent: "Not sent. Check your connection and try again.",
+  removeQuestion: "Remove your note? You cannot undo this. Your report stays.",
+  noteRemoved: "Your note is removed.",
+  noteNotRemoved: "Not removed. Check your connection and try again.",
 } as const;
 
 /** Nothing but spaces and invisible (format) characters: the server counts that as no note. */
@@ -432,6 +442,14 @@ export function outcomeText(
       return "Moderators have been told. Only the MLPTF team can remove the mark.";
   }
 }
+
+/** Why a note can be flagged (product spec 7.7). */
+export const FLAG_REASONS: ReadonlyArray<{ code: NoteFlagReason; label: string }> = [
+  { code: "PERSONAL_INFO", label: "Names or describes a person" },
+  { code: "ABUSE", label: "Abusive" },
+  { code: "SPAM", label: "Spam" },
+  { code: "WRONG", label: "Wrong" },
+];
 
 /** "New accounts can flag after one day.", with where to write for a removal meanwhile. */
 function accountTooNew(ctx: ResultContext): string {

@@ -161,7 +161,7 @@ describe("rider notes on the timeline", () => {
     expect(text.querySelector("*")).toBeNull();
     expect(h.byTestId("unit-what-happened")!.querySelector("a, img")).toBeNull();
     // Long words wrap.
-    expect(text.className).toContain("[overflow-wrap:anywhere]");
+    expect(text.className).toContain("wrap-anywhere");
   });
 
   it("shows no heading when nobody wrote a note", async () => {

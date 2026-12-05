@@ -28,6 +28,8 @@ import {
 import { environment } from "../../../../environments/environment";
 import {
   ADD_MY_ASSET_NOTE_MUTATION,
+  FLAG_ASSET_NOTE_MUTATION,
+  REMOVE_MY_ASSET_NOTE_MUTATION,
   REPORT_ASSET_PROBLEM_MUTATION,
   REPORT_ASSET_WORKING_MUTATION,
   RETRACT_ASSET_ENTRY_MUTATION,
@@ -35,8 +37,12 @@ import {
   UNIT_BOARD_QUERY,
   type AddMyAssetNoteData,
   type AssetReportError,
+  type AssetReportOutcome,
   type AssetReportResult,
+  type FlagAssetNoteData,
   type NewUnitInput,
+  type NoteFlagReason,
+  type RemoveMyAssetNoteData,
   type ReportAssetProblemData,
   type ReportAssetProblemInput,
   type ReportAssetWorkingData,
@@ -98,6 +104,13 @@ export type RowState =
   | { kind: "not-sent"; pending: PendingSend }
   /** Sign-in ended without a user: "Try again", then "Copy link". */
   | { kind: "not-signed-in"; draft: SendDraft; note: string | null };
+
+/** What a flag or **Remove my note** came to: `done` the server has it, `refused` it said why
+ *  not, `failed` no answer came, so it can be tried again. */
+export interface NoteActionAnswer {
+  status: "done" | "refused" | "failed";
+  text: string;
+}
 
 /** How long a write may take before it counts as not sent (a dead link never answers). */
 const SEND_TIMEOUT_MS = 20_000;
@@ -656,6 +669,57 @@ export class FaultActionsService {
     if (saved) this.drafts.clear(key);
     else this.drafts.keep(key, this.drafts.text(key) || note);
     return saved;
+  }
+
+  /** Flags another rider's note, also while reporting is paused. It can hide the note at once. */
+  flagNote(entryId: string, reason: NoteFlagReason): Promise<NoteActionAnswer | null> {
+    return this.noteAction(
+      this.client
+        .request<FlagAssetNoteData>(FLAG_ASSET_NOTE_MUTATION, { entryId, reason }, undefined, {
+          quiet: true,
+          timeout: SEND_TIMEOUT_MS,
+        })
+        .then((data) => data.flagAssetNote),
+      { RECORDED: FAULT_TEXT.flagSent, ALREADY_SENT: FAULT_TEXT.flaggedAlready },
+      FAULT_TEXT.flagNotSent,
+    );
+  }
+
+  /** **Remove my note**, also while reporting is paused or the account is blocked; for good. */
+  removeNote(entryId: string): Promise<NoteActionAnswer | null> {
+    return this.noteAction(
+      this.client
+        .request<RemoveMyAssetNoteData>(REMOVE_MY_ASSET_NOTE_MUTATION, { entryId }, undefined, {
+          quiet: true,
+          timeout: SEND_TIMEOUT_MS,
+        })
+        .then((data) => data.removeMyAssetNote),
+      { RECORDED: FAULT_TEXT.noteRemoved },
+      FAULT_TEXT.noteNotRemoved,
+    );
+  }
+
+  /** `done` words the outcomes that count as done. `null` when this page, or the account that
+   *  tapped, was left before the answer. */
+  private async noteAction(
+    sent: Promise<AssetReportResult>,
+    done: Partial<Record<AssetReportOutcome, string>>,
+    failed: string,
+  ): Promise<NoteActionAnswer | null> {
+    const uid = this.auth.user()?.uid ?? null;
+    let result: AssetReportResult;
+    try {
+      result = await sent;
+    } catch (err) {
+      this.report(err);
+      return this.destroyed || this.leftAccount(uid) ? null : { status: "failed", text: failed };
+    }
+    if (this.destroyed || this.leftAccount(uid)) return null;
+    // Not waited for: the note says what was done meanwhile.
+    void this.refresh();
+    if (result.error) return { status: "refused", text: this.errorText(result) };
+    const text = result.outcome && done[result.outcome];
+    return text ? { status: "done", text } : { status: "refused", text: FAULT_TEXT.changed };
   }
 
   private noteResultText(result: AssetReportResult): string {

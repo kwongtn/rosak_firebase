@@ -665,3 +665,31 @@ export const ADD_MY_ASSET_NOTE_MUTATION = gql`
 export interface AddMyAssetNoteData {
   addMyAssetNote: AssetReportResult;
 }
+
+/** Flags another rider's note, which can hide it at once. */
+export const FLAG_ASSET_NOTE_MUTATION = gql`
+  mutation FlagAssetNote($entryId: ID!, $reason: NoteFlagReason!) {
+    flagAssetNote(entryId: $entryId, reason: $reason) {
+      ...ReportResultFields
+    }
+  }
+  ${REPORT_RESULT_FIELDS}
+`;
+
+export interface FlagAssetNoteData {
+  flagAssetNote: AssetReportResult;
+}
+
+/** **Remove my note**: the claim stays. Cannot be undone. */
+export const REMOVE_MY_ASSET_NOTE_MUTATION = gql`
+  mutation RemoveMyAssetNote($entryId: ID!) {
+    removeMyAssetNote(entryId: $entryId) {
+      ...ReportResultFields
+    }
+  }
+  ${REPORT_RESULT_FIELDS}
+`;
+
+export interface RemoveMyAssetNoteData {
+  removeMyAssetNote: AssetReportResult;
+}
