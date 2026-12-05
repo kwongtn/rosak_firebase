@@ -302,6 +302,25 @@ describe("ReportSheetComponent: a listed unit", () => {
     await pick("a2");
     expect(textOf(h.byTestId("sheet-send"))).toBe("Sign in and send");
   });
+
+  it("says the chosen unit is no longer listed once the server and the board drop it", async () => {
+    await openSheet();
+    await pick("a2");
+    await h.click(h.byTestId("sheet-send"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "UNIT_GONE", entryId: null }) },
+    });
+    await h.settle();
+    await refreshed([quietEscalator, brokenLift]);
+
+    expect(textOf(title())).toBe("Report a problem");
+    const gone = h.byTestId("sheet-unit-gone")!;
+    expect(textOf(gone)).toContain("That unit is no longer listed.");
+    expect(h.byTestId("sheet-sent")).toBeNull();
+    await h.click(gone.querySelector("button"));
+    expect(textOf(title())).toBe("Report at Pasar Seni");
+    expect(h.allByTestId("sheet-pick-unit")).toHaveLength(2);
+  });
 });
 
 describe("ReportSheetComponent: Not in this list", () => {

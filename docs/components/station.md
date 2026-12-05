@@ -149,8 +149,8 @@ What riders and moderators of this site report about the station's units (it is 
 
 **Specs**
 
-- `station-equipment/station-equipment.component.spec.ts`: server against browser render, a failed read, order and collapse, the banner, empty and paused states, rows and votes, kept sends, sign-in, Undo, the re-read on tab visible, an axe check.
-- `report-sheet/report-sheet.component.spec.ts`: the pick list, lift and escalator reports, "Not in this list" and "Is it this one?", signed-out cases.
+- `station-equipment/station-equipment.component.spec.ts`: server against browser render, a failed read, order and collapse, the banner, empty and paused states, rows and votes, kept sends, sign-in, Undo, each server answer's words (spec 9.3: daily limit, blocked, new account, repeat, moderators told, refused Undo), the re-read on tab visible, an axe check.
+- `report-sheet/report-sheet.component.spec.ts`: the pick list, lift and escalator reports, a unit that goes away, the plate number, "Not in this list" and "Is it this one?", signed-out cases.
 - `data/`: `status-labels`, `lift-banner`, `operator-contacts`, `pending-send` and `add-unit` specs.
 - Harness `src/testing/fault-harness.ts` (real services, HTTP answered by operation name, stub `AuthService`) and fixtures `src/testing/fault-fixtures.ts`. `scripts/generate-runtime-config.test.mjs` covers `ASSET_CONTACT_ADDRESS`.
 

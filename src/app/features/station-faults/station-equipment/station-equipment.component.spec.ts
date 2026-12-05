@@ -838,6 +838,151 @@ describe("StationEquipmentComponent: a unit's row", () => {
     h.http.expectNone((r) => r.body?.query?.includes("mutation"));
   });
 
+  describe("what the row tells the rider (spec 9.3)", () => {
+    const mutation = (r: { body?: { query?: string } }): boolean =>
+      r.body?.query?.includes("mutation") ?? false;
+
+    async function answered(units: UnitStatus[]): Promise<void> {
+      await h.settle();
+      h.expectOp("StationBoard").flush({ data: board(units) });
+      await h.settle();
+    }
+
+    it("shows no button while the sign-in state is unknown, then the signed-out hint", async () => {
+      let ready = (): void => undefined;
+      const auth = {
+        ...fakeAuth(false),
+        whenReady: new Promise<void>((resolve) => (ready = resolve)),
+      };
+      use(createEquipment({ auth }));
+      await h.settle();
+
+      // The board waits for Firebase, so no row (and no popup) can come before it knows.
+      expect(textOf(h.byTestId("equipment-checking"))).toBe("Checking rider reports…");
+      expect(h.byTestId("report-problem")).toBeNull();
+      h.http.expectNone(() => true);
+
+      ready();
+      await open([brokenLift()]);
+      expect(inRow("a1", "vote-broken")?.getAttribute("aria-disabled")).toBeNull();
+      expect(textOf(inRow("a1", "signed-out-hint"))).toBe(
+        "Sign in with Google to vote. Other riders never see your name.",
+      );
+      expect(auth.login).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the daily limit", "LIMIT_REACHED", "You have reached the daily limit."],
+      ["a blocked account", "BLOCKED", "This account cannot report equipment."],
+    ] as const)("words %s, keeps nothing and offers no Retry", async (_, error, text) => {
+      await open([brokenLift()]);
+      await h.click(inRow("a1", "vote-broken"));
+      h.expectOp("ReportAssetProblem").flush({
+        data: { reportAssetProblem: result({ outcome: null, error, entryId: null }) },
+      });
+      await answered([brokenLift()]);
+
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(text);
+      expect(inRow("a1", "retry")).toBeNull();
+      expect(localStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    });
+
+    it("tells a new account its 'It works now' is recorded but not counted", async () => {
+      await open([brokenLift()]);
+      await h.click(inRow("a1", "vote-works"));
+      await h.click(inRow("a1", "works-yes"));
+      h.expectOp("ReportAssetWorking").flush({
+        data: { reportAssetWorking: result({ outcome: "RECORDED_NOT_COUNTED" }) },
+      });
+      await answered([brokenLift()]);
+
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+        "Recorded. New accounts cannot clear another rider's report for their first day.",
+      );
+    });
+
+    it("says a repeat was already sent, and how long ago", async () => {
+      const earlier = brokenLift({
+        myLastEntry: { id: "r:old", kind: "BROKEN", at: "2026-12-04T16:00:00.000000" },
+      });
+      await open([earlier]);
+      await h.click(inRow("a1", "vote-broken"));
+      h.expectOp("ReportAssetProblem").flush({
+        data: { reportAssetProblem: result({ outcome: "ALREADY_SENT", entryId: null }) },
+      });
+      await answered([earlier]);
+
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+        "You already reported this 3 h ago. Nothing new was sent.",
+      );
+    });
+
+    it("says moderators were told when a rider says a team-marked lift works", async () => {
+      const marked = unitStatus({
+        code: "TEAM_MAINTENANCE",
+        teamMarkedAt: "2026-12-01T09:00:00.000000",
+        viewerCanSayWorks: true,
+      });
+      await open([marked]);
+      await h.click(inRow("a1", "vote-works"));
+      await h.click(inRow("a1", "works-yes"));
+      const sent = h.expectOp("ReportAssetWorking");
+      expect(sent.request.body.variables.input).toEqual({
+        assetId: "a1",
+        clientKey: expect.any(String),
+      });
+      sent.flush({ data: { reportAssetWorking: result({ outcome: "SENT_TO_MODERATORS" }) } });
+      await answered([marked]);
+
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+        "Moderators have been told. Only the MLPTF team can remove the mark.",
+      );
+    });
+
+    it.each([
+      ["UNDO_EXPIRED", "Undo is only possible for 15 minutes."],
+      ["UNDO_REFUSED", "This unit already has a newer report."],
+    ] as const)("words an Undo the server refuses (%s)", async (error, text) => {
+      const mine = brokenLift({
+        openIssues: [faultIssue({ mySide: "BROKEN" })],
+        myLastEntry: { id: "r:abc", kind: "BROKEN", at: "2026-12-04T18:55:00.000000" },
+      });
+      await open([mine]);
+      await h.click(inRow("a1", "undo"));
+      h.expectOp("RetractAssetEntry").flush({
+        data: { retractAssetEntry: result({ outcome: null, error, entryId: null }) },
+      });
+      await answered([mine]);
+
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(text);
+    });
+
+    it("asks 'It works now' again on Retry, then sends the same key", async () => {
+      await open([brokenLift()]);
+      await h.click(inRow("a1", "vote-works"));
+      await h.click(inRow("a1", "works-yes"));
+      const first = h.expectOp("ReportAssetWorking");
+      const key = first.request.body.variables.input.clientKey;
+      first.error(new ProgressEvent("error"));
+      await h.settle();
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+        "Not sent: 'It works now' for lift KJ: Ticket level to platform 2.",
+      );
+
+      await h.click(inRow("a1", "retry"));
+      expect(textOf(inRow("a1", "works-question"))).toBe(
+        "Did you just use this lift, or see it working?",
+      );
+      h.http.expectNone(mutation);
+      await h.click(inRow("a1", "works-yes"));
+      const again = h.expectOp("ReportAssetWorking");
+      expect(again.request.body.variables.input.clientKey).toBe(key);
+      again.flush({ data: { reportAssetWorking: result() } });
+      await answered([brokenLift()]);
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sent. Thank you.");
+    });
+  });
+
   it("signs a signed-out rider in from the tap, then sends", async () => {
     const auth = fakeAuth(false);
     auth.login.mockImplementation(async () => {
