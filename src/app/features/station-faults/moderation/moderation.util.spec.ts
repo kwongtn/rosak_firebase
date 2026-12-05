@@ -134,7 +134,7 @@ describe("reasonLine: why an entry is there", () => {
 
   it("takes the review age of an old team mark from the backend, and shows no date", () => {
     expect(reasonLine(item("OLD_TEAM_MARK"), { teamMarkReviewDays: 21 }, NOW)).toBe(
-      "Team mark over 21 days old, with no date, or past its expected date. Only the MLPTF team can clear it.",
+      "This team mark is over 21 days old, has no date, or is past its expected date. Only the MLPTF team can clear it.",
     );
   });
 });

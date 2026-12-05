@@ -81,6 +81,6 @@ export function reasonLine(
       return `Added by a rider ${age}, not checked yet.`;
     case "OLD_TEAM_MARK":
       // No date: for a mark that has none, `since` is when the unit was listed.
-      return `Team mark over ${rules.teamMarkReviewDays} days old, with no date, or past its expected date. Only the MLPTF team can clear it.`;
+      return `This team mark is over ${rules.teamMarkReviewDays} days old, has no date, or is past its expected date. Only the MLPTF team can clear it.`;
   }
 }
