@@ -287,6 +287,8 @@ describe("StationEquipmentComponent: the board", () => {
     expect(h.allByTestId("report-broken")).toHaveLength(0);
     expect(h.byTestId("report-problem")).toBeNull();
     expect(textOf(inRow("a1", "unit-info"))).toMatch(/4 riders/);
+    // The history stays readable (product spec 7.6).
+    expect(h.allByTestId("unit-history")).toHaveLength(2);
   });
 
   it("says only that reporting is paused when nothing is listed to be out of date", async () => {
@@ -334,6 +336,22 @@ describe("StationEquipmentComponent: a unit's row", () => {
   ] as const)("colours %s %s: only a checked unit is green", async (code, tone) => {
     await open([unitStatus({ code })]);
     expect(inRow("a1", "unit-state")?.getAttribute("data-tone")).toBe(tone);
+  });
+
+  it("links every row to its unit page with History, named for the unit", async () => {
+    await open([brokenLift(), quietLift, quietEscalator]);
+    await h.click(h.byTestId("escalators-toggle"));
+
+    const links = h.allByTestId("unit-history");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/station/7/unit/a1",
+      "/station/7/unit/a2",
+      "/station/7/unit/e1",
+    ]);
+    expect(textOf(links[0])).toBe("History");
+    expect(links[0].getAttribute("aria-label")).toBe(
+      "History of lift KJ: Ticket level to platform 2",
+    );
   });
 
   it("shows the server's tallies on the buttons and the viewer's side selected", async () => {

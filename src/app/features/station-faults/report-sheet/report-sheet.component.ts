@@ -258,29 +258,34 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                       {{ sendLabel(unit) }}
                     </button>
                   }
-                  <button
-                    hlmBtn
-                    size="xl"
-                    variant="ghost"
-                    class="self-start"
-                    (click)="go({ kind: 'pick' })"
-                    data-testid="sheet-back"
-                  >
-                    Choose another
-                  </button>
+                  <!-- The unit page's board holds its one unit: there is no other to choose. -->
+                  @if (!actions.assetId()) {
+                    <button
+                      hlmBtn
+                      size="xl"
+                      variant="ghost"
+                      class="self-start"
+                      (click)="go({ kind: 'pick' })"
+                      data-testid="sheet-back"
+                    >
+                      Choose another
+                    </button>
+                  }
                 </div>
               } @else {
                 <div class="flex flex-col gap-3" data-testid="sheet-unit-gone">
                   <p class="text-base">That unit is no longer listed.</p>
-                  <button
-                    hlmBtn
-                    size="xl"
-                    variant="outline"
-                    class="self-start"
-                    (click)="go({ kind: 'pick' })"
-                  >
-                    Choose another
-                  </button>
+                  @if (!actions.assetId()) {
+                    <button
+                      hlmBtn
+                      size="xl"
+                      variant="outline"
+                      class="self-start"
+                      (click)="go({ kind: 'pick' })"
+                    >
+                      Choose another
+                    </button>
+                  }
                 </div>
               }
             }

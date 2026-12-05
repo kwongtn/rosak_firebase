@@ -10,8 +10,9 @@ import {
   signal,
   viewChild,
 } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCheck, lucideUndo2 } from "@ng-icons/lucide";
+import { lucideCheck, lucideChevronRight, lucideUndo2 } from "@ng-icons/lucide";
 
 import { klInstant } from "../../../core/time/kl-date";
 import { HlmButton } from "../../../ui/button/button";
@@ -62,27 +63,31 @@ let nextId = 0;
  */
 @Component({
   selector: "app-unit-row",
-  imports: [NgIcon, HlmButton, UnitStateComponent],
-  providers: [provideIcons({ lucideCheck, lucideUndo2 })],
+  imports: [NgIcon, RouterLink, HlmButton, UnitStateComponent],
+  providers: [provideIcons({ lucideCheck, lucideChevronRight, lucideUndo2 })],
   template: `
     <div
       class="flex flex-col gap-2"
-      [class]="inSheet() ? '' : 'border-border bg-card rounded-lg border p-3'"
+      [class]="inSheet() || onPage() ? '' : 'border-border bg-card rounded-lg border p-3'"
       data-testid="unit-row"
       [attr.data-unit]="unit().asset.id"
     >
-      <p class="text-base font-semibold" [id]="ids.name" data-testid="unit-name">
-        @if (showClass()) {
-          <span class="text-muted-foreground font-normal">{{ kindLabel() }} · </span>
-        }
-        {{ name() }}
-      </p>
+      @if (!onPage()) {
+        <p class="text-base font-semibold" [id]="ids.name" data-testid="unit-name">
+          @if (showClass()) {
+            <span class="text-muted-foreground font-normal">{{ kindLabel() }} · </span>
+          }
+          {{ name() }}
+        </p>
+      }
       @if (showHint() && unit().asset.longDescription) {
         <p class="text-muted-foreground text-sm" data-testid="unit-hint">
           {{ unit().asset.longDescription }}
         </p>
       }
       <app-unit-state [unit]="unit()" />
+      <!-- The unit page's headline and counts. -->
+      <ng-content />
       @for (line of infoLines(); track line) {
         <p class="text-muted-foreground text-sm" data-testid="unit-info">{{ line }}</p>
       }
@@ -359,6 +364,17 @@ let nextId = 0;
           </div>
         }
       }
+      @if (historyLink(); as link) {
+        <a
+          [routerLink]="link"
+          class="text-primary focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 self-start rounded-md text-base font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+          [attr.aria-label]="'History of ' + spoken()"
+          data-testid="unit-history"
+        >
+          History
+          <ng-icon name="lucideChevronRight" class="size-4" aria-hidden="true" />
+        </a>
+      }
     </div>
   `,
 })
@@ -370,6 +386,8 @@ export class UnitRowComponent {
   readonly showHint = input(false);
   /** In the report sheet: no card, and no **Report broken** (the sheet's own form sends it). */
   readonly inSheet = input(false);
+  /** On the unit's own page: no card and no name (the page's heading names it), no **History**. */
+  readonly onPage = input(false);
   /** **Report broken** was tapped: the host opens (or moves) the report sheet to this unit. */
   readonly reportBroken = output<void>();
   /** The server took a vote from this row (the sheet then shows its Sent step). */
@@ -398,6 +416,12 @@ export class UnitRowComponent {
   protected readonly kindLabel = computed(() => classLabel(this.unit().asset.assetType));
   protected readonly spoken = computed(() => spokenUnit(this.unit().asset));
   private readonly teamMarked = computed(() => this.unit().code === "TEAM_MAINTENANCE");
+  /** The unit page, from a row on the station page (spec 7.6). */
+  protected readonly historyLink = computed(() => {
+    const stationId = this.actions.station()?.id;
+    if (this.inSheet() || this.onPage() || !stationId) return null;
+    return ["/station", stationId, "unit", this.unit().asset.id];
+  });
 
   /** "Updated 20 min ago" (with the riders as text while reporting is paused), the return date and
    *  the unchecked line. */

@@ -215,6 +215,8 @@ describe("ReportSheetComponent: a listed unit", () => {
 
     const sheetRow = h.byTestId("sheet-unit")!;
     expect(sheetRow.querySelector('[data-testid="sheet-send"]')).toBeNull();
+    // History would leave the open sheet: only the page's rows have it.
+    expect(sheetRow.querySelector('[data-testid="unit-history"]')).toBeNull();
     const broken = sheetRow.querySelector<HTMLElement>('[data-testid="vote-broken"]')!;
     expect(textOf(broken)).toBe("Still broken · 4");
     await h.click(broken);
