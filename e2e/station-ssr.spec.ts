@@ -1,9 +1,9 @@
 /**
- * The server-rendered HTML of the station and unit pages (product spec 9.3, acceptance 2). Their
- * HTML is cached for every visitor, so before the browser has read the board it must say "Checking
- * rider reports…" and never "No current reports". Runs the built SSR server (`dist/web/server`,
- * which `ng build --configuration development` writes) with its backend redirected to the mock and
- * every other connection refused (helpers/ssr-preload.cjs).
+ * The server-rendered HTML of the station finder, station and unit pages (product spec 9.3,
+ * acceptance 2). Their HTML is cached for every visitor, so before the browser has read the board
+ * it must say "Checking rider reports…" and never "No current reports". Runs the built SSR server
+ * (`dist/web/server`, which `ng build --configuration development` writes) with its backend
+ * redirected to the mock and every other connection refused (helpers/ssr-preload.cjs).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -22,6 +22,7 @@ import {
 import {
   board,
   brokenLift,
+  FLAG_ON,
   RULES,
   STATION,
   stationStubs,
@@ -133,6 +134,24 @@ test.describe("the server render says nothing it has not read", () => {
     expect(await asked()).not.toContain("UnitBoard");
   });
 
+  test("the finder's HTML says it is checking, and lists no unit", async () => {
+    await configureMock({ AssetFlag: FLAG_ON });
+
+    const response = await fetch(`${origin}/station`);
+    const body = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe(
+      "public, s-maxage=30, stale-while-revalidate=300",
+    );
+    expect(body).toContain("<title>Find a station | MLPTF</title>");
+    expect(body).toContain("Checking rider reports…");
+    expect(body).toContain("A lift with no reports may still be broken.");
+    expect(body).not.toContain("No current reports");
+    expect(unstyled(body)).not.toMatch(/with problems|problems reported/);
+    expect(await asked()).toEqual(["AssetFlag"]);
+  });
+
   // Owner decision: while ASSET_FAULTS is off, station pages show nothing about equipment. This
   // HTML is cached for everyone, its transferred answers included.
   const OFF = { AssetFlag: { assetRules: { enabled: false } } };
@@ -163,6 +182,22 @@ test.describe("the server render says nothing it has not read", () => {
       expect(unstyled(body)).not.toMatch(EQUIPMENT);
       expect(body).toContain("<title>MLPTF | Station</title>");
       expect(await asked()).not.toContain("UnitPage");
+    });
+  }
+
+  for (const [label, flag] of [
+    ["off", OFF],
+    ["unreadable", UNKNOWN],
+  ] as const) {
+    test(`the finder's HTML has nothing about equipment while the flag is ${label}`, async () => {
+      await configureMock(flag);
+
+      const body = await html("/station");
+
+      expect(unstyled(body)).not.toMatch(EQUIPMENT);
+      expect(body).toContain("<title>MLPTF | Station</title>");
+      expect(body.includes("This page is not available right now.")).toBe(label === "off");
+      expect(await asked()).toEqual(["AssetFlag"]);
     });
   }
 
