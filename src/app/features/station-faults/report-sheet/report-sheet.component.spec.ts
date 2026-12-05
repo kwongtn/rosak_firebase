@@ -168,6 +168,25 @@ describe("ReportSheetComponent: telling twins apart", () => {
 });
 
 describe("ReportSheetComponent: a listed unit", () => {
+  it("keeps Yes away from the thumb when It works now stands alone (spec 7.4)", async () => {
+    const marked = unitStatus({
+      asset: faultAsset({ id: "a3", lineId: "4", shortDescription: "Ticket level to platform 4" }),
+      code: "TEAM_MAINTENANCE",
+      teamMarkedAt: "2026-12-01T10:00:00",
+      viewerCanSayWorks: true,
+    });
+    await openSheet([marked]);
+    await pick("a3");
+    const unit = h.byTestId("sheet-unit")!;
+
+    await h.click(unit.querySelector<HTMLElement>('[data-testid="vote-works"]'));
+
+    // The only button was on the left: "No" takes its place.
+    const question = unit.querySelector('[data-testid="works-question"]')!;
+    const answers = question.parentElement!.querySelectorAll("button");
+    expect([...answers].map(textOf)).toEqual(["No, go back", "Yes, it works"]);
+  });
+
   it("reports a lift in two taps, then shows Sent with the operator and Undo", async () => {
     await openSheet();
     await pick("a2");

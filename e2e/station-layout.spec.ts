@@ -326,6 +326,40 @@ test("the retry banner's button is a 44px target", async ({ page }) => {
   expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+for (const [width, percent] of [
+  [390, 100],
+  [320, 200],
+]) {
+  test(`in the sheet at ${width}px with ${percent}% text, Yes is not where the thumb just tapped`, async ({
+    page,
+  }) => {
+    // Spec 7.4 step 2: a wrong "fixed" can strand someone.
+    await page.setViewportSize({ width, height: 844 });
+    await loginAs(page);
+    await routeGraphQLToMock(page);
+    await configureMock(stationStubs([brokenLift(), { ...teamLift(), viewerCanSayWorks: true }]));
+    await openStation(page);
+    await setText(page, percent);
+    await page.getByTestId("report-problem").click();
+    await page.getByTestId("sheet-pick-unit").filter({ hasText: "platform 4" }).click();
+    const unit = page.getByTestId("sheet-unit");
+    const works = unit.getByTestId("vote-works");
+    await works.click({ trial: true }); // waits out the sheet's slide
+    const before = (await works.boundingBox())!;
+    const tap = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+
+    await page.mouse.click(tap.x, tap.y);
+
+    const yes = unit.getByTestId("works-yes");
+    await expect(yes).toBeVisible();
+    await page.waitForTimeout(300); // the question takes focus and may scroll
+    const box = (await yes.boundingBox())!;
+    const underThumb =
+      tap.x >= box.x && tap.x <= box.x + box.width && tap.y >= box.y && tap.y <= box.y + box.height;
+    expect(underThumb).toBe(false);
+  });
+}
+
 test("the lift banner leaves no empty gap when no operator is known", async ({ page }) => {
   await routeGraphQLToMock(page);
   await configureMock(

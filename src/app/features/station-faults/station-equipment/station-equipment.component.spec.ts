@@ -630,6 +630,10 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(document.activeElement).toBe(question);
     h.http.expectNone((r) => r.body?.query?.includes("mutation"));
 
+    // "Yes" first: It works now was on the right (spec 7.4).
+    const answers = question.parentElement!.querySelectorAll("button");
+    expect([...answers].map(textOf)).toEqual(["Yes, it works", "No, go back"]);
+
     await h.click(inRow("a1", "works-no"));
     expect(inRow("a1", "works-question")).toBeNull();
     expect(document.activeElement).toBe(inRow("a1", "vote-works"));

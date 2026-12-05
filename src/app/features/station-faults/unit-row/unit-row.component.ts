@@ -113,27 +113,31 @@ let nextId = 0;
               >
                 {{ worksQuestionText() }}
               </p>
-              <!-- "Yes" is not where the thumb just tapped: It works now sits on the right. -->
               <div class="flex max-w-lg flex-wrap gap-3">
-                <button
-                  hlmBtn
-                  size="xl"
-                  [class]="action"
-                  (click)="confirmWorks()"
-                  data-testid="works-yes"
-                >
-                  Yes, it works
-                </button>
-                <button
-                  hlmBtn
-                  size="xl"
-                  variant="outline"
-                  [class]="action"
-                  (click)="closeQuestion('works')"
-                  data-testid="works-no"
-                >
-                  No, go back
-                </button>
+                @for (yes of yesNo(); track yes) {
+                  @if (yes) {
+                    <button
+                      hlmBtn
+                      size="xl"
+                      [class]="action"
+                      (click)="confirmWorks()"
+                      data-testid="works-yes"
+                    >
+                      Yes, it works
+                    </button>
+                  } @else {
+                    <button
+                      hlmBtn
+                      size="xl"
+                      variant="outline"
+                      [class]="action"
+                      (click)="closeQuestion('works')"
+                      data-testid="works-no"
+                    >
+                      No, go back
+                    </button>
+                  }
+                }
               </div>
             </div>
           }
@@ -554,6 +558,13 @@ export class UnitRowComponent {
     worksQuestion(this.unit().asset.assetType, this.actions.isModerator(), this.teamMarked()),
   );
   protected readonly problems = computed(() => this.problemsOf(this.unit().asset.assetType));
+
+  /** The works question's two answers, `true` for "Yes". "Yes" is not where the thumb just tapped
+   *  (spec 7.4): It works now sits on the right, except in the sheet of a unit with no open issue,
+   *  where it stands alone on the left. */
+  protected readonly yesNo = computed(() =>
+    this.inSheet() && !this.issue() ? [false, true] : [true, false],
+  );
 
   private describedBy(side: VoteSide): string {
     const lines = this.voteLines().filter((line) => line.side === null || line.side === side);
