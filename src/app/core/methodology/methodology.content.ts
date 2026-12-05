@@ -1,3 +1,6 @@
+import { environment } from "../../../environments/environment";
+import { notesDisclaimer } from "./notes-disclaimer.util";
+
 /**
  * One anchored section of the `/methodology` page. Its prose lives here, its numbers (if any)
  * come from `{{TOKEN}}`s resolved through `renderMethodologyCopy()` — never typed inline.
@@ -166,6 +169,17 @@ const REVIEWED_AT_EQUIPMENT = "2026-12-05";
 const REVIEWED_AT_FINDER = "2026-12-06";
 
 /**
+ * Bumped when public notes and flags on lift and escalator reports landed (2026-12-06). It publishes
+ * what a note is, what hides one, the flag limits and the disclaimer, and that a note added later
+ * counts as one of the day's reports and votes. A constant of its own for the reason every one above
+ * has one.
+ */
+const REVIEWED_AT_NOTES = "2026-12-06";
+
+/** The disclaimer of spec 8.4, with the contact address once one is set. */
+const NOTES_DISCLAIMER = notesDisclaimer(environment.assetFaults.contactAddress);
+
+/**
  * The anchored sections of the page, in render order. Every one but `equipment` is
  * `inProgress: true`: the owning specs' prose has landed but their code has not, so each renders the
  * "in progress" state (naming its spec) rather than any number (METHODOLOGY_DOCS.md lines 31–32,
@@ -239,7 +253,7 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     body: "Riders and moderators of this site, not the operator, report whether station lifts and escalators work. The numbers below are this site's current settings, read from its server. None of them comes from a standard: treat them as starting values.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
-    lastReviewed: REVIEWED_AT_FINDER,
+    lastReviewed: REVIEWED_AT_NOTES,
     inProgress: false,
     backendValues: true,
   },
@@ -853,10 +867,10 @@ export const METRIC_DOCS: MetricDoc[] = [
     sectionId: "equipment",
     title: "Daily limits",
     definition:
-      "In any rolling day one rider can start {{assetRules.newIssuesPerDay}} and send {{assetRules.entriesPerDay}}. Undone ones still count. Moderators have no limit.",
+      "In any rolling day one rider can start {{assetRules.newIssuesPerDay}} and send {{assetRules.entriesPerDay}}. Undone ones still count. A note added later counts as one of them. Moderators have no limit.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
-    lastReviewed: REVIEWED_AT_EQUIPMENT,
+    lastReviewed: REVIEWED_AT_NOTES,
   },
   {
     id: "equipment.stale",
@@ -889,5 +903,15 @@ export const METRIC_DOCS: MetricDoc[] = [
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
     lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.notes",
+    sectionId: "equipment",
+    title: "Notes",
+    definition: `When notes are switched on, a report or vote can carry a note of up to {{assetRules.noteMaxLength}}. The lift or escalator's page shows it as “A rider” or “A moderator”, with the claim and its age. A note counts in nothing. Links, @names and long numbers are refused. A note on an “It works now” for a lift or escalator under the team's mark, with no breakdown open, is for moderators only, and a note saying a lift works stays hidden while the breakdown is open. Flagging a note takes an account at least {{assetRules.minAccountAgeDays}} old, and one account can send at most {{assetRules.flagsPerDay}} a day. One flag that a note names or describes a person, or flags from {{assetRules.flagAccountsToHide}}, hide it until a moderator decides. After a note of an account is hidden, that account cannot add another for {{assetRules.noteHoldHours}}, unless a moderator keeps the hidden one. The writer can remove their note at any time. ${NOTES_DISCLAIMER}`,
+    summary: NOTES_DISCLAIMER,
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_NOTES,
   },
 ];

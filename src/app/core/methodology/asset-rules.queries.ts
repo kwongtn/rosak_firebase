@@ -24,6 +24,10 @@ export const ASSET_RULES_QUERY = gql`
       quietCloseShownDays
       reviewAfterCloseHours
       teamMarkReviewDays
+      noteMaxLength
+      flagsPerDay
+      flagAccountsToHide
+      noteHoldHours
     }
   }
 `;

@@ -21,6 +21,10 @@ describe("assetRuleTokens", () => {
     expect(tokens["assetRules.undoMinutes"]).toBe("20 minutes");
     expect(tokens["assetRules.newIssuesPerDay"]).toBe("6 new breakdowns");
     expect(tokens["assetRules.entriesPerDay"]).toBe("40 reports and votes");
+    expect(tokens["assetRules.noteMaxLength"]).toBe("150 characters");
+    expect(tokens["assetRules.flagsPerDay"]).toBe("7 flags");
+    expect(tokens["assetRules.flagAccountsToHide"]).toBe("3 accounts");
+    expect(tokens["assetRules.noteHoldHours"]).toBe("12 hours");
   });
 
   it("reads as English when a number is 1", () => {
@@ -32,6 +36,9 @@ describe("assetRuleTokens", () => {
       undoMinutes: 1,
       newIssuesPerDay: 1,
       entriesPerDay: 1,
+      noteMaxLength: 1,
+      flagsPerDay: 1,
+      flagAccountsToHide: 1,
     });
 
     expect(tokens["assetRules.ridersToConfirm"]).toBe("1 rider");
@@ -40,5 +47,8 @@ describe("assetRuleTokens", () => {
     expect(tokens["assetRules.undoMinutes"]).toBe("1 minute");
     expect(tokens["assetRules.newIssuesPerDay"]).toBe("1 new breakdown");
     expect(tokens["assetRules.entriesPerDay"]).toBe("1 report or vote");
+    expect(tokens["assetRules.noteMaxLength"]).toBe("1 character");
+    expect(tokens["assetRules.flagsPerDay"]).toBe("1 flag");
+    expect(tokens["assetRules.flagAccountsToHide"]).toBe("1 account");
   });
 });

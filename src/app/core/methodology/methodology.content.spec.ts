@@ -2,6 +2,7 @@ import { UrlSegment, UrlSegmentGroup } from "@angular/router";
 import { buildSchema, isObjectType, parse, type OperationDefinitionNode } from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { environment } from "../../../environments/environment";
 import { routes } from "../../app.routes";
 import { SAMPLE_THRESHOLDS } from "../../../testing/asset-thresholds";
 import { mytInstant, SPEC_ZONES } from "../../../testing/naive-myt";
@@ -11,6 +12,7 @@ import { ASSET_RULES_QUERY } from "./asset-rules.queries";
 import { METHODOLOGY_CONSTANTS } from "./methodology.constants";
 import { METHODOLOGY_SECTIONS, METRIC_DOCS } from "./methodology.content";
 import { methodologyTokenValues, renderMethodologyCopy } from "./methodology-render.util";
+import { notesDisclaimer } from "./notes-disclaimer.util";
 
 /** The frontend constants plus sample backend numbers: every token a page can resolve. */
 const ALL_TOKENS = { ...methodologyTokenValues(), ...assetRuleTokens(SAMPLE_THRESHOLDS) };
@@ -22,13 +24,15 @@ const fs = (
   }
 ).process.getBuiltinModule("node:fs");
 
-/** The thresholds the backend serves: every `AssetRules` field but the kill switch. */
+/** The thresholds the backend serves: every `AssetRules` field but the two switches. */
 function servedThresholds(): string[] {
   const type = buildSchema(fs.readFileSync("src/app/core/graphql/schema.graphql", "utf8")).getType(
     "AssetRules",
   );
   if (!isObjectType(type)) throw new Error("no AssetRules type in schema.graphql");
-  return Object.keys(type.getFields()).filter((field) => field !== "enabled");
+  return Object.keys(type.getFields()).filter(
+    (field) => field !== "enabled" && field !== "notesEnabled",
+  );
 }
 
 /** The dependency-map spec filenames a `sourceSpec` may name (METHODOLOGY_DOCS.md map). */
@@ -242,10 +246,29 @@ describe("methodology registry drift", () => {
     }
   });
 
+  it("states the note rules with the disclaimer of spec 8.4, and puts it behind the ⓘ", () => {
+    const metric = METRIC_DOCS.find((entry) => entry.id === "equipment.notes")!;
+    // The popover over the notes shows exactly the disclaimer.
+    expect(metric.summary).toBe(notesDisclaimer(environment.assetFaults.contactAddress));
+    expect(metric.definition).toContain(metric.summary);
+    // What a note is not: it counts in nothing, and some are never public.
+    expect(metric.definition).toContain("counts in nothing");
+    expect(metric.definition).toContain("for moderators only");
+    expect(metric.definition).toContain("stays hidden while the breakdown is open");
+    expect(METRIC_DOCS.find((entry) => entry.id === "equipment.limits")?.definition).toContain(
+      "A note added later counts as one of them.",
+    );
+  });
+
   it("keeps the station popovers' copy free of backend tokens", () => {
     // `metricTooltip()` resolves the frontend constants only, so the entries a popover reads on the
     // station, unit and finder pages must not need a backend number.
-    for (const id of ["equipment.states", "equipment.tally", "equipment.closed-shown"]) {
+    for (const id of [
+      "equipment.states",
+      "equipment.tally",
+      "equipment.closed-shown",
+      "equipment.notes",
+    ]) {
       const metric = METRIC_DOCS.find((entry) => entry.id === id)!;
       expect(metric.summary, id).toBeDefined();
       expect(metric.summary, id).not.toContain("{{assetRules");

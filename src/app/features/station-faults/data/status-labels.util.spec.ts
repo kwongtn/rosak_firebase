@@ -474,6 +474,34 @@ describe("server answers (spec 9.3)", () => {
     ["CHANGED", base, "This changed. Check again."],
     ["PROBLEM_REQUIRED", base, "Choose what is wrong first."],
     ["SIMILAR_UNIT", base, "A listed unit may be the same one. Check the list."],
+    ["NOTE_REJECTED", base, "Notes cannot contain links, @names or long numbers."],
+    [
+      "NOTE_REJECTED",
+      { ...base, rules: { undoMinutes: 15, notesEnabled: false } },
+      "Notes are switched off. Send again without one.",
+    ],
+    // Nothing is waiting after a moderator's hide, so it does not say a moderator is looking.
+    [
+      "NOTE_HELD",
+      base,
+      "A note of yours was hidden, so you cannot add one for now. Send without a note.",
+    ],
+    [
+      "ACCOUNT_TOO_NEW",
+      { ...base, rules: { undoMinutes: 15, minAccountAgeDays: 1 } },
+      "New accounts can flag after one day.",
+    ],
+    // The days are the backend's number; the address sentence is left out while it is empty.
+    [
+      "ACCOUNT_TOO_NEW",
+      {
+        ...base,
+        rules: { undoMinutes: 15, minAccountAgeDays: 3 },
+        contactAddress: "help@example.org",
+      },
+      "New accounts can flag after 3 days. To have a note removed now, write to help@example.org.",
+    ],
+    ["ACCOUNT_TOO_NEW", { ...base, rules: null }, "New accounts cannot flag yet."],
   ] as const)("%s", (error, context, expected) => {
     expect(errorText(error, context)).toBe(expected);
   });

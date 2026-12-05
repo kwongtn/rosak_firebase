@@ -19,6 +19,10 @@ export interface AssetThresholds {
   quietCloseShownDays: number;
   reviewAfterCloseHours: number;
   teamMarkReviewDays: number;
+  noteMaxLength: number;
+  flagsPerDay: number;
+  flagAccountsToHide: number;
+  noteHoldHours: number;
 }
 
 type Unit = readonly [one: string, many: string];
@@ -45,6 +49,10 @@ const UNITS: Record<keyof AssetThresholds, Unit> = {
   quietCloseShownDays: DAYS,
   reviewAfterCloseHours: HOURS,
   teamMarkReviewDays: DAYS,
+  noteMaxLength: ["character", "characters"],
+  flagsPerDay: ["flag", "flags"],
+  flagAccountsToHide: ["account", "accounts"],
+  noteHoldHours: HOURS,
 };
 
 /** `{{assetRules.<field>}}` values for `renderMethodologyCopy()`, from one backend answer. */

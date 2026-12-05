@@ -50,7 +50,10 @@ export type AssetReportOutcome =
 export type AssetReportError =
   | "SIMILAR_UNIT"
   | "PROBLEM_REQUIRED"
+  | "NOTE_REJECTED"
+  | "NOTE_HELD"
   | "LIMIT_REACHED"
+  | "ACCOUNT_TOO_NEW"
   | "UNDO_EXPIRED"
   | "UNDO_REFUSED"
   | "UNIT_GONE"

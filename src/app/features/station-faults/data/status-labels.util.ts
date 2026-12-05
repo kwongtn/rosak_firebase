@@ -370,6 +370,10 @@ export const FAULT_TEXT = {
   counted: "Sent. Your report is counted.",
   issueHadClosed: "That issue had just closed, so your report starts a new one.",
   joinedAnother: "Sent. Another rider had just reported it too, so your report adds to theirs.",
+  noteSwitchedOff: "Notes are switched off. Send again without one.",
+  noteRefused: "Notes cannot contain links, @names or long numbers.",
+  // After a moderator's hide nothing is waiting, so this does not say "waiting for a moderator".
+  noteHeld: "A note of yours was hidden, so you cannot add one for now. Send without a note.",
 } as const;
 
 /** The "How this is counted" link of the equipment popovers. */
@@ -384,7 +388,9 @@ export interface ResultContext {
   /** The viewer's earlier claim time, for "You already reported this 3 h ago." */
   earlierAt: string | null;
   now: number;
-  rules: Pick<FaultRules, "undoMinutes"> | null;
+  rules:
+    | (Pick<FaultRules, "undoMinutes"> & { notesEnabled?: boolean; minAccountAgeDays?: number })
+    | null;
   /** `ASSET_CONTACT_ADDRESS`; left out of the sentence while empty. */
   contactAddress: string;
 }
@@ -416,8 +422,28 @@ export function outcomeText(
   }
 }
 
+/** "New accounts can flag after one day.", with where to write for a removal meanwhile. */
+function accountTooNew(ctx: ResultContext): string {
+  const days = ctx.rules?.minAccountAgeDays;
+  const wait =
+    days === undefined
+      ? "New accounts cannot flag yet."
+      : `New accounts can flag after ${days === 1 ? "one day" : `${days} days`}.`;
+  return ctx.contactAddress
+    ? `${wait} To have a note removed now, write to ${ctx.contactAddress}.`
+    : wait;
+}
+
 export function errorText(error: AssetReportError, ctx: ResultContext): string {
   switch (error) {
+    case "NOTE_REJECTED":
+      return ctx.rules?.notesEnabled === false
+        ? FAULT_TEXT.noteSwitchedOff
+        : FAULT_TEXT.noteRefused;
+    case "NOTE_HELD":
+      return FAULT_TEXT.noteHeld;
+    case "ACCOUNT_TOO_NEW":
+      return accountTooNew(ctx);
     case "LIMIT_REACHED":
       return "You have reached the daily limit.";
     case "BLOCKED":

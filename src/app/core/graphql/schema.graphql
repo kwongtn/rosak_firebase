@@ -68,8 +68,10 @@ type AssetIssue {
   mySide: IssueEntryKind
   phases: [IssuePhase!]!
 
-  """Oldest first; `first` is 1 to 200."""
-  entries(first: Int = 100): [IssueEntry!]!
+  """
+  Oldest first: the `first` oldest, or with `last` the newest ones (`first` is then ignored). Both are 1 to 200.
+  """
+  entries(first: Int = 100, last: Int = null): [IssueEntry!]!
 
   """The viewer's latest live claim on this issue."""
   myLastEntry: IssueEntry
@@ -109,7 +111,10 @@ type AssetProblem {
 enum AssetReportError {
   SIMILAR_UNIT
   PROBLEM_REQUIRED
+  NOTE_REJECTED
+  NOTE_HELD
   LIMIT_REACHED
+  ACCOUNT_TOO_NEW
   UNDO_EXPIRED
   UNDO_REFUSED
   UNIT_GONE
@@ -153,6 +158,11 @@ type AssetRules {
   quietCloseShownDays: Int!
   reviewAfterCloseHours: Int!
   teamMarkReviewDays: Int!
+  noteMaxLength: Int!
+  flagsPerDay: Int!
+  flagAccountsToHide: Int!
+  noteHoldHours: Int!
+  notesEnabled: Boolean!
 }
 
 enum AssetSource {
@@ -427,6 +437,11 @@ input DeleteEventInput {
   id: ID!
 }
 
+enum DismissReason {
+  INVALID
+  DUPLICATE
+}
+
 type DjangoFileType {
   name: String!
   path: String!
@@ -599,6 +614,24 @@ type IssueEntry {
 
   """Moderators only; null for everyone else."""
   locationHint: String
+
+  """
+  The public note. Null when the viewer may not read it; moderators also get hidden text.
+  """
+  note: String
+  noteState: NoteState!
+
+  """
+  When the note was written: with the claim, or later. Null without a note.
+  """
+  noteAt: DateTime
+  flaggedByMe: Boolean!
+
+  """Moderators only; null for everyone else."""
+  flags: [NoteFlag!]
+
+  """Whether addMyAssetNote would take a note for this entry now."""
+  viewerCanAddNote: Boolean!
 }
 
 enum IssueEntryKind {
@@ -872,10 +905,52 @@ type MediasGroupByPeriodScalar {
   medias: [MediaScalar!]!
 }
 
+input ModerateAssetEntryInput {
+  entryId: ID!
+  hideNote: Boolean
+}
+
+input ModerateAssetIssueInput {
+  issueId: ID!
+  dismiss: DismissReason
+  markReviewed: Boolean
+  seenLastBrokenAt: DateTime
+}
+
+input ModerateAssetUnitInput {
+  assetId: ID!
+  verify: Boolean
+  hide: Boolean
+  mergeIntoAssetId: ID
+}
+
+type ModerationItem {
+  reason: ModerationReason!
+  asset: Asset!
+  issue: AssetIssue
+  entry: IssueEntry
+  since: DateTime!
+}
+
+enum ModerationReason {
+  FLAGGED_NOTE
+  TEAM_MARK_CLAIM
+  NEEDS_REVIEW
+  STATUS_UNKNOWN
+  NEW_UNIT
+  OLD_TEAM_MARK
+}
+
 type Mutation {
   reportAssetProblem(input: ReportAssetProblemInput!): AssetReportResult!
   reportAssetWorking(input: ReportAssetWorkingInput!): AssetReportResult!
   retractAssetEntry(entryId: ID!): AssetReportResult!
+  addMyAssetNote(entryId: ID!, note: String!, clientKey: UUID!): AssetReportResult!
+  removeMyAssetNote(entryId: ID!): AssetReportResult!
+  flagAssetNote(entryId: ID!, reason: NoteFlagReason!): AssetReportResult!
+  moderateAssetIssue(input: ModerateAssetIssueInput!): AssetReportResult!
+  moderateAssetEntry(input: ModerateAssetEntryInput!): AssetReportResult!
+  moderateAssetUnit(input: ModerateAssetUnitInput!): AssetReportResult!
   updateUser(input: UserInput!): UserScalar!
   requestVerificationCode: UserVerificationCodeScalar!
   deleteEvent(input: DeleteEventInput!): GenericMutationReturn!
@@ -937,6 +1012,25 @@ input NewUnitInput {
 interface Node {
   """The Globally Unique ID of this object"""
   id: ID!
+}
+
+type NoteFlag {
+  reason: NoteFlagReason!
+  count: Int!
+}
+
+enum NoteFlagReason {
+  PERSONAL_INFO
+  ABUSE
+  SPAM
+  WRONG
+}
+
+enum NoteState {
+  NONE
+  SHOWN
+  HIDDEN
+  REMOVED
 }
 
 input OffsetPaginationInput {
@@ -1004,6 +1098,7 @@ type Query {
   similarAssets(input: NewUnitInput!): [UnitStatus!]!
   assetIssues(assetId: ID!, first: Int = 20, after: String = null): AssetIssueConnection!
   canModerateAssets: Boolean!
+  assetModerationQueue: [ModerationItem!]!
   medias(
     filters: MediaFilter
     order: MediaOrder
@@ -1055,6 +1150,7 @@ input ReportAssetProblemInput {
   issueId: ID
   problem: String
   labelSeen: String
+  note: String
   clientKey: UUID!
 }
 
@@ -1062,6 +1158,7 @@ input ReportAssetWorkingInput {
   assetId: ID!
   issueId: ID
   seenLastBrokenAt: DateTime
+  note: String
   clientKey: UUID!
 }
 

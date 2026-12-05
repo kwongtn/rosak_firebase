@@ -21,4 +21,8 @@ export const SAMPLE_THRESHOLDS: AssetThresholds = {
   quietCloseShownDays: 8,
   reviewAfterCloseHours: 30,
   teamMarkReviewDays: 21,
+  noteMaxLength: 150,
+  flagsPerDay: 7,
+  flagAccountsToHide: 3,
+  noteHoldHours: 12,
 };
