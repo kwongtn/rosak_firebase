@@ -3,7 +3,11 @@ import * as Sentry from "@sentry/angular";
 import { appConfig } from "./app/app.config";
 import { App } from "./app/app";
 import { environment } from "./environments/environment";
-import { sentryBrowserFilters, sentrySharedOptions } from "./sentry-options";
+import {
+  sentryBrowserDataCollection,
+  sentryBrowserFilters,
+  sentrySharedOptions,
+} from "./sentry-options";
 
 // Initialized here, before bootstrap, rather than inside app.config.ts's providers: this file is
 // the *client-only* entry point (main.server.ts is the separate SSR one — see app.config.server.ts),
@@ -12,11 +16,14 @@ import { sentryBrowserFilters, sentrySharedOptions } from "./sentry-options";
 Sentry.init({
   ...sentrySharedOptions,
   ...sentryBrowserFilters,
+  dataCollection: sentryBrowserDataCollection,
   tunnel: environment.sentry.tunnel,
   integrations: [
     // Pairs with TraceService (see app.config.ts) — that service is what actually feeds this
     // integration real Angular Router navigation events instead of only capturing pageloads.
     Sentry.browserTracingIntegration(),
+    // A release-health session per navigation, as before: v11 defaults to one per page load.
+    Sentry.browserSessionIntegration({ lifecycle: "route" }),
     // Captures failed HTTP requests (GraphQL POSTs included) as their own breadcrumbs/events
     // — this app leans on `httpResource`/`graphqlResource` everywhere, so a plain uncaught-
     // exception view alone would miss most real "why did this page show an error state"

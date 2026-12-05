@@ -1,3 +1,4 @@
+import type { BrowserOptions } from "@sentry/angular";
 import { buildInfo } from "./build-info";
 import { environment } from "./environments/environment";
 
@@ -22,6 +23,44 @@ export const sentrySharedOptions = {
    * project (see environment.ts's own comment) — filterable in Sentry without needing a second
    * project provisioned before this could ship. */
   initialScope: { tags: { app: "web-next" } },
+  // The two settings below keep what the SDK did before v11, whose defaults differ.
+  // v11 streams spans one by one by default, and scope tags such as `app` do not reach them.
+  traceLifecycle: "static" as const,
+  // v11 adds a stack to `captureMessage()` and, in the browser, to captured strings, which regroups
+  // issues.
+  attachStacktrace: false,
+};
+
+/**
+ * What the SDK may attach to events on its own. Left unset, v11 collects all of it (client IP,
+ * cookies, headers, HTTP bodies, GraphQL variables), and this app sends `firebase-auth-key` headers,
+ * GraphQL bodies and photo uploads. Never remove a line here to fall back on a default.
+ */
+const dataCollection: BrowserOptions["dataCollection"] = {
+  userInfo: false,
+  cookies: false,
+  httpBodies: [],
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  graphQL: { document: false, variables: false },
+};
+
+/** The browser sends the values of these two headers only. A failed request's event still lists its
+ * other header names, each with the value "[Filtered]". */
+export const sentryBrowserDataCollection: BrowserOptions["dataCollection"] = {
+  ...dataCollection,
+  httpHeaders: { request: { allow: ["user-agent", "referer"] }, response: false },
+};
+
+/** The SSR server has always sent its request headers; these name parts mark the ones to filter,
+ * on top of the credentials the SDK filters itself. */
+const PERSONAL_HEADERS = ["forwarded", "-ip", "remote-", "via", "-user"];
+
+export const sentryServerDataCollection: BrowserOptions["dataCollection"] = {
+  ...dataCollection,
+  httpHeaders: { request: { deny: PERSONAL_HEADERS }, response: { deny: PERSONAL_HEADERS } },
 };
 
 /**

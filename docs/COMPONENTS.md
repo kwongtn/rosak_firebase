@@ -163,8 +163,12 @@ buttons use them; other components still use raw palette utilities.
   AdSense scripts and gtag.js. `denyUrls` looks at the innermost stack frame, so it drops what a
   script outside the app threw and never what our own chunks threw. "Failed to fetch" is not in
   `ignoreErrors` on purpose: the version poll and the tracker capture their own network failures, and
-  an extension's one is dropped through its frame. Session replay samples 10% of sessions and every
-  session with an error; to tune the 10% against the quota, compare the replays accepted this month
+  an extension's one is dropped through its frame. `sentry-options.ts` also turns off what Sentry 11
+  would otherwise attach on its own (`dataCollection`: client IP, cookies, bodies, and the browser's
+  headers except `User-Agent` and `Referer`) and keeps v10's whole transactions
+  (`traceLifecycle: "static"`) and stack-less messages. Session replay samples 10% of sessions and
+  every session with an error; to tune the 10% against the quota, compare the replays accepted this
+  month
   (Sentry: Stats > Replays) with the plan (Settings > Subscription), then lower
   `replaysSessionSampleRate` in `main.ts` to 0.01 to 0.02.
 - `core/analytics/`: `AnalyticsService` (root, injected by `App`) logs one GA4 `page_view` per
@@ -553,9 +557,10 @@ measured" quotes the file sizes the build prints.
 - The `@defer (on idle)` trigger runtime, 0.2 kB of the Angular core chunk: `line-overview.page.ts`
   renders every vehicle list below the first behind it. `on viewport` there would add 1.7 kB instead
   (same local build on `5a4a9dbb`), so the trigger stays `on idle`.
-- Sentry's base SDK, about 200 kB (`@sentry/core` 112 kB, `@sentry/browser` 43 kB,
-  `@sentry/browser-utils` 39 kB, `@sentry/angular` 6 kB): `main.ts` calls `Sentry.init()` before
-  bootstrap and `AppErrorHandler` wraps `Sentry.createErrorHandler()`. Replay and feedback are lazy
+- Sentry's base SDK, about 230 kB (`@sentry/core` 124 kB, `@sentry/browser-utils` 49 kB,
+  `@sentry/browser` 44 kB, `@sentry/angular` 6 kB, `@sentry/conventions` 5 kB and 2 kB of
+  `@sentry/feedback` constants and send code; measured on 11.23.0, 2026-12-05): `main.ts` calls
+  `Sentry.init()` before bootstrap and `AppErrorHandler` wraps `Sentry.createErrorHandler()`. Replay and feedback are lazy
   (`core/sentry/`).
 - About 22 kB of app code: the services the app initializers start (new-version check, scroll
   memory), the analytics service, the route reuse strategy, the toaster, the nav progress bar, theme,
@@ -658,7 +663,7 @@ eager graph.
 
 **Next candidates**, smallest risk first:
 
-1. Sentry: the largest, about 200 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
+1. Sentry: the largest, about 230 kB, and the riskiest. Deferring `Sentry.init()` needs a buffer
    that keeps errors thrown before it loads and flushes them into Sentry, an `ErrorHandler` that
    works before and after, and `scripts/check-sentry-lazy.mjs` kept green.
 2. One reCAPTCHA stack: `ConsolePage.markAsRead` runs on `ng-recaptcha-2`, while the profile's

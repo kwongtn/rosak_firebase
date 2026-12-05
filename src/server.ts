@@ -9,7 +9,7 @@ import compression from "compression";
 import express from "express";
 import { join, relative } from "node:path";
 import { environment } from "./environments/environment";
-import { sentrySharedOptions } from "./sentry-options";
+import { sentryServerDataCollection, sentrySharedOptions } from "./sentry-options";
 import { ssrCacheControl, staticCacheControl } from "./server-cache-control";
 import { createGtfsProxyHandler } from "./server-gtfs-proxy";
 
@@ -21,6 +21,7 @@ import { createGtfsProxyHandler } from "./server-gtfs-proxy";
 // request in the first place.
 Sentry.init({
   ...sentrySharedOptions,
+  dataCollection: sentryServerDataCollection,
   integrations: [Sentry.httpIntegration()],
   tracesSampleRate: environment.production ? 0.2 : 1.0,
 });
@@ -83,7 +84,9 @@ app.use((req, res, next) => {
 // After every route/middleware, before app.listen — per Sentry's own documented Express
 // integration order. Catches anything passed to `next(err)` above (a render failure) that
 // wasn't already captured closer to where it happened, and re-throws so Express's own default
-// error response still runs afterward.
+// error response still runs afterward. The SDK marks it deprecated because expressIntegration()
+// captures errors itself, but that cannot instrument an express bundled into server.mjs: without
+// this call no route error is reported.
 Sentry.setupExpressErrorHandler(app);
 
 /**

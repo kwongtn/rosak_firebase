@@ -1,8 +1,13 @@
-import { inboundFiltersIntegration } from "@sentry/angular";
-import type { Event } from "@sentry/angular";
+import { BrowserClient, defaultStackParser, eventFiltersIntegration } from "@sentry/angular";
+import type { BrowserOptions, Event } from "@sentry/angular";
 import { describe, expect, it } from "vitest";
 
-import { sentryBrowserFilters, sentrySharedOptions } from "./sentry-options";
+import {
+  sentryBrowserDataCollection,
+  sentryBrowserFilters,
+  sentryServerDataCollection,
+  sentrySharedOptions,
+} from "./sentry-options";
 
 const OWN_CHUNK = "https://community.mlptf.org.my/chunk-D4DL31Z2.js";
 
@@ -34,7 +39,7 @@ function thrown(type: string, value: string, ...files: string[]): Event {
   };
 }
 
-type ProcessEvent = NonNullable<ReturnType<typeof inboundFiltersIntegration>["processEvent"]>;
+type ProcessEvent = NonNullable<ReturnType<typeof eventFiltersIntegration>["processEvent"]>;
 
 /** Whether Sentry's own inbound filters, given these options, would drop the event. */
 function isDropped(event: Event): boolean {
@@ -42,7 +47,7 @@ function isDropped(event: Event): boolean {
   const client = {
     getOptions: () => sentryBrowserFilters,
   } as unknown as Parameters<ProcessEvent>[2];
-  return inboundFiltersIntegration().processEvent?.(event, {}, client) === null;
+  return eventFiltersIntegration().processEvent?.(event, {}, client) === null;
 }
 
 describe("sentryBrowserFilters", () => {
@@ -116,5 +121,84 @@ describe("sentryBrowserFilters", () => {
   it("is not part of the options the server SDK shares", () => {
     expect(sentrySharedOptions).not.toHaveProperty("ignoreErrors");
     expect(sentrySharedOptions).not.toHaveProperty("denyUrls");
+  });
+});
+
+/** A client with these options that keeps its envelopes instead of sending them. */
+function offlineClient(dataCollection: BrowserOptions["dataCollection"]) {
+  const sent: unknown[] = [];
+  const client = new BrowserClient({
+    ...sentrySharedOptions,
+    dsn: "https://key@localhost:9/1",
+    dataCollection,
+    integrations: [],
+    stackParser: defaultStackParser,
+    transport: () => ({
+      send: (envelope) => {
+        sent.push(envelope);
+        return Promise.resolve({});
+      },
+      flush: () => Promise.resolve(true),
+    }),
+  });
+  return { client, sent };
+}
+
+/** Every category the SDK resolves, so that one a later version adds (and turns on) fails here. */
+const COLLECTED = {
+  userInfo: false,
+  cookies: false,
+  httpBodies: [],
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  graphQL: { document: false, variables: false },
+  // The SDK's own defaults: query strings (credential-like names filtered), as v10 sent them, and
+  // what surrounds a stack frame.
+  urlQueryParams: true,
+  stackFrameVariables: true,
+  frameContextLines: 5,
+};
+
+describe("Sentry data collection", () => {
+  const personal = { deny: ["forwarded", "-ip", "remote-", "via", "-user"] };
+
+  it.each([
+    [
+      "the browser",
+      sentryBrowserDataCollection,
+      { request: { allow: ["user-agent", "referer"] }, response: false },
+    ],
+    ["the SSR server", sentryServerDataCollection, { request: personal, response: personal }],
+  ])("limits what %s may attach to what v10 sent", (_label, options, httpHeaders) => {
+    expect(offlineClient(options).client.getDataCollectionOptions()).toEqual({
+      ...COLLECTED,
+      httpHeaders,
+    });
+  });
+
+  it("tells Sentry not to infer the visitor's IP address", async () => {
+    const { client, sent } = offlineClient(sentryBrowserDataCollection);
+
+    client.captureException(new Error("boom"));
+    await client.flush(1000);
+
+    expect(JSON.stringify(sent)).toContain('"infer_ip":"never"');
+  });
+
+  it("is passed to each entry point's Sentry.init", () => {
+    expect(initCall("src/main.ts")).toContain("dataCollection: sentryBrowserDataCollection");
+    expect(initCall("src/server.ts")).toContain("dataCollection: sentryServerDataCollection");
+  });
+});
+
+describe("Sentry behaviour kept from v10", () => {
+  it("sends whole transactions, adds no synthetic stacks and counts a session per route", () => {
+    expect(sentrySharedOptions).toMatchObject({
+      traceLifecycle: "static",
+      attachStacktrace: false,
+    });
+    expect(initCall("src/main.ts")).toContain('browserSessionIntegration({ lifecycle: "route" })');
   });
 });
