@@ -1,7 +1,8 @@
 import { BrowserClient, defaultStackParser, eventFiltersIntegration } from "@sentry/angular";
 import type { BrowserOptions, Event } from "@sentry/angular";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { environment } from "./environments/environment";
 import {
   sentryBrowserDataCollection,
   sentryBrowserFilters,
@@ -129,6 +130,8 @@ function offlineClient(dataCollection: BrowserOptions["dataCollection"]) {
   const sent: unknown[] = [];
   const client = new BrowserClient({
     ...sentrySharedOptions,
+    // The specs run on the development environment, which turns the SDK off.
+    enabled: true,
     dsn: "https://key@localhost:9/1",
     dataCollection,
     integrations: [],
@@ -200,5 +203,33 @@ describe("Sentry behaviour kept from v10", () => {
       attachStacktrace: false,
     });
     expect(initCall("src/main.ts")).toContain('browserSessionIntegration({ lifecycle: "route" })');
+  });
+});
+
+describe("development builds", () => {
+  it("send nothing, in the browser or from the server render", async () => {
+    const send = vi.fn(() => Promise.resolve({}));
+    const client = new BrowserClient({
+      ...sentrySharedOptions,
+      integrations: [],
+      stackParser: defaultStackParser,
+      transport: () => ({ send, flush: () => Promise.resolve(true) }),
+    });
+    client.init();
+
+    client.captureException(new Error("boom"));
+    await client.flush(1000);
+
+    expect(send).not.toHaveBeenCalled();
+    // `enabled`, not only the missing DSN: the server SDK falls back to a SENTRY_DSN variable.
+    expect(sentrySharedOptions.enabled).toBe(false);
+    expect(environment.sentry).toEqual({ dsn: undefined, tunnel: undefined });
+  });
+
+  it("while production and staging builds keep reporting", () => {
+    // `environment.ts` is replaced by the development file here, so read it.
+    const production = fs.readFileSync("src/environments/environment.ts", "utf8");
+    expect(production).toMatch(/dsn: "https:\/\/[^"]+@o1331817\.ingest\.sentry\.io\/6596136"/);
+    expect(production).toContain("tunnel: `${runtimeConfig.backendUrl}sentry/`");
   });
 });

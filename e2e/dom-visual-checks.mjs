@@ -58,8 +58,8 @@ async function configure(stubs) {
   await fetch(`${MOCK}/__configure`, { method: "POST", body: JSON.stringify(stubs) });
 }
 
-// No host but localhost resolves, as in playwright.config.ts: this opens the development bundle, whose
-// Sentry tunnel is the production API.
+// No host but localhost resolves, as in playwright.config.ts: this opens a bundle that may load or
+// call third-party hosts.
 const browser = await chromium.launch({
   args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost", "--no-proxy-server"],
 });

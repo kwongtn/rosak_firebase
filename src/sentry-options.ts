@@ -13,6 +13,8 @@ import { environment } from "./environments/environment";
  */
 export const sentrySharedOptions = {
   dsn: environment.sentry.dsn,
+  // Off without a DSN. The server SDK would otherwise fall back to a SENTRY_DSN variable.
+  enabled: environment.sentry.dsn !== undefined,
   environment: environment.environmentName,
   /** The current deploy's full 40-character git hash (see scripts/generate-build-info.mjs) —
    * ties every error report to exactly the build that produced it. scripts/sentry-sourcemaps.mjs

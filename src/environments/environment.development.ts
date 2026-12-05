@@ -25,14 +25,10 @@ export const environment: Environment = {
   assetFaults: {
     contactAddress: runtimeConfig.assetContactAddress,
   },
-  // Same project as prod (see environment.ts's own comment on why one shared project rather
-  // than a second one to provision) — *not* disabled here the way the old app's dev
-  // environment disables Sentry outright. A missing dsn would leave "Report a bug"
-  // (the lazy FeedbackService widget) with nothing to send through for anyone testing it locally.
-  // Every event still carries `environment: "development"` (see sentry-options.ts), so local runs
-  // stay filterable/ignorable in the Sentry dashboard without needing to be unreportable outright.
+  // Off in development builds (browser and server render): nothing from a developer's machine, a
+  // test or CI may reach the Sentry project. Production and staging build from environment.ts.
   sentry: {
-    dsn: "https://239abe11366d4590a1c1ebd5260c63e2@o1331817.ingest.sentry.io/6596136",
-    tunnel: "https://api-community.mlptf.org.my/sentry/",
+    dsn: undefined,
+    tunnel: undefined,
   },
 };

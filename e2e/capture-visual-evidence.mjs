@@ -112,8 +112,8 @@ async function configure(stubs) {
   });
 }
 
-// No host but localhost resolves, as in playwright.config.ts: this opens the development bundle, whose
-// Sentry tunnel is the production API.
+// No host but localhost resolves, as in playwright.config.ts: this opens a bundle that may load or
+// call third-party hosts.
 const browser = await chromium.launch({
   args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost", "--no-proxy-server"],
 });

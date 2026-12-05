@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-06] sentry: Development builds and test runs reported to production
+
+**Problem**: `ng serve` and e2e builds sent envelopes through the production API's `/sentry/` tunnel; Playwright's request blocking missed the ones sent as a page unloads.
+**Root Cause**: `environment.development.ts` carried the production DSN and tunnel, so that "Report a bug" worked locally.
+**Fix**: No DSN or tunnel in development; `enabled` off when there is no DSN, so the server SDK cannot fall back to a `SENTRY_DSN` variable (`sentry-options.spec.ts`).
+**Prevention**: A development build carries no production endpoint that writes. Test what it can send, not what it is meant to send.
+
 ## [2026-12-05] functions: The bundle never loaded, and no check noticed
 
 **Problem**: `functions/lib` threw `app/no-app` on load, so no deploy could have passed function discovery. CI stayed green and the deploy steps were skipped for lack of WIF secrets.

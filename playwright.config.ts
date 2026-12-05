@@ -20,8 +20,8 @@ const MOCK_PORT = Number(process.env["MOCK_GRAPHQL_PORT"] ?? 4301);
 /**
  * Chromium resolves no host but localhost, in every project, so no test can reach the internet
  * whatever the page does. Routing alone is not enough: a keepalive request or beacon sent as a page
- * unloads gets past both `page.route` and `context.route`, and the development bundle's Sentry
- * tunnel is the production API. `--no-proxy-server`: a proxy would resolve the name instead.
+ * unloads gets past both `page.route` and `context.route` (that is how test runs once reached the
+ * production Sentry tunnel; development builds have since turned Sentry off). `--no-proxy-server`: a proxy would resolve the name instead.
  */
 const LOCAL_ONLY_ARGS = [
   "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",

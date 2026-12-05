@@ -153,6 +153,9 @@ buttons use them; other components still use raw palette utilities.
   restored or ruled out a session, also when the admin claim cannot be read (offline with an
   expired token: `isAdmin` stays `false` and the error goes to the `ErrorHandler`). Every auth
   state change runs `claimSessionDrafts(uid)` (see `core/util/` below).
+- Sentry is off in development builds (browser and server render): `environment.development.ts` has
+  no DSN and `sentry-options.ts` sets `enabled` from it, so `ng serve`, unit tests and e2e send
+  nothing, and "Report a bug" cannot send there. Production and staging builds report.
 - `core/sentry/`: Session Replay is a dynamic `import()` after bootstrap, at idle (`main.ts`). The
   "Report a bug" widget loads on first use through `FeedbackService.openForm()` (browser only; one
   shared in-flight open; the current theme is applied on every open). Both load `?lazy` private
