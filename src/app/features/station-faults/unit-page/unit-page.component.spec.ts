@@ -149,6 +149,8 @@ describe("UnitPage: the server render", () => {
 
     expect(responseInit.status).toBe(404);
     expect(textOf(h.byTestId("unit-not-listed"))).toContain("That unit is no longer listed.");
+    // With no unit to name, the message is the page's heading.
+    expect(textOf(h.root().querySelector("h1"))).toBe("That unit is no longer listed.");
     const link = h.byTestId("unit-not-listed-link")!;
     expect(link.getAttribute("href")).toBe("/station/7");
     expect(textOf(link)).toBe("Go to Pasar Seni");
@@ -426,6 +428,8 @@ describe("UnitPage: the state, read in the browser", () => {
     await open([]);
     expect(textOf(h.byTestId("unit-not-listed"))).toContain("That unit is no longer listed.");
     expect(h.byTestId("unit-not-listed-link")!.getAttribute("href")).toBe("/station/7");
+    expect(h.root().querySelectorAll("h1")).toHaveLength(1);
+    expect(textOf(h.root().querySelector("h1"))).toBe("Lift · KJ: Ticket level to platform 2");
     expect(h.byTestId("unit-state")).toBeNull();
   });
 

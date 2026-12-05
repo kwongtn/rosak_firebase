@@ -126,7 +126,12 @@ const SUMMARY =
 
             @if (notListed()) {
               <div class="flex flex-col gap-3" data-testid="unit-not-listed">
-                <p class="text-base font-medium">That unit is no longer listed.</p>
+                <!-- With no unit to name (removed, merged or hidden), the message is the heading. -->
+                @if (asset()) {
+                  <p class="text-base font-medium">That unit is no longer listed.</p>
+                } @else {
+                  <h1 class="text-xl font-semibold">That unit is no longer listed.</h1>
+                }
                 <a
                   hlmBtn
                   variant="outline"
