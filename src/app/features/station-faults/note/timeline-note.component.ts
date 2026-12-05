@@ -20,11 +20,13 @@ import type { NoteFlagReason, TimelineEntry } from "../data/fault.queries";
 import { focusIsLost } from "../data/fault-sheet.service";
 import { FAULT_TEXT, FLAG_REASONS } from "../data/status-labels.util";
 import { noteClaimText } from "../data/timeline.util";
+import type { ModerationAnswer } from "../moderation/moderation.service";
+import { ModeratorNoteComponent } from "../moderation/moderator-note.component";
 
 let nextId = 0;
 
 /**
- * One note under its phase (product spec 7.7, 8.4, 9.2, 9.4): who claimed what and how long ago,
+ * One note under its phase (product spec 7.7, 7.10, 8.4, 9.2, 9.4): who claimed what and how long ago,
  * then the text, or "Note hidden" / "Note removed" in its place. The text is another rider's: shown
  * as plain text only, its line breaks folded, long words wrapped, nothing linked.
  *
@@ -33,11 +35,15 @@ let nextId = 0;
  * own status line; what was done shows at once, for an older issue's note is not read again.
  * shortcut: a flag that hides an older issue's note shows on it only after a reload.
  *
+ * A moderator also gets **Hide note** / **Keep note** and what riders cannot see
+ * (`ModeratorNoteComponent`, loaded lazily).
+ * shortcut: an older issue's note is not read again after a moderator's decision either.
+ *
  * The timeline drops its notes while the board is another account's, so none of this outlives it.
  */
 @Component({
   selector: "app-timeline-note",
-  imports: [NgIcon, HlmButton],
+  imports: [NgIcon, HlmButton, ModeratorNoteComponent],
   providers: [provideIcons({ lucideFlag })],
   template: `
     <div
@@ -178,6 +184,11 @@ let nextId = 0;
           }
         }
       }
+      @if (actions.isModerator() && state() !== "REMOVED") {
+        @defer (on immediate) {
+          <app-moderator-note [entry]="entry()" [about]="claim()" (answered)="moderated($event)" />
+        }
+      }
       <!-- Exists before its text changes, so the answer is read out (spec 9.4). -->
       <p
         #answerLine
@@ -197,7 +208,7 @@ export class TimelineNoteComponent {
   /** Epoch ms of the minute tick: the claim's age follows it. */
   readonly now = input.required<number>();
 
-  private readonly actions = inject(FaultActionsService);
+  protected readonly actions = inject(FaultActionsService);
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -278,6 +289,19 @@ export class TimelineNoteComponent {
   protected remove(): void {
     if (this.sending()) return;
     this.settle(this.actions.removeNote(this.entry().id), () => this.removedHere.set(true));
+  }
+
+  /** A moderator hid or kept the note: read again, then say so; a refusal takes the controls. */
+  protected async moderated(answer: ModerationAnswer): Promise<void> {
+    if (answer.status === "lost") {
+      this.actions.refuseModerator(answer.text);
+      void this.actions.refresh();
+      return;
+    }
+    if (answer.status !== "failed") await this.actions.refresh();
+    if (this.destroyRef.destroyed) return;
+    this.answer.set(answer.text);
+    this.focusLater(() => (focusIsLost() ? this.answerLine()?.nativeElement : null));
   }
 
   /** Words the answer; the question stays only when none came, to be sent again. */
