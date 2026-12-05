@@ -94,7 +94,7 @@ const DESCRIPTION =
               #picker
               class="h-11"
               [aria-label]="'Find a station'"
-              placeholder="Type a name…"
+              placeholder="Station…"
               [constrainWidth]="true"
               [items]="stationItems()"
               [emptyMessage]="noStation(picker.search())"

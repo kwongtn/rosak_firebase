@@ -321,6 +321,24 @@ for (const [width, percent] of [
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+    // The field does not cut the picker's placeholder off.
+    expect(
+      await picker(page).evaluate(async (input: HTMLInputElement) => {
+        await document.fonts.ready;
+        const style = getComputedStyle(input);
+        const pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const sides = [
+          style.borderLeftWidth,
+          style.paddingLeft,
+          style.paddingRight,
+          style.borderRightWidth,
+        ];
+        const room = sides.reduce((left, side) => left - parseFloat(side), input.offsetWidth);
+        return room - pen.measureText(input.placeholder).width;
+      }),
+      "px of the field left over after its placeholder",
+    ).toBeGreaterThanOrEqual(0);
     const targets = [
       picker(page),
       ...(await page.getByTestId("finder-recent").getByRole("link").all()),
