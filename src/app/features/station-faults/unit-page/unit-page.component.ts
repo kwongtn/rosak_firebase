@@ -654,12 +654,13 @@ export class UnitPage {
     this.older.set(asked);
     let read: OlderRead;
     try {
-      // Quiet: the button says it failed. A GraphQL error still reaches Sentry.
+      // Anonymous: the query has no viewer field, so a rider whose token cannot be got reads it
+      // too. Quiet: the button says it failed. A GraphQL error still reaches Sentry.
       const { assetIssues } = await this.client.request<UnitIssuesQueryData, UnitIssuesQueryVars>(
         UNIT_ISSUES_QUERY,
         { assetId: asked.assetId, after },
         undefined,
-        { quiet: true },
+        { quiet: true, anonymous: true },
       );
       read = {
         ...asked,

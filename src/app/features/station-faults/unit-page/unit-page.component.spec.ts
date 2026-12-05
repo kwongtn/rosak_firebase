@@ -518,6 +518,28 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(h.byTestId("earlier-issues-error")).toBeNull();
   });
 
+  // The read has no viewer field: a rider whose token cannot be got (their lift states are read
+  // unsigned) reads the older issues too.
+  it("asks for older issues without a token, so a lost one does not fail them", async () => {
+    await open(
+      [unitPageStatus({ asset: LIFT })],
+      [earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+      { hasNextPage: true },
+    );
+    TestBed.inject(AUTH_SESSION).set({
+      isLoggedIn: h.auth.isLoggedIn,
+      idToken: () => Promise.reject(new Error("refresh failed")),
+    });
+
+    await h.click(h.byTestId("earlier-issues-more"));
+    const more = h.expectOp("UnitIssues");
+    expect(more.request.headers.has("firebase-auth-key")).toBe(false);
+    more.flush({ data: { assetIssues: issuePage([], false) } });
+    await h.settle();
+    expect(h.byTestId("earlier-issues-error")).toBeNull();
+    expect(textOf(h.byTestId("earlier-issues-status"))).toBe("Older issues loaded.");
+  });
+
   it.each([
     ["fails", { message: "boom" }, { status: 500, statusText: "Error" }],
     ["answers", { data: { assetIssues: issuePage([], false) } }, undefined],
