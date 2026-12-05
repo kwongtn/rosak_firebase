@@ -3,6 +3,8 @@
 import type {
   FaultAsset,
   FaultIssue,
+  TimelineIssue,
+  UnitPageStatus,
   UnitStatus,
 } from "../app/features/station-faults/data/fault.queries";
 
@@ -59,4 +61,46 @@ export function unitStatus(overrides: Partial<UnitStatus> = {}): UnitStatus {
     viewerCanSayWorks: false,
     ...overrides,
   };
+}
+
+/**
+ * The timeline of product spec 9.2's unit page: reported Wed 2 Dec 08:10, confirmed 08:50, a rider
+ * said it works Thu 17:50, confirmed again Thu 18:10, still open.
+ */
+export function timelineIssue(
+  overrides: Partial<FaultIssue & TimelineIssue> = {},
+): FaultIssue & TimelineIssue {
+  return {
+    ...faultIssue({
+      openedAt: "2026-12-02T08:10:00",
+      confirmedAt: "2026-12-02T08:50:00",
+      lastBrokenAt: "2026-12-03T18:10:00.123456",
+      lastEntryAt: "2026-12-03T18:10:00.123456",
+    }),
+    resolution: null,
+    brokenReportCount: 5,
+    closedAt: null,
+    phases: [
+      phase("REPORTED", "2026-12-02T08:10:00", "2026-12-02T08:50:00", 1, 0),
+      phase("CONFIRMED", "2026-12-02T08:50:00", "2026-12-03T17:50:00", 3, 0),
+      phase("FIX_REPORTED", "2026-12-03T17:50:00", "2026-12-03T18:10:00", 0, 1),
+      phase("CONFIRMED", "2026-12-03T18:10:00", null, 1, 0),
+    ],
+    ...overrides,
+  };
+}
+
+export function phase(
+  state: TimelineIssue["state"],
+  startedAt: string,
+  endedAt: string | null,
+  brokenCount: number,
+  worksCount: number,
+): TimelineIssue["phases"][number] {
+  return { state, startedAt, endedAt, brokenCount, worksCount, riderCount: brokenCount };
+}
+
+/** A unit as its own page reads it; with no overrides, a lift with no reports. */
+export function unitPageStatus(overrides: Partial<UnitPageStatus> = {}): UnitPageStatus {
+  return { ...unitStatus(), openIssues: [], lastClosed: null, ...overrides };
 }

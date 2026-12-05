@@ -40,7 +40,9 @@ export function classLabel(assetType: string): string {
 export const isLift = (asset: Pick<FaultAsset, "assetType">): boolean => asset.assetType === "LIFT";
 
 /** The unit's public name: its short description, else its official id, else its class. */
-export function unitName(asset: FaultAsset): string {
+export function unitName(
+  asset: Pick<FaultAsset, "shortDescription" | "officialid" | "assetType">,
+): string {
   return asset.shortDescription || asset.officialid || classLabel(asset.assetType);
 }
 

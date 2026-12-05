@@ -113,6 +113,45 @@ export interface FaultClosedIssue {
   closedAt: string | null;
 }
 
+/** One stretch of an open state, derived by the server from the live entries. */
+export interface IssuePhase {
+  state: IssueState;
+  startedAt: string;
+  /** `null` for the current phase of an open issue. */
+  endedAt: string | null;
+  /** "Broken" claims in the phase, moderators' included. */
+  brokenCount: number;
+  /** "Works" claims in the phase, those that changed nothing included. */
+  worksCount: number;
+  riderCount: number;
+}
+
+/** An issue as the unit page's timeline reads it: the open one, a recent close or an earlier one. */
+export interface TimelineIssue {
+  id: string;
+  state: IssueState;
+  problem: string;
+  resolution: IssueResolution | null;
+  /** Riders with a live "broken"; 0 means only a moderator reported it. */
+  riderCount: number;
+  /** Riders' "broken" reports and votes: "Reported broken N times by M riders". */
+  brokenReportCount: number;
+  openedAt: string;
+  lastBrokenAt: string;
+  confirmedAt: string | null;
+  /** The first counted "works" since the latest "broken"; the end of "out of use" once closed. */
+  firstWorkingAt: string | null;
+  closedAt: string | null;
+  /** Open states only, oldest first; the web draws the **Closed** line from `closedAt`. */
+  phases: IssuePhase[];
+}
+
+/** A unit on its own page: the board's fields, with the timeline on its open and last issue. */
+export interface UnitPageStatus extends UnitStatus {
+  openIssues: Array<FaultIssue & TimelineIssue>;
+  lastClosed: (FaultClosedIssue & TimelineIssue) | null;
+}
+
 export interface UnitStatus {
   asset: FaultAsset;
   code: UnitStatusCode;
@@ -248,6 +287,176 @@ export interface StationBoardQueryData {
   assetClasses: FaultClass[];
   canModerateAssets: boolean;
   unitBoard: UnitStatus[];
+}
+
+/**
+ * The unit page's server-rendered read (`/station/:id/unit/:assetId`): the station, its lines (for
+ * the operator to ask) and the unit's identity. Nothing live and nothing per viewer: its HTML is
+ * cached for every visitor. The unit is found only at the route's station, so an empty `assets` is
+ * a unit that is gone, hidden or elsewhere.
+ */
+export const UNIT_PAGE_QUERY = gql`
+  query UnitPage($stationId: ID!, $assetId: ID!) {
+    stations(filters: { id: $stationId }) {
+      id
+      displayName
+      lines {
+        id
+        code
+        displayName
+      }
+    }
+    assets(filters: { id: $assetId, station: { id: $stationId } }) {
+      id
+      assetType
+      shortDescription
+      longDescription
+      officialid
+      lineId
+      insideGates
+    }
+  }
+`;
+
+export interface UnitPageQueryVars {
+  stationId: string;
+  assetId: string;
+}
+
+export type UnitIdentity = Pick<
+  FaultAsset,
+  | "id"
+  | "assetType"
+  | "shortDescription"
+  | "longDescription"
+  | "officialid"
+  | "lineId"
+  | "insideGates"
+>;
+
+export interface UnitPageQueryData {
+  stations: Array<{
+    id: string;
+    displayName: string;
+    lines: Array<{ id: string; code: string; displayName: string }>;
+  }>;
+  assets: UnitIdentity[];
+}
+
+const TIMELINE_FIELDS = gql`
+  fragment TimelineFields on AssetIssue {
+    id
+    state
+    problem
+    resolution
+    riderCount
+    brokenReportCount
+    openedAt
+    lastBrokenAt
+    confirmedAt
+    firstWorkingAt
+    closedAt
+    phases {
+      state
+      startedAt
+      endedAt
+      brokenCount
+      worksCount
+      riderCount
+    }
+  }
+`;
+
+/**
+ * The unit page's browser read: the station board's fields for this one unit, the timeline of its
+ * open and last closed issue, and the first page of its issues (the backend's default page of 20;
+ * the connection has no total, so more is "N+" and **Show older issues** reads `UNIT_ISSUES_QUERY`).
+ * Signed in it is read with the viewer's token, like the station board. Never select the unit's
+ * `station` here.
+ */
+export const UNIT_BOARD_QUERY = gql`
+  query UnitBoard($assetId: ID!) {
+    assetRules {
+      enabled
+      ridersToClose
+      quietCloseHours
+      undoMinutes
+    }
+    assetClasses {
+      code
+      label
+      problems {
+        code
+        label
+      }
+    }
+    canModerateAssets
+    unitBoard(assetId: $assetId) {
+      ...UnitStatusFields
+      openIssues {
+        ...TimelineFields
+      }
+      lastClosed {
+        ...TimelineFields
+      }
+    }
+    assetIssues(assetId: $assetId, first: 20) {
+      edges {
+        node {
+          ...TimelineFields
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+  ${UNIT_STATUS_FIELDS}
+  ${TIMELINE_FIELDS}
+`;
+
+/** **Show older issues** on the unit page: the next page of the unit's issues, newest first. */
+export const UNIT_ISSUES_QUERY = gql`
+  query UnitIssues($assetId: ID!, $after: String!) {
+    assetIssues(assetId: $assetId, first: 20, after: $after) {
+      edges {
+        node {
+          ...TimelineFields
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+  ${TIMELINE_FIELDS}
+`;
+
+export interface UnitIssuesQueryVars {
+  assetId: string;
+  after: string;
+}
+
+/** A page of a unit's issues. The connection has no total count. */
+export interface IssuePage {
+  edges: Array<{ node: TimelineIssue }>;
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+}
+
+export interface UnitIssuesQueryData {
+  assetIssues: IssuePage;
+}
+
+export interface UnitBoardQueryVars {
+  assetId: string;
+}
+
+export interface UnitBoardQueryData extends StationBoardQueryData {
+  /** One unit, or none when it is gone or hidden. */
+  unitBoard: UnitPageStatus[];
+  assetIssues: IssuePage;
 }
 
 /** The details a rider gives for a unit that is not listed. Empty `levels` means "not sure". */

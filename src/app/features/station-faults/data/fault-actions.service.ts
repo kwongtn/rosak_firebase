@@ -30,6 +30,7 @@ import {
   REPORT_ASSET_WORKING_MUTATION,
   RETRACT_ASSET_ENTRY_MUTATION,
   STATION_BOARD_QUERY,
+  UNIT_BOARD_QUERY,
   type AssetReportResult,
   type NewUnitInput,
   type ReportAssetProblemData,
@@ -39,6 +40,8 @@ import {
   type RetractAssetEntryData,
   type StationBoardQueryData,
   type StationBoardQueryVars,
+  type UnitBoardQueryData,
+  type UnitBoardQueryVars,
   type UnitStatus,
 } from "./fault.queries";
 import type { StationLineRef } from "./operator-contacts";
@@ -155,16 +158,25 @@ export class FaultActionsService {
   private readonly injector = inject(Injector);
   private readonly isBrowser = injectIsBrowser();
 
-  private readonly _source = signal<Signal<FaultStation> | null>(null);
+  private readonly _source = signal<Signal<FaultStation | undefined> | null>(null);
   readonly station = computed(() => this._source()?.() ?? null);
+  private readonly _unit = signal<Signal<string> | null>(null);
+  /** The one unit the board is read for (the unit page), or `null` for the whole station. */
+  readonly assetId = computed(() => this._unit()?.() ?? null);
 
-  readonly board = graphqlResource<StationBoardQueryData, StationBoardQueryVars>(
+  readonly board = graphqlResource<
+    StationBoardQueryData | UnitBoardQueryData,
+    StationBoardQueryVars | UnitBoardQueryVars
+  >(
     () => {
       const station = this.station();
       if (!this.isBrowser || !station) return undefined;
       // Read again on sign-in or sign-out, so `mySide` and `viewerCanSay…` follow the viewer.
       void this.auth.user();
-      return { query: STATION_BOARD_QUERY, variables: { stationId: station.id } };
+      const assetId = this.assetId();
+      return assetId
+        ? { query: UNIT_BOARD_QUERY, variables: { assetId } }
+        : { query: STATION_BOARD_QUERY, variables: { stationId: station.id } };
     },
     { authenticated: true },
   );
@@ -255,9 +267,13 @@ export class FaultActionsService {
     });
   }
 
-  /** Called once by the component that provides this service. */
-  bind(station: Signal<FaultStation>): void {
+  /**
+   * Called once by the component that provides this service. Nothing is read while `station` is
+   * `undefined`. With `assetId` (the unit page) the board holds that unit only, with its timeline.
+   */
+  bind(station: Signal<FaultStation | undefined>, assetId?: Signal<string>): void {
     this._source.set(station);
+    this._unit.set(assetId ?? null);
   }
 
   rowState(unitKey: string): RowState | null {
