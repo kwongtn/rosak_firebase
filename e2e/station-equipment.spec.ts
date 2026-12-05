@@ -127,6 +127,10 @@ test.describe("a signed-in rider", () => {
     const lift = row(page, "42");
     const vote = lift.getByTestId("vote-broken");
     await expect(vote).toHaveText("Still broken · 4");
+    // The live region is there, empty, before anything is said, so the answer is announced.
+    const said = lift.getByTestId("unit-status-line");
+    await expect(said).toHaveRole("status");
+    await expect(said).toHaveText("");
 
     // From here the server holds the vote.
     await configureMock(
@@ -143,6 +147,9 @@ test.describe("a signed-in rider", () => {
     await expect(vote).toHaveAttribute("aria-pressed", "true");
     await expect(vote).toHaveAccessibleName(/^Still broken, 5 riders, your vote, lift /);
     await expect(lift.getByTestId("your-vote")).toContainText("Your vote, ");
+    // The line under the button is read out with it, and Undo says what it undoes.
+    await expect(vote).toHaveAccessibleDescription(/Your vote, /);
+    await expect(lift.getByTestId("undo")).toHaveAccessibleName(/^Undo your report on lift /);
     expect(await writes()).toEqual([
       {
         operationName: "ReportAssetProblem",
@@ -218,6 +225,9 @@ test.describe("a signed-in rider", () => {
     await expect(lift.getByTestId("unit-status-line")).toHaveText(notSent);
     await expect(lift.getByTestId("retry")).toBeVisible();
     await expect(lift.getByTestId("discard")).toBeVisible();
+    // Both say which send they act on.
+    await expect(lift.getByTestId("retry")).toHaveAccessibleName(/^Retry: 'Broken' for lift /);
+    await expect(lift.getByTestId("discard")).toHaveAccessibleName(/^Discard: 'Broken' for lift /);
 
     // Kept on the phone: still there after a reload, and nothing goes again without a tap, not
     // even to try (the connection is still down).
