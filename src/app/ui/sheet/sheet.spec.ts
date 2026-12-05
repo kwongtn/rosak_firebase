@@ -262,6 +262,16 @@ describe("HlmSheet as a modal dialog", () => {
     await fixture.whenStable();
   }
 
+  it("does not slide or fade for a rider who asked for less motion", async () => {
+    await setOpen(true);
+
+    // The panel and the scrim behind it.
+    const moving = [panel(), panel().parentElement!.querySelector<HTMLElement>(".inset-0")!];
+    for (const layer of moving) {
+      expect(layer.classList).toContain("motion-reduce:transition-none");
+    }
+  });
+
   it("is a modal dialog named by its title while open", async () => {
     await setOpen(true);
 

@@ -82,7 +82,7 @@ const openers = new WeakMap<Element, HTMLElement>();
   template: `
     @if (_everOpened()) {
       <div
-        class="bg-black/50 fixed inset-0 z-[48] transition-opacity"
+        class="bg-black/50 fixed inset-0 z-[48] transition-opacity motion-reduce:transition-none"
         [class.opacity-0]="!open()"
         [class.opacity-100]="open()"
         (click)="close()"
@@ -90,7 +90,7 @@ const openers = new WeakMap<Element, HTMLElement>();
       <div
         [cdkTrapFocus]="open()"
         [cdkTrapFocusAutoCapture]="open()"
-        class="bg-popover text-popover-foreground fixed z-50 flex flex-col shadow-lg transition-transform"
+        class="bg-popover text-popover-foreground fixed z-50 flex flex-col shadow-lg transition-transform motion-reduce:transition-none"
         [class]="_panelClass()"
         [attr.inert]="open() ? null : ''"
         [attr.role]="open() ? 'dialog' : null"
