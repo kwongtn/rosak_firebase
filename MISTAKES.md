@@ -11,6 +11,85 @@
 
 ---
 
+## [2026-12-05] station-faults: Trapped in a lift? was gone when the page could not load
+
+**Problem**: A unit page that was loading, or whose read failed, showed no safety link and no way
+back; a shared or alert link opened while the backend was down said only "Couldn't load this unit.",
+and that page is cached at the edge. The station page's failure state had the same gap.
+**Root Cause**: Content that needs no data sat inside the branch for loaded data.
+**Fix**: Both stand outside the branches, from the route's id (`41e1cb33`).
+**Prevention**: Keep safety content outside data branches, and spec the loading and failed states of
+any page that carries it, including the server render.
+
+## [2026-12-05] station-faults: a send in flight said "Not sent", and answers reached the wrong viewer
+
+**Problem**: Opening another page while a vote was being sent showed "Not sent", even after it
+succeeded. After a sign-out or account switch mid-send, the next viewer saw the previous tap's "Not
+sent" and Retry.
+**Root Cause**: The kept entry in storage is written before the request, and was the only record
+other pages had: it cannot tell "on its way" from "failed". The answer was applied without asking who
+was signed in.
+**Fix**: A root-wide map of sends in flight, and an account check before wording the answer
+(`387c0f9b`, `61f168ac`). The repeat fix then added a wait between check and message; the check moved
+after it (`9ca20243`).
+**Prevention**: A write that outlives its page needs an app-wide "in flight" record. Check the viewer
+after the last `await` before showing anything, and again whenever an `await` is added.
+
+## [2026-12-05] station-faults: older issues kept ghosts, crossed units and lost focus
+
+**Problem**: A withdrawn issue stayed listed; the next unit sat on "Loading…" and showed the last
+one's failure; the failure line might not be announced; the last page dropped focus to `<body>`.
+**Root Cause**: Old pages were merged with a fresh first page without dropping what it proved gone;
+loading and error state were not keyed by unit; the live region was `empty:hidden`; the button was
+removed with nothing taking its focus.
+**Fix**: `50016a33`, `104a4607`, `a85fae9f`, `0c0651db`.
+**Prevention**: Key everything per unit when a page is reused. A live region exists (`sr-only`)
+before its text. A merge with a fresh server page states what that page disproves.
+
+## [2026-12-05] station-faults: focus fell to the page body when a control removed itself
+
+**Problem**: Undo, "It works now", Retry, Done and a unit going away left keyboard and screen reader
+users on `<body>`, often with nothing announced.
+**Root Cause**: A re-read replaces the controls, and nothing owned focus afterwards. The sheet gives
+focus back only to an opener that is still there.
+**Fix**: Each host names where focus goes, only when it is lost (`c76be4f0`, `c0cfc34b`, `19742391`,
+`19f638fa`, `a75fd2b0`).
+**Prevention**: For every control an action can remove, name the element that takes focus and assert
+`document.activeElement`. Treat only `<body>` or an `inert` panel as lost.
+
+## [2026-12-05] station-faults: answers acted on views that were gone
+
+**Problem**: NG0953 warnings after a row left the board, and NG0911 errors (an unhandled rejection)
+when the page was left before an answer.
+**Root Cause**: Promise callbacks outlive the component that started them.
+**Fix**: `09f73d48`, `c53cc088`, `c0cfc34b`.
+**Prevention**: A `.then` that emits or calls `afterNextRender` checks `DestroyRef.destroyed` first.
+
+## [2026-12-05] station-faults: the unit page missed what the station page did
+
+**Problem**: No Discard for a kept send on a gone unit, and no operator contact until reports loaded.
+**Root Cause**: A second host of the same state was built without walking the first host's rules.
+**Fix**: `8bac8fed`, `7261f72d`.
+**Prevention**: When a second page hosts the same state, carry over each of the first page's specs.
+
+## [2026-12-05] station-faults: "Lift" twice, and a repeat without its age
+
+**Problem**: Units the backend names "Lift, entrance D" read "Lift · Lift, …". A repeat from a stale
+page did not say how long ago.
+**Root Cause**: The web added a class word without checking how the backend builds names, and worded
+the repeat from the board read before the send.
+**Fix**: `d22ab715`, `62f4a02a`.
+**Prevention**: Check `operation/unit_names.py` before adding words around a unit's name. Word an
+answer that depends on server state after reading that state again.
+
+## [2026-12-05] station-faults: three specs passed on broken code
+
+**Problem**: Specs for "the viewer's own side", "each opening its own list" and "dots are decoration"
+passed with the behaviour broken.
+**Root Cause**: The assertions did not tell right from wrong.
+**Fix**: `f8ab40c6`.
+**Prevention**: Break the code once and watch each new assertion fail.
+
 ## [2026-12-05] station-faults: the unit page kept a signed-out viewer's vote
 
 **Problem**: After a sign-out or an account change, the unit page's row still showed the previous

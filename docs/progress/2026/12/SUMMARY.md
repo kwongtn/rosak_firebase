@@ -9,6 +9,7 @@
 - Station equipment fault tracking, phase 1a (station page): lifts and escalators from rider reports with votes, the report sheet, adding a unit, the operator contacts and "Trapped in a lift?". The line page's assets tab no longer shows a status.
 - Station page review fixes: kept "Not sent" taps always stay visible, the trapped link survives a failed load, "Still broken?" from the backend's quiet days, a re-read after sign-in-then-send, no leftover rights from the previous viewer, a client key fallback for old in-app browsers, and the plate-number box.
 - Unit page (`/station/:id/unit/:assetId`): server-rendered identity, state and votes from the browser, a timeline of the issue's phases, earlier issues 20 at a time, and **History** on every station row.
+- Unit page review fixes: Trapped in a lift? stays when a page cannot load, a send still on its way no longer says "Not sent", focus stays on the unit when a control goes, and older issues, kept sends and class words behave on both lift pages.
 
 ## Highlights
 
