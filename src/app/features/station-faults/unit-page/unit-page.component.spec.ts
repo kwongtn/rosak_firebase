@@ -495,6 +495,27 @@ describe("UnitPage: the state, read in the browser", () => {
     },
   );
 
+  // Spec 9.4: a live region that exists before its text changes. `empty:hidden` would be
+  // `display: none`, which no screen reader watches.
+  it("has the older-issues status on the page, hidden only visually, before a read fails", async () => {
+    await open(
+      [unitPageStatus({ asset: LIFT })],
+      [earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+      { hasNextPage: true },
+    );
+    const region = h.byTestId("earlier-issues-status")!;
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.className).not.toContain("hidden");
+    expect(region.classList).toContain("sr-only");
+
+    await h.click(h.byTestId("earlier-issues-more"));
+    h.expectOp("UnitIssues").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    expect(h.byTestId("earlier-issues-status")).toBe(region);
+    expect(textOf(region)).toBe("Couldn't load older issues.");
+    expect(region.classList).not.toContain("sr-only");
+  });
+
   it("has no earlier issues section when there are none", async () => {
     await open([brokenLift()], [timelineIssue()]);
     expect(h.byTestId("earlier-issues")).toBeNull();

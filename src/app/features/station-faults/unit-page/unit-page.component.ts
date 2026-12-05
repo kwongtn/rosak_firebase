@@ -285,7 +285,13 @@ const SUMMARY =
                   </ul>
                   @if (olderHidden()) {
                     <div class="flex flex-col items-start gap-2 pt-3">
-                      <p class="text-base empty:hidden" role="status">
+                      <!-- Exists before its text changes, like the rows' status lines. -->
+                      <p
+                        role="status"
+                        class="text-base"
+                        [class.sr-only]="olderState() !== 'failed'"
+                        data-testid="earlier-issues-status"
+                      >
                         @if (olderState() === "failed") {
                           <span data-testid="earlier-issues-error"
                             >Couldn't load older issues.</span
