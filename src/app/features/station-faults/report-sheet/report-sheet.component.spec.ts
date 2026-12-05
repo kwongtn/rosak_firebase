@@ -1,3 +1,4 @@
+import { By } from "@angular/platform-browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { expectNoAxeViolations } from "../../../../testing/axe";
@@ -11,6 +12,7 @@ import {
   type Harness,
 } from "../../../../testing/fault-harness";
 import type { UnitStatus } from "../data/fault.queries";
+import { ReportSheetComponent } from "./report-sheet.component";
 
 const NOW = new Date("2026-12-04T19:00:00+08:00");
 
@@ -870,5 +872,42 @@ describe("ReportSheetComponent: every step starts at the top (spec 7.13)", () =>
     await h.click(h.root().querySelector<HTMLElement>('[aria-label="Close"]'));
     await scrolledThen(() => h.click(h.byTestId("report-problem")));
     expect(textOf(title())).toBe("Report at Pasar Seni");
+  });
+});
+
+describe("ReportSheetComponent: leaving while it looks for listed units", () => {
+  /** Fills Not in this list, taps Send and leaves the page before the lookup answers; `done` is
+   *  the tap's own promise. */
+  async function sendThenLeave(similarAssets: UnitStatus[]): Promise<{ done: Promise<void> }> {
+    await openSheet();
+    await h.click(h.byTestId("sheet-not-listed"));
+    await h.click(h.allByTestId("add-kind").find((i) => textOf(i.closest("label")) === "Lift")!);
+    await h.click(h.allByTestId("add-level").find((i) => textOf(i.closest("label")) === "Street")!);
+    const sheet: unknown = h.fixture.debugElement.query(
+      By.directive(ReportSheetComponent),
+    ).componentInstance;
+    const submit = vi.spyOn(sheet as { submitNewUnit: () => Promise<void> }, "submitNewUnit");
+    await h.click(h.byTestId("add-send"));
+    const similar = h.expectOp("SimilarUnits");
+    h.fixture.destroy();
+    similar.flush({ data: { similarAssets } });
+    return { done: submit.mock.results[0]!.value as Promise<void> };
+  }
+
+  it("touches nothing of the gone sheet when a listed unit may be the same one", async () => {
+    const { done } = await sendThenLeave([quietLift]);
+
+    await expect(done).resolves.toBeUndefined();
+    h.http.expectNone(() => true);
+  });
+
+  it("still sends the rider's report when none is", async () => {
+    const { done } = await sendThenLeave([]);
+    // Not `h.settle()`: there is no fixture left to render.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    h.expectOp("ReportAssetProblem").flush({ data: { reportAssetProblem: result() } });
+
+    await expect(done).resolves.toBeUndefined();
   });
 });

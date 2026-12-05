@@ -601,6 +601,8 @@ export class ReportSheetComponent {
   }
 
   protected go(step: Step, focus = true): void {
+    // An answer can come after the page is left, and the sheet with it (NG0911).
+    if (this.destroyRef.destroyed) return;
     this.step.set(step);
     // The sheet stays mounted when closed: without this a step opens where the last one was left,
     // which can hide its first unit or **Trapped in a lift?** (spec 7.13).
