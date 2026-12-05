@@ -123,7 +123,7 @@ What riders and moderators of this site report about the station's units (it is 
 - Every open starts with an empty add-unit form and clears the last unlisted unit's answer ("Sent. …"); a "Not sent" or "not signed in" for it stays.
 - **Report a problem** opens `pick` (`add` at a station with no units), a row's **Report broken** opens `unit`, and **Report a broken one** opens `add`.
 - Sending the add-unit form starts sign-in inside the tap and looks for similar units meanwhile. A failed lookup counts as no match. The server makes the same check on every send that is not marked `isDifferentUnit` and answers `SIMILAR_UNIT`; that answer, to the form, Retry or **Try again** alike, opens `similar` with what was sent (details and problem).
-- `sent` follows only `RECORDED` or `SENT_TO_MODERATORS`; any other answer stays on its step, worded.
+- `sent` follows only `RECORDED` or `SENT_TO_MODERATORS`; any other answer stays on its step, worded. After an unlisted unit is added, `sent` names it by the name the board's re-read lists it under ("lift KJ: Street to ticket level") in the message to the operator and in Undo's name, or "new lift" when the re-read does not list it.
 - **Trapped in a lift?** is on every step except `sent` and an escalator's `unit`.
 
 **Accessibility**

@@ -623,11 +623,15 @@ export class ReportSheetComponent {
       }
       return;
     }
+    // The send waited for the board's re-read, which lists the new unit under its built name.
+    const added = result.assetId ? this.actions.unit(result.assetId) : null;
     this.afterSend(
       result,
       NEW_UNIT_KEY,
-      input?.lineId ?? null,
-      `new ${(input ? classLabel(input.kind) : "unit").toLowerCase()}`,
+      added?.asset.lineId ?? input?.lineId ?? null,
+      added
+        ? spokenUnit(added.asset)
+        : `new ${(input ? classLabel(input.kind) : "unit").toLowerCase()}`,
     );
   }
 

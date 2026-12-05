@@ -381,6 +381,41 @@ describe("ReportSheetComponent: Not in this list", () => {
     expect(textOf(title())).toBe("Sent");
   });
 
+  it("names the added unit by its new public name in the message to the operator", async () => {
+    await addStep();
+    await choose("add-kind", "Lift");
+    await choose("add-level", "Street");
+    await choose("add-line", "LRT Kelana Jaya Line");
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ assetId: "a9", entryId: "r:new" }) },
+    });
+    await h.settle();
+    const added = unitStatus({
+      asset: faultAsset({
+        id: "a9",
+        lineId: "4",
+        shortDescription: "KJ: Street to ticket level",
+        isVerified: false,
+        source: "RIDER",
+      }),
+      code: "REPORTED_BROKEN",
+      openIssues: [faultIssue({ state: "REPORTED", stillBrokenCount: 1 })],
+    });
+    await refreshed([...UNITS, added]);
+
+    expect(textOf(title())).toBe("Sent");
+    const whatsapp = h.byTestId("sheet-sent")!.querySelector('[data-testid="operator-whatsapp"]');
+    const message = decodeURIComponent(whatsapp?.getAttribute("href") ?? "");
+    expect(message).toContain("lift KJ: Street to ticket level");
+    expect(message).not.toContain("new lift");
+    expect(h.byTestId("sheet-undo")?.getAttribute("aria-label")).toBe(
+      "Undo your report on lift KJ: Street to ticket level",
+    );
+  });
+
   it("starts a reopened 'Not in this list' without the last unit's 'Sent.'", async () => {
     await addStep([]);
     await choose("add-kind", "Lift");
