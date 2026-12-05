@@ -351,6 +351,26 @@ describe("ReportSheetComponent: Not in this list", () => {
     expect(textOf(title())).toBe("Sent");
   });
 
+  it("starts a reopened 'Not in this list' without the last unit's 'Sent.'", async () => {
+    await addStep([]);
+    await choose("add-kind", "Lift");
+    await choose("add-level", "Street");
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ assetId: "a9" }) },
+    });
+    await h.settle();
+    await refreshed([]);
+    expect(textOf(title())).toBe("Sent");
+    await h.click(h.byTestId("sheet-done"));
+
+    await h.click(h.byTestId("report-broken-one"));
+    expect(textOf(title())).toBe("Not in this list");
+    expect(textOf(h.byTestId("send-status-line"))).toBe("");
+  });
+
   it("says 'not signed in' with Try again when sign-in ends without a user", async () => {
     const auth = fakeAuth(false);
     auth.login.mockResolvedValue(undefined);

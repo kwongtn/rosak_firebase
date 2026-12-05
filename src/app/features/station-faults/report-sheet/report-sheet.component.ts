@@ -476,12 +476,16 @@ export class ReportSheetComponent {
     if (this.isBrowser && typeof window.matchMedia === "function") {
       this.isDesktop.set(window.matchMedia("(min-width: 640px)").matches);
     }
-    // Each open starts where it was opened from, with an empty form.
+    // Each open starts where it was opened from, with an empty form and without the last unlisted
+    // unit's answer. A "Not sent" or "not signed in" for it stays: it is kept until sent or dropped.
     effect(() => {
       this.sheet.opened();
       untracked(() => {
         const start = this.sheet.start();
         this.addForm.set(emptyAddUnit());
+        if (this.actions.rowState(NEW_UNIT_KEY)?.kind === "message") {
+          this.actions.clearRow(NEW_UNIT_KEY);
+        }
         // The focus trap also lands on the heading (`cdkFocusInitial`); this does not depend on it.
         this.go(
           start.step === "unit" ? { kind: "unit", assetId: start.assetId } : { kind: start.step },

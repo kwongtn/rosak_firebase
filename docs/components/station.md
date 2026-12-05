@@ -120,6 +120,7 @@ What riders and moderators of this site report about the station's units (it is 
 | `similar` | Is it this one?                                           | Listed units that may be the same: **Yes, this one** or **No, a different one: send**                              |
 | `sent`    | Sent                                                      | The server's words, the operator to tell, **Undo**, **Done**                                                       |
 
+- Every open starts with an empty add-unit form and clears the last unlisted unit's answer ("Sent. …"); a "Not sent" or "not signed in" for it stays.
 - **Report a problem** opens `pick` (`add` at a station with no units), a row's **Report broken** opens `unit`, and **Report a broken one** opens `add`.
 - Sending the add-unit form starts sign-in inside the tap and looks for similar units meanwhile. A failed lookup counts as no match; the server can still answer `SIMILAR_UNIT`.
 - `sent` follows only `RECORDED` or `SENT_TO_MODERATORS`; any other answer stays on its step, worded.
