@@ -712,6 +712,36 @@ describe("ReportSheetComponent: Not in this list", () => {
     h.http.expectNone((r) => r.body?.query?.includes("mutation"));
   });
 
+  it("sends the typed unit once a signed-out rider's sign-in succeeds", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockImplementation(async () => {
+      auth.isLoggedIn.set(true);
+      auth.user.set({ uid: "u1" });
+      return { uid: "u1" };
+    });
+    await addStep(UNITS, auth);
+    await choose("add-kind", "Escalator");
+    await choose("add-level", "Street");
+    await choose("add-problem", "Closed off");
+    expect(textOf(h.byTestId("add-send"))).toBe("Sign in and send");
+
+    await h.click(h.byTestId("add-send"));
+    expect(auth.login).toHaveBeenCalledTimes(1);
+    await refreshed(); // the board, read again with the account's token
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+
+    const sent = h.expectOp("ReportAssetProblem");
+    expect(sent.request.body.variables.input).toMatchObject({
+      newUnit: { kind: "ESCALATOR", levels: ["STREET"] },
+      problem: "CLOSED_OFF",
+    });
+    sent.flush({ data: { reportAssetProblem: result({ assetId: "a9" }) } });
+    await h.settle();
+    await refreshed();
+    expect(textOf(title())).toBe("Sent");
+  });
+
   it("still asks 'Is it this one?' when Try again's send meets a listed unit", async () => {
     const auth = fakeAuth(false);
     auth.login.mockResolvedValueOnce(undefined);
