@@ -4,7 +4,9 @@ import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { assetRuleTokens } from "../../core/methodology/asset-rule-tokens.util";
 import { METHODOLOGY_SECTIONS, METRIC_DOCS } from "../../core/methodology/methodology.content";
+import { SAMPLE_THRESHOLDS } from "../../../testing/asset-thresholds";
 import { MethodologySectionComponent } from "./methodology-section.component";
 
 /** The section with the most metrics, so the per-metric dates are many and not all the same. */
@@ -76,6 +78,25 @@ describe("MethodologySectionComponent review dates", () => {
 
     expect(pills(root)).toHaveLength(0);
     expect(rows()).toHaveLength(SECTION.docs.length); // the dates themselves stay public
+  });
+
+  it("lists a landed section's definitions in full, each with its own review date", async () => {
+    const landed = METHODOLOGY_SECTIONS.find((entry) => entry.id === "equipment")!;
+    const docs = METRIC_DOCS.filter((doc) => doc.sectionId === landed.id);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+    fixture = TestBed.createComponent(MethodologySectionComponent);
+    fixture.componentRef.setInput("section", landed);
+    fixture.componentRef.setInput("values", assetRuleTokens(SAMPLE_THRESHOLDS));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelectorAll("dt")).toHaveLength(docs.length);
+    expect(root.querySelector("app-info-popover")).toBeNull();
+    expect(root.querySelectorAll('[data-testid="metric-reviewed"]')).toHaveLength(docs.length);
+    // The section's pill and one per definition.
+    expect(pills(root)).toHaveLength(1 + docs.length);
   });
 
   it("marks the section and every metric once their dates are more than six months old", async () => {

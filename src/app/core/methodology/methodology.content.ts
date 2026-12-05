@@ -17,6 +17,8 @@ export interface MethodologySection {
   lastReviewed: string;
   /** True while the owning spec's code (not just its prose) has not landed. */
   inProgress: boolean;
+  /** True when its numbers are the backend's: the page reads them to fill `{{assetRules.*}}`. */
+  backendValues?: boolean;
 }
 
 /**
@@ -149,11 +151,19 @@ const REVIEWED_AT_PUSH_ALERTS = "2026-10-22";
 const REVIEWED_AT_WEEK_PROFILE = "2026-10-22";
 
 /**
- * The eight anchored sections of the page, in render order. Every one is `inProgress: true`:
- * the owning specs' prose has landed but their code has not, so each renders the "in progress"
- * state (naming its spec) rather than any number (METHODOLOGY_DOCS.md lines 31–32, 259–264).
- * `ownerRoute` is `null` where no route exists — `reliability`'s `/review` route is not created
- * by this work.
+ * Bumped when lift and escalator reports from riders landed (2026-12-05). The `equipment` section
+ * publishes how a breakdown is confirmed and closed, what the vote buttons count and every threshold
+ * behind them, each a `{{assetRules.*}}` token the page fills from the backend. A constant of its own
+ * for the reason every one above has one.
+ */
+const REVIEWED_AT_EQUIPMENT = "2026-12-05";
+
+/**
+ * The anchored sections of the page, in render order. Every one but `equipment` is
+ * `inProgress: true`: the owning specs' prose has landed but their code has not, so each renders the
+ * "in progress" state (naming its spec) rather than any number (METHODOLOGY_DOCS.md lines 31–32,
+ * 259–264). `ownerRoute` is `null` where no route exists — `reliability`'s `/review` route is not
+ * created by this work, and lifts and escalators live under `/station/:id`.
  */
 export const METHODOLOGY_SECTIONS: MethodologySection[] = [
   {
@@ -214,6 +224,16 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     // Bumped when the own profile's Fleet progress card was documented here (REVIEWED_AT_FLEET_PROGRESS).
     lastReviewed: REVIEWED_AT_FLEET_PROGRESS,
     inProgress: true,
+  },
+  {
+    id: "equipment",
+    title: "Lifts and escalators",
+    body: "Riders and moderators of this site, not the operator, report whether station lifts and escalators work. The numbers below are this site's current settings, read from its server. None of them comes from a standard: treat them as starting values.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+    inProgress: false,
+    backendValues: true,
   },
   {
     id: "arrivals",
@@ -751,5 +771,113 @@ export const METRIC_DOCS: MetricDoc[] = [
     ownerRoute: "/",
     sourceSpec: "PUSH_NOTIFICATIONS.md",
     lastReviewed: REVIEWED_AT_PUSH_ALERTS,
+  },
+  /* ---- lifts and escalators (`features/station-faults/`). 🔴 Every number is a
+     `{{assetRules.*}}` token the backend fills: none may be typed here (acceptance: every threshold a
+     rider sees comes from the backend). `equipment.states` and `equipment.tally` are also read by
+     popovers on the station and unit pages, so their summaries carry no token at all. ---- */
+  {
+    id: "equipment.states",
+    sectionId: "equipment",
+    title: "What the states mean",
+    definition:
+      "These states come from riders and moderators of this site, not from the operator. “No current reports” means nobody has told us anything, not that the lift or escalator works. With a breakdown reported it reads “Reported broken”, then “Broken, confirmed”; “May still be broken” while somebody says it works and that is not yet enough to close it; and “Status unknown” when there has been no news for a long while. An escalator can also read “Stopped, can be walked”. “Under maintenance” is the MLPTF team's own mark, and only the team clears it. “Working, checked”, in green, means a moderator closed the breakdown; closes by riders are shown in grey.",
+    summary:
+      "These states come from riders and moderators of this site, not from the operator. 'No current reports' means nobody has told us anything, not that the lift works.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.confirmed",
+    sectionId: "equipment",
+    title: "Reported and confirmed",
+    definition:
+      "A breakdown reads “Reported broken” after one rider's report. It reads “Broken, confirmed” after reports from {{assetRules.ridersToConfirm}}, or one from a moderator. Once confirmed it stays confirmed unless the reports behind that are removed.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.tally",
+    sectionId: "equipment",
+    title: "The numbers on the buttons",
+    definition:
+      "“Still broken” counts riders whose latest counted claim is “broken”. “It works now” counts the “works” that count towards closing since the latest “broken”. Moderators are not counted. “Reported broken N times by M riders” counts every rider's report on the breakdown instead, so the button can show fewer riders than that line. A confirmed breakdown stays confirmed, so “Broken, confirmed” can show while “Still broken” counts only one rider.",
+    summary:
+      "“Still broken” counts riders whose latest counted claim is “broken”, not moderators, so it can be lower than the riders in “Reported broken”. A confirmed breakdown stays confirmed.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.closing",
+    sectionId: "equipment",
+    title: "When a breakdown closes",
+    definition:
+      "A breakdown that only one rider reported, and no moderator, closes at once when that rider says it works. Otherwise it takes “It works now” from {{assetRules.ridersToClose}} since the latest “broken”, or a moderator. A breakdown that was never confirmed also closes {{assetRules.quietCloseHours}} after the first “It works now” since the latest “broken”, if nobody says “broken” again. Silence alone never closes anything, and a confirmed breakdown never closes by waiting.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.new-accounts",
+    sectionId: "equipment",
+    title: "New accounts",
+    definition:
+      "An account less than {{assetRules.minAccountAgeDays}} old on this site cannot clear another rider's report: its “It works now” shows on the timeline and changes nothing. It can still close a breakdown that only it reported.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.repeats",
+    sectionId: "equipment",
+    title: "Repeats and undo",
+    definition:
+      "A rider's “broken” counts once every {{assetRules.repeatHours}} on a breakdown, and again at once after anyone's “It works now” or for a different problem. A rider's “It works now” counts once since the latest “broken”; on a lift or escalator under the team's mark it counts once every {{assetRules.repeatHours}}. Undo works for {{assetRules.undoMinutes}}, on your own report or vote only.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.limits",
+    sectionId: "equipment",
+    title: "Daily limits",
+    definition:
+      "In any rolling day one rider can start {{assetRules.newIssuesPerDay}} and send {{assetRules.entriesPerDay}}. Undone ones still count. Moderators have no limit.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.stale",
+    sectionId: "equipment",
+    title: "When nobody comes back",
+    definition:
+      "The row asks “Still broken?” {{assetRules.nudgeDaysReported}} after the last news on a breakdown that was never confirmed, and {{assetRules.nudgeDaysConfirmed}} after it on a confirmed one. With no news for {{assetRules.unknownDaysReported}}, or {{assetRules.unknownDaysConfirmed}} if it was ever confirmed, it reads “Status unknown”. It never reads as working only because nobody said anything.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.closed-shown",
+    sectionId: "equipment",
+    title: "How long a close stays on show",
+    definition:
+      "A closed breakdown stays on the lift or escalator for {{assetRules.closedShownHours}}. One that closed because nobody answered an “It works now” stays for {{assetRules.quietCloseShownDays}}, marked as not confirmed. After that it reads “No current reports”.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
+  },
+  {
+    id: "equipment.review",
+    sectionId: "equipment",
+    title: "What moderators check again",
+    definition:
+      "A moderator is asked to check a breakdown that riders dispute, one that starts within {{assetRules.reviewAfterCloseHours}} of the last one closing, and one that an undo or a removal would have closed. A team mark is listed for review once it is older than {{assetRules.teamMarkReviewDays}}, has no date, or is past its expected return.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_EQUIPMENT,
   },
 ];

@@ -8,7 +8,17 @@
 
     <div class="flex flex-col gap-10">
       @for (section of sections; track section.id) {
-        <app-methodology-section [section]="section" />
+        <app-methodology-section [section]="section" [values]="assetValues()">
+          @if (section.backendValues && !assetValues()) {
+            @if (rules.hasError()) {
+              <app-retry-banner [resource]="rules" message="Couldn't load the current numbers." />
+            } @else {
+              <p class="text-muted-foreground text-sm" role="status">
+                Loading the current numbers…
+              </p>
+            }
+          }
+        </app-methodology-section>
       }
     </div>
 

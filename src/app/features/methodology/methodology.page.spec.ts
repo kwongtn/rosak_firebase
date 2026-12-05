@@ -1,11 +1,18 @@
+import { provideHttpClient } from "@angular/common/http";
+import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By, Meta } from "@angular/platform-browser";
 import { provideRouter } from "@angular/router";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { assetRuleTokens } from "../../core/methodology/asset-rule-tokens.util";
 import { METRIC_DOCS, METHODOLOGY_SECTIONS } from "../../core/methodology/methodology.content";
-import { renderMethodologyCopy } from "../../core/methodology/methodology-render.util";
+import {
+  methodologyTokenValues,
+  renderMethodologyCopy,
+} from "../../core/methodology/methodology-render.util";
+import { SAMPLE_THRESHOLDS } from "../../../testing/asset-thresholds";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { InfoPopover } from "../../ui/info-popover/info-popover";
@@ -21,11 +28,36 @@ import { MethodologySectionComponent } from "./methodology-section.component";
 describe("methodology page", () => {
   let fixture: ComponentFixture<MethodologyPage>;
   let root: HTMLElement;
+  let http: HttpTestingController;
+
+  /** Lets an answer land. Not `whenStable()`: an unanswered request is a pending task. */
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    }
+    fixture.detectChanges();
+  }
+
+  const rulesRequest = () =>
+    http.expectOne((request) =>
+      String((request.body as { query?: string })?.query).includes("query AssetRules"),
+    );
+
+  const answerRules = async (rules = SAMPLE_THRESHOLDS): Promise<void> => {
+    rulesRequest().flush({ data: { assetRules: rules } });
+    await settle();
+  };
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MethodologyPage],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
     })
       // The shell (nav/footer) drags in Firestore-shaped deps and a version poll this
       // composition test doesn't care about — drop them and allow the tags as inert elements,
@@ -36,11 +68,10 @@ describe("methodology page", () => {
       })
       .compileComponents();
 
+    http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(MethodologyPage);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
     root = fixture.nativeElement as HTMLElement;
+    await settle();
   });
 
   function sectionEl(id: string): HTMLElement {
@@ -77,14 +108,18 @@ describe("methodology page", () => {
     }
   });
 
-  it("links each owned section to its feature route and names the owning spec otherwise", () => {
+  it("links each owned section to its feature route and names the owning spec while it waits", () => {
     for (const entry of METHODOLOGY_SECTIONS) {
       const el = sectionEl(entry.id);
       if (entry.ownerRoute !== null) {
         expect(el.querySelector(`a[href="${entry.ownerRoute}"]`), entry.id).not.toBeNull();
       } else {
         expect(el.querySelector("a"), entry.id).toBeNull();
-        expect(textOf(el), entry.id).toContain(entry.sourceSpec);
+        if (entry.inProgress) {
+          expect(textOf(el), entry.id).toContain(entry.sourceSpec);
+        } else {
+          expect(textOf(el), entry.id).not.toContain(entry.sourceSpec);
+        }
       }
     }
   });
@@ -118,13 +153,15 @@ describe("methodology page", () => {
     ).toBeTruthy();
   });
 
-  it("renders one info popover per metric doc, with registry content and a section link", () => {
+  it("renders one info popover per waiting metric doc, with registry content and a link", () => {
     const sectionNodes = fixture.debugElement.queryAll(By.directive(MethodologySectionComponent));
     expect(sectionNodes.length).toBe(METHODOLOGY_SECTIONS.length);
 
     for (const node of sectionNodes) {
       const entry = (node.componentInstance as MethodologySectionComponent).section();
-      const expectedDocs = METRIC_DOCS.filter((metric) => metric.sectionId === entry.id);
+      const expectedDocs = entry.inProgress
+        ? METRIC_DOCS.filter((metric) => metric.sectionId === entry.id)
+        : [];
       const popovers = node.queryAll(By.directive(InfoPopover));
       expect(popovers.length, entry.id).toBe(expectedDocs.length);
 
@@ -142,7 +179,59 @@ describe("methodology page", () => {
       }
     }
 
-    expect(root.querySelectorAll("app-info-popover").length).toBe(METRIC_DOCS.length);
+    const waiting = new Set(
+      METHODOLOGY_SECTIONS.filter((entry) => entry.inProgress).map((entry) => entry.id),
+    );
+    expect(root.querySelectorAll("app-info-popover").length).toBe(
+      METRIC_DOCS.filter((metric) => waiting.has(metric.sectionId)).length,
+    );
+  });
+
+  describe("lifts and escalators: the numbers are the backend's", () => {
+    const equipment = () => sectionEl("equipment");
+    const docs = METRIC_DOCS.filter((metric) => metric.sectionId === "equipment");
+
+    it("says it is loading them, and shows no definition with a hole in it", () => {
+      expect(textOf(equipment())).toContain("Loading the current numbers…");
+      expect(equipment().querySelector("dl")).toBeNull();
+      expect(textOf(root)).not.toContain("{{");
+    });
+
+    it("lists every definition in full, with the numbers the backend sent", async () => {
+      await answerRules();
+
+      const tokens = { ...methodologyTokenValues(), ...assetRuleTokens(SAMPLE_THRESHOLDS) };
+      expect(docs.length).toBeGreaterThan(5);
+      for (const doc of docs) {
+        expect(textOf(equipment()), doc.id).toContain(doc.title);
+        expect(textOf(equipment()), doc.id).toContain(
+          renderMethodologyCopy(doc.definition, tokens),
+        );
+      }
+      expect(textOf(equipment())).toContain("3 riders");
+      expect(textOf(equipment())).toContain("48 hours");
+      expect(textOf(equipment())).toContain(`Reviewed ${docs[0].lastReviewed}`);
+      expect(textOf(equipment())).not.toContain("Loading the current numbers…");
+      expect(textOf(root)).not.toContain("{{");
+    });
+
+    it("offers a retry, not a made-up number, when the backend cannot be reached", async () => {
+      rulesRequest().flush("down", { status: 502, statusText: "Bad Gateway" });
+      await settle();
+
+      expect(textOf(equipment())).toContain("Couldn't load the current numbers.");
+      expect(equipment().querySelector("dl")).toBeNull();
+
+      const retry = [...equipment().querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Try Now",
+      )!;
+      retry.click();
+      await settle();
+      await answerRules();
+
+      expect(textOf(equipment())).toContain("3 riders");
+      expect(textOf(equipment())).not.toContain("Couldn't load the current numbers.");
+    });
   });
 
   it("never renders a license or attribution literal", () => {

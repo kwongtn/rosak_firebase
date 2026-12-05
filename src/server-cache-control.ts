@@ -12,20 +12,12 @@
  * add one if the Cloud Run request log shows it among the slow renders.
  *
  * shortcut: only the HTTP status tells a failed render from a good one. A page that shows a failed
- * GraphQL read with a 200 (/gallery, /insiden, /spotting, /station) is cached like the rest, error
- * state included, for its window. Set `RESPONSE_INIT.status = 503` when a server read fails, as
+ * GraphQL read with a 200 (/gallery, /insiden, /methodology, /spotting, /station) is cached like
+ * the rest, error state included, for its window. Set `RESPONSE_INIT.status = 503` when a server read fails, as
  * `publicDocResource` does for /about and /gdpr, and the status guard in `ssrCacheControl` keeps
  * the page out of the cache.
  */
 export const HOME_CACHE_CONTROL = "public, s-maxage=20, stale-while-revalidate=60";
-
-/**
- * Static copy that only changes with a deploy.
- * shortcut: true while the page is static copy. Its sources section will fetch the backend's public
- * `dataSources`; when that lands, drop this row or move it to `LIVE_CACHE_CONTROL`, or the edge
- * serves stale provenance for up to 70 minutes (600 s plus 3600 s).
- */
-const METHODOLOGY_CACHE_CONTROL = "public, s-maxage=600, stale-while-revalidate=3600";
 
 /** Live public data (votes, spottings, photos): a short window keeps it fresh. */
 const LIVE_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=300";
@@ -39,7 +31,8 @@ const CMS_CACHE_CONTROL = "public, s-maxage=600";
  */
 const SSR_CACHE_POLICIES: readonly (readonly [RegExp, string])[] = [
   [/^\/$/, HOME_CACHE_CONTROL],
-  [/^\/methodology\/?$/, METHODOLOGY_CACHE_CONTROL],
+  // It lists the backend's lift and escalator thresholds, so it is live data too.
+  [/^\/methodology\/?$/, LIVE_CACHE_CONTROL],
   [/^\/(?:gallery|insiden|spotting)(?:\/.*)?$/, LIVE_CACHE_CONTROL],
   // A station, and one of its units (whose server HTML holds its identity only, no state).
   [/^\/station\/[^/]+(?:\/unit\/[^/]+)?\/?$/, LIVE_CACHE_CONTROL],

@@ -1,11 +1,35 @@
 import { UrlSegment, UrlSegmentGroup } from "@angular/router";
+import { buildSchema, isObjectType, parse, type OperationDefinitionNode } from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routes } from "../../app.routes";
+import { SAMPLE_THRESHOLDS } from "../../../testing/asset-thresholds";
 import { mytInstant, SPEC_ZONES } from "../../../testing/naive-myt";
 import { klDateKey } from "../time/kl-date";
+import { assetRuleTokens } from "./asset-rule-tokens.util";
+import { ASSET_RULES_QUERY } from "./asset-rules.queries";
+import { METHODOLOGY_CONSTANTS } from "./methodology.constants";
 import { METHODOLOGY_SECTIONS, METRIC_DOCS } from "./methodology.content";
-import { renderMethodologyCopy } from "./methodology-render.util";
+import { methodologyTokenValues, renderMethodologyCopy } from "./methodology-render.util";
+
+/** The frontend constants plus sample backend numbers: every token a page can resolve. */
+const ALL_TOKENS = { ...methodologyTokenValues(), ...assetRuleTokens(SAMPLE_THRESHOLDS) };
+
+/** Node's fs, typed by hand: the runner is Node, but the spec type-check has no Node types. */
+const fs = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: "node:fs"): { readFileSync(p: string, enc: "utf8"): string } };
+  }
+).process.getBuiltinModule("node:fs");
+
+/** The thresholds the backend serves: every `AssetRules` field but the kill switch. */
+function servedThresholds(): string[] {
+  const type = buildSchema(fs.readFileSync("src/app/core/graphql/schema.graphql", "utf8")).getType(
+    "AssetRules",
+  );
+  if (!isObjectType(type)) throw new Error("no AssetRules type in schema.graphql");
+  return Object.keys(type.getFields()).filter((field) => field !== "enabled");
+}
 
 /** The dependency-map spec filenames a `sourceSpec` may name (METHODOLOGY_DOCS.md map). */
 const DEPENDENCY_SPECS = new Set([
@@ -19,6 +43,7 @@ const DEPENDENCY_SPECS = new Set([
   "PUSH_NOTIFICATIONS.md",
   "PLATFORM_HYGIENE.md",
   "METHODOLOGY_DOCS.md",
+  "ASSET_FAULT_TRACKING.md",
 ]);
 
 const ALL_ENTRIES = [...METHODOLOGY_SECTIONS, ...METRIC_DOCS];
@@ -107,19 +132,21 @@ describe("methodology registry drift", () => {
     }
   });
 
-  it("ships the eight sections, each still in progress until its code lands", () => {
+  it("ships nine sections; only the lift and escalator one has landed", () => {
     expect(METHODOLOGY_SECTIONS.map((entry) => entry.id)).toEqual([
       "sources",
       "reliability",
       "episodes",
       "line-status",
       "sightings",
+      "equipment",
       "arrivals",
       "moderation",
       "limitations",
     ]);
     for (const section of METHODOLOGY_SECTIONS) {
-      expect(section.inProgress, section.id).toBe(true);
+      expect(section.inProgress, section.id).toBe(section.id !== "equipment");
+      expect(section.backendValues === true, section.id).toBe(section.id === "equipment");
     }
   });
 
@@ -135,13 +162,13 @@ describe("methodology registry drift", () => {
 
   it("renders every section body with no unresolved token", () => {
     for (const section of METHODOLOGY_SECTIONS) {
-      expect(renderMethodologyCopy(section.body), section.id).not.toContain("{{");
+      expect(renderMethodologyCopy(section.body, ALL_TOKENS), section.id).not.toContain("{{");
     }
   });
 
   it("renders every metric definition with no unresolved token", () => {
     for (const metric of METRIC_DOCS) {
-      expect(renderMethodologyCopy(metric.definition), metric.id).not.toContain("{{");
+      expect(renderMethodologyCopy(metric.definition, ALL_TOKENS), metric.id).not.toContain("{{");
     }
   });
 
@@ -153,8 +180,58 @@ describe("methodology registry drift", () => {
       if (metric.summary === undefined) {
         continue;
       }
-      expect(renderMethodologyCopy(metric.summary), metric.id).not.toContain("{{");
+      expect(renderMethodologyCopy(metric.summary, ALL_TOKENS), metric.id).not.toContain("{{");
       expect(metric.summary.length, metric.id).toBeLessThan(metric.definition.length);
+    }
+  });
+
+  it("lists every threshold the backend serves, and asks the backend for each (acceptance 19)", () => {
+    const equipment = METRIC_DOCS.filter((metric) => metric.sectionId === "equipment")
+      .map((metric) => metric.definition)
+      .join(" ");
+    const operation = parse(ASSET_RULES_QUERY).definitions[0] as OperationDefinitionNode;
+    const root = operation.selectionSet.selections[0];
+    const selected =
+      root.kind === "Field" && root.name.value === "assetRules"
+        ? (root.selectionSet?.selections ?? []).flatMap((field) =>
+            field.kind === "Field" ? [field.name.value] : [],
+          )
+        : [];
+
+    expect(selected.sort()).toEqual(servedThresholds().sort());
+    expect(Object.keys(SAMPLE_THRESHOLDS).sort()).toEqual(servedThresholds().sort());
+    for (const field of servedThresholds()) {
+      expect(equipment, field).toContain(`{{assetRules.${field}}}`);
+    }
+  });
+
+  it("types no number into the lift and escalator copy, and keeps none as a frontend constant", () => {
+    const section = METHODOLOGY_SECTIONS.find((entry) => entry.id === "equipment")!;
+    const copy = [
+      section.title,
+      section.body,
+      ...METRIC_DOCS.filter((metric) => metric.sectionId === "equipment").flatMap((metric) => [
+        metric.title,
+        metric.definition,
+        metric.summary ?? "",
+      ]),
+    ];
+
+    for (const text of copy) {
+      expect(text.replace(/\{\{[^{}]+\}\}/g, ""), text).not.toMatch(/\d/);
+    }
+    expect(
+      Object.keys(METHODOLOGY_CONSTANTS).filter((key) => key.startsWith("assetRules")),
+    ).toEqual([]);
+  });
+
+  it("keeps the station popovers' copy free of backend tokens", () => {
+    // `metricTooltip()` resolves the frontend constants only, so the two entries a popover reads on
+    // the station and unit pages must not need a backend number.
+    for (const id of ["equipment.states", "equipment.tally"]) {
+      const metric = METRIC_DOCS.find((entry) => entry.id === id)!;
+      expect(metric.summary, id).toBeDefined();
+      expect(metric.summary, id).not.toContain("{{assetRules");
     }
   });
 

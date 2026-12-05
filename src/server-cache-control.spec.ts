@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { HOME_CACHE_CONTROL, ssrCacheControl, staticCacheControl } from "./server-cache-control";
 
 const LIVE = "public, s-maxage=30, stale-while-revalidate=300";
-const METHODOLOGY = "public, s-maxage=600, stale-while-revalidate=3600";
 const CMS = "public, s-maxage=600";
 
 /** The policy for a response that rendered fine: a 200 GET that names no policy and sets no cookie. */
@@ -19,14 +18,10 @@ describe("ssrCacheControl", () => {
     expect(policyFor("/")).toBe("public, s-maxage=20, stale-while-revalidate=60");
   });
 
-  it.each([["/methodology"], ["/methodology/"]])(
-    "caches the static methodology page for 10 minutes, revalidating for an hour: %s",
-    (path) => {
-      expect(policyFor(path)).toBe(METHODOLOGY);
-    },
-  );
-
   it.each([
+    // It lists the backend's lift and escalator numbers, so it is cached like other live data.
+    ["/methodology"],
+    ["/methodology/"],
     ["/gallery"],
     ["/gallery/9f2c"],
     ["/insiden"],
