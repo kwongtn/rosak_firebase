@@ -115,6 +115,12 @@ function spills(root: Locator): Promise<string[]> {
       if (card && sideways(r, card.left, card.right))
         found.add(`box leaves its card: ${name(box)}`);
     }
+    // A flex item shrinks before words wrap, so a crowded button loses its icon first.
+    for (const icon of element.querySelectorAll("button ng-icon, a ng-icon")) {
+      const r = icon.getBoundingClientRect();
+      if (r.height === 0 || skipped(icon)) continue;
+      if (r.width < r.height - 1) found.add(`icon squeezed in ${name(icon.closest("button, a")!)}`);
+    }
     return [...found];
   });
 }

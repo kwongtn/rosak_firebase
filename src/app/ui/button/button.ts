@@ -21,8 +21,9 @@ export const buttonVariants = cva(
         sm: "h-7 px-2.5",
         lg: "h-9 px-3",
         // The 44px main action on touch screens (WCAG 2.5.5; the station fault screens' buttons).
-        // A minimum height and wrapping words, so 200% text grows the button, not past it.
-        xl: "min-h-11 max-w-full px-4 py-1.5 text-center whitespace-normal",
+        // A minimum height and wrapping words, so 200% text grows the button, not past it. Icons
+        // keep their size, or the row would shrink them to nothing before a word wraps.
+        xl: "min-h-11 max-w-full px-4 py-1.5 text-center whitespace-normal [&_ng-icon]:shrink-0",
         icon: "size-8",
         "icon-sm": "size-7",
       },

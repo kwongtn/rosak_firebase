@@ -83,6 +83,8 @@ describe("HlmButton sizes", () => {
     expect(classes).not.toContain("whitespace-nowrap");
     // Never wider than what holds it, so long words wrap instead of running off a 320px screen.
     expect(classes).toContain("max-w-full");
+    // And its icon keeps its size: a crowded flex row would shrink the icon to nothing first.
+    expect(classes).toContain("[&_ng-icon]:shrink-0");
   });
 
   it("keeps every icon size, the ones flag buttons use, at least 24px (WCAG 2.5.8)", () => {
