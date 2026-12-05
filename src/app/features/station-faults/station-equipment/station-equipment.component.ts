@@ -143,7 +143,8 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
                 [class.text-warning]="banner.tone === 'maybe'"
                 aria-hidden="true"
               />
-              <div class="flex flex-col gap-1">
+              <!-- A lift's long name wraps, not spills, at 320px with 200% text (WCAG 1.4.10). -->
+              <div class="flex min-w-0 flex-col gap-1 break-words">
                 <p class="text-base font-semibold" data-testid="lift-banner-text">
                   {{ banner.text }}
                 </p>

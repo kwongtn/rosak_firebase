@@ -162,6 +162,19 @@ for (const [width, percent] of [
       expect.soft(await spills(content), "the problem question").toEqual([]);
     });
 
+    test("a long word in a lift's name stays inside the banner and its row", async ({ page }) => {
+      const asset = faultAsset({
+        id: "42",
+        lineId: "4",
+        shortDescription: "KJ: Street level at Bukit Bintang Central Interchange",
+      });
+      await configureMock(stationStubs([brokenLift({ asset })]));
+      await openStation(page);
+      await setText(page, percent);
+
+      expect(await spills(page.getByTestId("station-equipment"))).toEqual([]);
+    });
+
     test("the report sheet's list stays inside the screen", async ({ page }) => {
       await configureMock(stationStubs(units()));
       await openStation(page);
