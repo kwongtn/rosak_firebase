@@ -1249,6 +1249,24 @@ describe("StationEquipmentComponent: focus after a row's own button goes (spec 9
     expect(document.activeElement).toBe(inRow("a2", "vote-broken"));
   });
 
+  it("leaves focus in another dialog opened before the answer came", async () => {
+    await open([quietLift]);
+    await openSheetFrom(inRow("a2", "report-broken"));
+    await press(h.byTestId("sheet-send"));
+    await press(h.root().querySelector<HTMLElement>('[aria-label="Close"]'));
+    // Some other sheet, such as the site menu's.
+    const other = document.body.appendChild(document.createElement("hlm-sheet"));
+    try {
+      const elsewhere = other.appendChild(document.createElement("button"));
+      elsewhere.focus();
+      await answered("ReportAssetProblem", "reportAssetProblem", [reported(quietLift.asset)], "a2");
+
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      other.remove();
+    }
+  });
+
   it("goes to the added unit's row after Done, once 'Report a broken one' is gone", async () => {
     await open([]);
     await openSheetFrom(h.byTestId("report-broken-one"));

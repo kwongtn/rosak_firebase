@@ -40,8 +40,8 @@ export class FaultSheetService {
   }
 }
 
-/** Nothing has focus, or only something left inside a sheet that is closing. */
+/** Nothing has focus, or only something inside a closed (`inert`) panel. */
 export function focusIsLost(): boolean {
   const active = document.activeElement;
-  return !active || active === document.body || active.closest("hlm-sheet") !== null;
+  return !active || active === document.body || active.closest("[inert]") !== null;
 }
