@@ -329,37 +329,84 @@ test("the retry banner's button is a 44px target", async ({ page }) => {
   expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+/** Taps It works now as a thumb does, and checks that **Yes** is then not at the same spot, nor
+ *  within a second tap's wander of it (spec 7.4 step 2: a wrong "fixed" can strand someone). */
+async function expectYesClearOfThumb(page: Page, scope: Locator) {
+  const works = scope.getByTestId("vote-works");
+  await works.click({ trial: true }); // scrolls to it, and waits out the sheet's slide
+  const before = (await works.boundingBox())!;
+  const tap = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+
+  await page.mouse.click(tap.x, tap.y);
+
+  const yes = scope.getByTestId("works-yes");
+  await expect(yes).toBeVisible();
+  await page.waitForTimeout(300); // the question takes focus and may scroll
+  const box = (await yes.boundingBox())!;
+  const away = Math.hypot(
+    Math.max(box.x - tap.x, 0, tap.x - box.x - box.width),
+    Math.max(box.y - tap.y, 0, tap.y - box.y - box.height),
+  );
+  expect(away, "px from the tap to Yes").toBeGreaterThanOrEqual(12);
+}
+
+// 280 at 130% and 320 at 150%: the vote buttons stack, and the shorter answers might not.
 for (const [width, percent] of [
   [390, 100],
+  [320, 150],
+  [280, 130],
   [320, 200],
 ]) {
-  test(`in the sheet at ${width}px with ${percent}% text, Yes is not where the thumb just tapped`, async ({
-    page,
-  }) => {
-    // Spec 7.4 step 2: a wrong "fixed" can strand someone.
-    await page.setViewportSize({ width, height: 844 });
-    await loginAs(page);
-    await routeGraphQLToMock(page);
-    await configureMock(stationStubs([brokenLift(), { ...teamLift(), viewerCanSayWorks: true }]));
-    await openStation(page);
-    await setText(page, percent);
-    await page.getByTestId("report-problem").click();
-    await page.getByTestId("sheet-pick-unit").filter({ hasText: "platform 4" }).click();
-    const unit = page.getByTestId("sheet-unit");
-    const works = unit.getByTestId("vote-works");
-    await works.click({ trial: true }); // waits out the sheet's slide
-    const before = (await works.boundingBox())!;
-    const tap = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  test.describe(`at ${width}px with ${percent}% text, Yes is not where the thumb just tapped`, () => {
+    test.use({ viewport: { width, height: 844 } });
 
-    await page.mouse.click(tap.x, tap.y);
+    test.beforeEach(async ({ page }) => {
+      await loginAs(page);
+      await routeGraphQLToMock(page);
+    });
 
-    const yes = unit.getByTestId("works-yes");
-    await expect(yes).toBeVisible();
-    await page.waitForTimeout(300); // the question takes focus and may scroll
-    const box = (await yes.boundingBox())!;
-    const underThumb =
-      tap.x >= box.x && tap.x <= box.x + box.width && tap.y >= box.y && tap.y <= box.y + box.height;
-    expect(underThumb).toBe(false);
+    async function station(page: Page) {
+      await configureMock(stationStubs([brokenLift(), { ...teamLift(), viewerCanSayWorks: true }]));
+      await openStation(page);
+      await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important }" });
+      await setText(page, percent);
+    }
+
+    async function sheetOn(page: Page, unit: string) {
+      await page.getByTestId("report-problem").click();
+      await page.getByTestId("sheet-pick-unit").filter({ hasText: unit }).click();
+      return page.getByTestId("sheet-unit");
+    }
+
+    test("in the sheet, a unit under the team's mark", async ({ page }) => {
+      await station(page);
+      await expectYesClearOfThumb(page, await sheetOn(page, "platform 4"));
+    });
+
+    test("in the sheet, a unit with an open issue", async ({ page }) => {
+      await station(page);
+      await expectYesClearOfThumb(page, await sheetOn(page, "platform 2"));
+    });
+
+    test("on the station page's row", async ({ page }) => {
+      await station(page);
+      await expectYesClearOfThumb(page, row(page, "42"));
+    });
+
+    test("on the unit page", async ({ page }) => {
+      const unit = unitPageStatus({
+        asset: KJ_LIFT,
+        code: "BROKEN_CONFIRMED",
+        openIssues: [openTimeline()],
+        viewerCanSayWorks: true,
+      });
+      await configureMock(unitStubs(unit, [openTimeline()], true));
+      await page.goto("/station/7/unit/42");
+      await expect(page.getByTestId("vote-buttons")).toBeVisible();
+      await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important }" });
+      await setText(page, percent);
+      await expectYesClearOfThumb(page, page.getByTestId("unit-page"));
+    });
   });
 }
 

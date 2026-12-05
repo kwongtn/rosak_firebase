@@ -113,12 +113,17 @@ let nextId = 0;
               >
                 {{ worksQuestionText() }}
               </p>
-              <div class="flex max-w-lg flex-wrap gap-3">
+              <!-- basis-28: the answers stack no later than the vote buttons, whose words are longer. -->
+              <div
+                class="flex max-w-lg gap-3"
+                [class]="yesNo()[0] ? 'flex-wrap-reverse' : 'flex-wrap'"
+              >
                 @for (yes of yesNo(); track yes) {
                   @if (yes) {
                     <button
                       hlmBtn
                       size="xl"
+                      class="basis-28"
                       [class]="action"
                       (click)="confirmWorks()"
                       data-testid="works-yes"
@@ -130,6 +135,7 @@ let nextId = 0;
                       hlmBtn
                       size="xl"
                       variant="outline"
+                      class="basis-28"
                       [class]="action"
                       (click)="closeQuestion('works')"
                       data-testid="works-no"
@@ -561,7 +567,8 @@ export class UnitRowComponent {
 
   /** The works question's two answers, `true` for "Yes". "Yes" is not where the thumb just tapped
    *  (spec 7.4): It works now sits on the right, except in the sheet of a unit with no open issue,
-   *  where it stands alone on the left. */
+   *  where it stands alone on the left. Where the answers stack (large text), "Yes" is the lower one
+   *  (`flex-wrap-reverse` when it comes first): the upper one lands where It works now was. */
   protected readonly yesNo = computed(() =>
     this.inSheet() && !this.issue() ? [false, true] : [true, false],
   );
