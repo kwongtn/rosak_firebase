@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output, signal } from "@angular/core";
+import { Component, DestroyRef, computed, inject, input, output, signal } from "@angular/core";
 
 import { HlmButton } from "../../../ui/button/button";
 import { FaultActionsService, type SendDraft } from "../data/fault-actions.service";
@@ -84,6 +84,7 @@ export class SendStatusComponent {
   readonly sent = output<{ result: AssetReportResult; input: SendDraft["input"] }>();
 
   protected readonly actions = inject(FaultActionsService);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly fault = FAULT_TEXT;
   protected readonly retrying = signal(false);
 
@@ -121,7 +122,7 @@ export class SendStatusComponent {
     const { input } = state.pending;
     void this.actions.retry(state.pending).then((result) => {
       this.retrying.set(false);
-      if (result) this.sent.emit({ result, input });
+      this.emitSent(result, input);
     });
   }
 
@@ -134,8 +135,11 @@ export class SendStatusComponent {
     const state = this.state();
     if (state?.kind !== "not-signed-in") return;
     const { input } = state.draft;
-    void this.actions.send(state.draft).then((result) => {
-      if (result) this.sent.emit({ result, input });
-    });
+    void this.actions.send(state.draft).then((result) => this.emitSent(result, input));
+  }
+
+  /** Not once this is gone (another step, or the sheet's twin of this block): that only warns. */
+  private emitSent(result: AssetReportResult | null, input: SendDraft["input"]): void {
+    if (result && !this.destroyRef.destroyed) this.sent.emit({ result, input });
   }
 }

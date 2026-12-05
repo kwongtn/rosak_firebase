@@ -2,6 +2,7 @@ import {
   Component,
   ElementRef,
   Injector,
+  DestroyRef,
   afterNextRender,
   computed,
   inject,
@@ -395,6 +396,7 @@ export class UnitRowComponent {
 
   protected readonly actions = inject(FaultActionsService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly text = FAULT_TEXT;
   protected readonly action = ACTION;
 
@@ -641,7 +643,8 @@ export class UnitRowComponent {
   /** Tells the host when the server took the send. */
   private track(send: Promise<AssetReportResult | null>, kind: "BROKEN" | "WORKS"): void {
     void send.then((result) => {
-      if (result) this.sent.emit({ kind, result });
+      // The re-read after a send can drop this row (the unit is gone): emitting then only warns.
+      if (result && !this.destroyRef.destroyed) this.sent.emit({ kind, result });
     });
   }
 

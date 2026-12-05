@@ -12,7 +12,7 @@ import {
   type Harness,
 } from "../../../../testing/fault-harness";
 import type { UnitStatus } from "../data/fault.queries";
-import { PENDING_SEND_KEY, type PendingSend } from "../data/pending-send.util";
+import { NEW_UNIT_KEY, PENDING_SEND_KEY, type PendingSend } from "../data/pending-send.util";
 
 /** 19:00 in Kuala Lumpur on 4 Dec 2026: the fixtures' issue was last reported an hour ago. */
 const NOW = new Date("2026-12-04T19:00:00+08:00");
@@ -1150,5 +1150,49 @@ describe("StationEquipmentComponent: a unit's row", () => {
     await h.settle();
     h.expectOp("StationBoard").flush({ data: board([quietLift]) });
     await h.settle();
+  });
+});
+
+describe("StationEquipmentComponent: an answer that arrives after its row is gone", () => {
+  // Angular warns (NG0953) when a destroyed component emits.
+  let warnings: string[];
+  beforeEach(() => {
+    warnings = [];
+    vi.spyOn(console, "warn").mockImplementation((...args) => void warnings.push(args.join(" ")));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("warns about nothing after a vote on a unit that is no longer listed", async () => {
+    await open([brokenLift(), quietLift]);
+    await h.click(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "UNIT_GONE", entryId: null }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([quietLift]) });
+    await h.settle();
+
+    expect(h.allByTestId("unit-row")).toHaveLength(1);
+    expect(warnings.join()).not.toContain("NG0953");
+  });
+
+  it("warns about nothing after a Retry whose block the report sheet replaced", async () => {
+    keep({
+      kind: "BROKEN",
+      unitKey: NEW_UNIT_KEY,
+      unitText: "new lift",
+      assetType: "LIFT",
+      input: { newUnit: { stationId: "7", kind: "LIFT", levels: ["STREET"] }, clientKey: "k-new" },
+    });
+    await open([quietLift]);
+    await h.click(h.byTestId("send-status-retry"));
+    const sent = h.expectOp("ReportAssetProblem");
+    await h.click(h.byTestId("report-problem"));
+    sent.flush({ data: { reportAssetProblem: result({ assetId: "a9" }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([quietLift]) });
+    await h.settle();
+
+    expect(warnings.join()).not.toContain("NG0953");
   });
 });
