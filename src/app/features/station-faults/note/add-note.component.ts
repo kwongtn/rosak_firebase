@@ -91,7 +91,7 @@ let nextId = 0;
       } @else if (leftover(); as leftover) {
         <div class="flex max-w-lg flex-col gap-2" data-testid="note-unsaved">
           <p class="text-base font-medium">Your note has not been sent.</p>
-          <p class="text-base [overflow-wrap:anywhere] whitespace-pre-line">{{ leftover.text }}</p>
+          <p class="text-base wrap-anywhere whitespace-pre-line">{{ leftover.text }}</p>
           <button
             hlmBtn
             size="xl"
