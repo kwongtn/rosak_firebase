@@ -53,12 +53,14 @@ const TONE: Readonly<Record<StatusTone, BadgeVariants["variant"]>> = {
       lucideWrench,
     }),
   ],
-  host: { class: "flex" },
+  // A size container, so the badge can tell a narrow card at large text from a wide one.
+  host: { class: "@container flex w-full" },
   template: `
-    <!-- A span, so the state can sit inside the sheet's unit buttons. -->
+    <!-- A span, so the state can sit inside the sheet's unit buttons. The words go under the icon
+         where the longest does not fit beside it, and break only if it fits no line at all. -->
     <span [class]="stateClass()" data-testid="unit-state" [attr.data-tone]="label().tone">
       <ng-icon [name]="icon()" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span>{{ label().text }}</span>
+      <span class="max-w-full grow basis-0 break-words">{{ label().text }}</span>
     </span>
   `,
 })
@@ -82,8 +84,10 @@ export class UnitStateComponent {
   protected readonly stateClass = computed(() =>
     hlm(
       badgeVariants({ variant: TONE[this.label().tone] }),
-      // The badge never leaves its card: at 200% text it shrinks, and a long word may break.
-      "min-w-0 shrink items-start justify-start gap-2 rounded-md px-2 py-1 text-base wrap-anywhere whitespace-normal",
+      // The badge never leaves its card: at 200% text it shrinks and wraps between words. Under
+      // 7rem (a card at 320px with 200% text) it also takes the card's side padding (`p-3` on
+      // every card that holds it), so "maintenance" fits.
+      "min-w-0 shrink flex-wrap items-start justify-start gap-x-2 gap-y-1 rounded-md px-2 py-1 text-base whitespace-normal @max-[7rem]:-mx-3 @max-[7rem]:px-0.5",
     ),
   );
 }

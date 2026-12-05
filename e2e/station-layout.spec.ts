@@ -6,6 +6,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { loginAs } from "./helpers/auth";
+import { splitWords } from "./helpers/layout";
 import { configureMock, expect, routeGraphQLToMock, test } from "./helpers/mock-graphql";
 import {
   brokenLift,
@@ -73,7 +74,7 @@ function spills(root: Locator): Promise<string[]> {
     const screen = document.documentElement.clientWidth;
     const BOX = "button, a, [data-testid='unit-state']";
     const CARD =
-      "[data-testid='unit-row'], [data-testid='sheet-pick-unit'], [data-testid='lift-banner']";
+      "[data-testid='unit-row'], [data-testid='sheet-pick-unit'], [data-testid='sheet-similar-unit'], [data-testid='lift-banner']";
     const found = new Set<string>();
     const name = (e: Element) =>
       `"${(e.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40)}"`;
@@ -125,6 +126,29 @@ function spills(root: Locator): Promise<string[]> {
   });
 }
 
+/** Lifts in the states with the longest words: "maintenance", "confirmed", "reported" and so on. */
+const longStates = () =>
+  (
+    [
+      ["TEAM_MAINTENANCE", { teamMarkedAt: klAgo(20 * 24 * 60), openIssues: [] }],
+      ["REPORTED_BROKEN", {}],
+      ["BROKEN_CONFIRMED", {}],
+      ["STATUS_UNKNOWN", {}],
+      ["MAYBE_BROKEN", {}],
+      ["REPORTER_SAYS_WORKS", { openIssues: [] }],
+      ["ONE_RIDER_SAYS_WORKS", { openIssues: [] }],
+      ["CHECKED_WORKING", { openIssues: [], lastClosed: faultIssue({ closedAt: klAgo(30) }) }],
+    ] as const
+  ).map(([code, over], index) => {
+    const id = `${60 + index}`;
+    return unitStatus({
+      asset: faultAsset({ id, lineId: "4", shortDescription: `Platform ${id}` }),
+      code,
+      openIssues: [faultIssue({ id: `i${id}` })],
+      ...over,
+    });
+  });
+
 for (const [width, percent] of [
   [320, 100],
   [390, 100],
@@ -160,6 +184,52 @@ for (const [width, percent] of [
       await row(page, ESCALATOR.id).getByTestId("vote-broken").click();
       await expect(page.getByTestId("problem-question")).toBeVisible();
       expect.soft(await spills(content), "the problem question").toEqual([]);
+    });
+
+    test("state badges wrap between words, never inside one", async ({ page }) => {
+      const units = longStates();
+      await configureMock({
+        ...stationStubs(units, { SimilarUnits: { similarAssets: units.slice(0, 3) } }),
+        ...unitStubs(
+          unitPageStatus({
+            asset: KJ_LIFT,
+            code: "TEAM_MAINTENANCE",
+            teamMarkedAt: klAgo(20 * 24 * 60),
+          }),
+        ),
+      });
+      await openStation(page);
+      await setText(page, percent);
+      const section = page.getByTestId("station-equipment");
+      expect
+        .soft(await splitWords(section.getByTestId("unit-state")), "the station page")
+        .toEqual([]);
+      expect.soft(await spills(section), "the station page").toEqual([]);
+
+      await page.getByTestId("report-problem").click();
+      const sheet = page.getByTestId("fault-sheet");
+      await expect(sheet.getByTestId("sheet-pick")).toBeVisible();
+      expect
+        .soft(await splitWords(sheet.getByTestId("unit-state")), "the sheet's list")
+        .toEqual([]);
+
+      await sheet.getByTestId("sheet-not-listed").click();
+      await sheet.getByRole("radio", { name: "Lift", exact: true }).check();
+      await sheet.getByRole("checkbox", { name: "Street", exact: true }).check();
+      await sheet.getByRole("checkbox", { name: "Platform", exact: true }).check();
+      await sheet.getByTestId("add-send").click();
+      await expect(sheet.getByTestId("sheet-similar-unit").first()).toBeVisible();
+      expect.soft(await splitWords(sheet.getByTestId("unit-state")), "Is it this one?").toEqual([]);
+      expect.soft(await spills(sheet), "Is it this one?").toEqual([]);
+
+      await page.goto("/station/7/unit/42");
+      await expect(page.getByTestId("unit-state")).toBeVisible();
+      await setText(page, percent);
+      const unitPage = page.getByTestId("unit-page");
+      expect
+        .soft(await splitWords(unitPage.getByTestId("unit-state")), "the unit page")
+        .toEqual([]);
+      expect.soft(await spills(unitPage), "the unit page").toEqual([]);
     });
 
     test("a long word in a lift's name stays inside the banner and its row", async ({ page }) => {
