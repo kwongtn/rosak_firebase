@@ -190,6 +190,24 @@ describe("UnitPage: the server render", () => {
     expect(h.byTestId("unit-loading")).toBeNull();
     expect(h.byTestId("unit-not-found")).toBeNull();
   });
+
+  // Spec 7.13: a shared or alert link opened while the backend is down.
+  it("keeps the way back and Trapped in a lift? while the unit loads and when it cannot be read", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    expect(h.byTestId("unit-loading")).not.toBeNull();
+    expect(h.byTestId("unit-back")?.getAttribute("href")).toBe("/station/7");
+    expect(textOf(h.byTestId("unit-back"))).toBe("Back to the station");
+    await h.click(h.byTestId("trapped-toggle"));
+
+    h.expectOp("UnitPage").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    expect(textOf(h.byTestId("unit-page"))).toContain("Couldn't load this unit.");
+    expect(h.byTestId("unit-back")?.getAttribute("href")).toBe("/station/7");
+    // The same disclosure: what the rider opened while it loaded stays open.
+    expect(h.byTestId("trapped-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(h.byTestId("trapped-call")?.getAttribute("href")).toBe("tel:999");
+  });
 });
 
 describe("UnitPage: the state, read in the browser", () => {

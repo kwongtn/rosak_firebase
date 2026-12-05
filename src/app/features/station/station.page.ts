@@ -23,6 +23,7 @@ import { passengerLabel, passengerVariant } from "../home/data/passenger-status.
 import { NotFoundPage } from "../not-found/not-found.page";
 import { humanizeSince } from "../spotting/data/humanize-since.util";
 import { StationEquipmentComponent } from "../station-faults/station-equipment/station-equipment.component";
+import { TrappedInLiftComponent } from "../station-faults/trapped/trapped-in-lift.component";
 import { stationTaggedReports } from "./data/station-reports.util";
 import {
   STATION_INCIDENT_HISTORY_LIMIT,
@@ -92,6 +93,7 @@ const NOT_FOUND_TITLE = "MLPTF | Page not found";
     AppFooterComponent,
     NotFoundPage,
     StationEquipmentComponent,
+    TrappedInLiftComponent,
   ],
   templateUrl: "./station.page.html",
 })

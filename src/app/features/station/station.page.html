@@ -181,6 +181,14 @@
           <div hlmSkeleton class="h-32 w-full"></div>
         </div>
       }
+
+      <!-- Spec 7.13: also while the station loads (the cached server HTML when its read failed)
+           and when it cannot be read. Once it is read, the equipment section carries it. -->
+      @if (resource.hasError() || !station()) {
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <app-trapped-in-lift />
+        </div>
+      }
     </main>
 
     <app-footer />

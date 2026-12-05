@@ -201,6 +201,22 @@ describe("StationPage: the read", () => {
     expect(byTestId("station-header")).toBeNull();
     await answer();
     expect(byTestId("station-loading")).toBeNull();
+    // The equipment section (stubbed here) carries it once the station is read.
+    expect(byTestId("trapped-toggle")).toBeNull();
+  });
+
+  // Spec 7.13: nothing else on the page can help while the station cannot be read.
+  it("offers Trapped in a lift? while the station loads and when it cannot be read", async () => {
+    create();
+    byTestId("trapped-toggle")!.click();
+    stationRequest().flush({ errors: [{ message: "boom" }] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root().querySelector("app-retry-banner")).not.toBeNull();
+    // The same disclosure: what the rider opened while it loaded stays open.
+    expect(byTestId("trapped-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(byTestId("trapped-call")?.getAttribute("href")).toBe("tel:999");
   });
 
   it("shows the retry banner when the read fails", async () => {

@@ -89,24 +89,32 @@ const SUMMARY =
       <app-nav />
       <div class="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
         <main class="flex flex-1 flex-col gap-5" data-testid="unit-page">
+          <!-- Outside the branches, and from the route: the way back and Trapped in a lift? (spec
+               7.13) stand while the unit loads (also the cached server HTML when its read failed)
+               and when it cannot be read. -->
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <a
+              [routerLink]="['/station', id()]"
+              class="focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 rounded-md text-base font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+              data-testid="unit-back"
+            >
+              <ng-icon name="lucideChevronLeft" class="size-4 shrink-0" aria-hidden="true" />
+              @if (station(); as station) {
+                <span class="sr-only">Back to</span>
+                {{ station.displayName }}
+              } @else {
+                Back to the station
+              }
+            </a>
+            <!-- Left out only once the unit is known not to be a lift. -->
+            @if (!asset() || isLift()) {
+              <app-trapped-in-lift />
+            }
+          </div>
+
           @if (identity.hasError()) {
             <app-retry-banner [resource]="identity" message="Couldn't load this unit." />
           } @else if (station(); as station) {
-            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <a
-                [routerLink]="['/station', station.id]"
-                class="focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 rounded-md text-base font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3"
-                data-testid="unit-back"
-              >
-                <ng-icon name="lucideChevronLeft" class="size-4 shrink-0" aria-hidden="true" />
-                <span class="sr-only">Back to</span>
-                {{ station.displayName }}
-              </a>
-              @if (isLift()) {
-                <app-trapped-in-lift />
-              }
-            </div>
-
             @if (asset(); as asset) {
               <header class="flex flex-col gap-1">
                 <h1 class="text-2xl font-bold" data-testid="unit-title">
@@ -276,7 +284,6 @@ const SUMMARY =
             }
           } @else {
             <div class="flex flex-col gap-4" data-testid="unit-loading">
-              <div hlmSkeleton class="h-6 w-40"></div>
               <div hlmSkeleton class="h-8 w-full max-w-md"></div>
               <div hlmSkeleton class="h-32 w-full"></div>
             </div>
