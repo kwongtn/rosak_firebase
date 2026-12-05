@@ -305,7 +305,8 @@ let nextId = 0;
       >
         {{ statusText() }}
       </p>
-      @switch (rowState()?.kind) {
+      <!-- Retry and Discard wait while a question about the same send is open. -->
+      @switch (question() ? null : rowState()?.kind) {
         @case ("not-sent") {
           <div class="flex flex-wrap gap-3">
             <button
@@ -539,22 +540,33 @@ export class UnitRowComponent {
     if (question?.kind !== "works") return;
     // The key is made at this tap (the one that sends), or reused from the send being retried.
     const retry = question.retry;
-    const draft = retry ? null : this.actions.worksDraft(this.unit());
     this.closeQuestion("works");
-    this.track(retry ? this.actions.retry(retry) : this.actions.send(draft!), "WORKS");
+    if (!retry) this.track(this.actions.send(this.actions.worksDraft(this.unit())), "WORKS");
+    else if (this.isCurrent(retry)) this.track(this.actions.retry(retry), "WORKS");
   }
 
   protected confirmStillBroken(): void {
     const question = this.question();
     if (question?.kind !== "still-broken") return;
     this.closeQuestion("broken");
-    this.track(this.actions.retry(question.pending), question.pending.kind);
+    if (this.isCurrent(question.pending)) {
+      this.track(this.actions.retry(question.pending), question.pending.kind);
+    }
   }
 
   protected discardAsked(): void {
     const question = this.question();
-    if (question?.kind === "still-broken") this.actions.discard(question.pending);
+    if (question?.kind === "still-broken" && this.isCurrent(question.pending)) {
+      this.actions.discard(question.pending);
+    }
     this.closeQuestion("broken");
+  }
+
+  /** Whether the kept send a question was asked about is still this row's "Not sent": not sent,
+   *  discarded or dropped with its account since, it must not go (or be discarded) now. */
+  private isCurrent(pending: PendingSend): boolean {
+    const state = this.rowState();
+    return state?.kind === "not-sent" && state.pending.input.clientKey === pending.input.clientKey;
   }
 
   protected onUndo(entryId: string): void {

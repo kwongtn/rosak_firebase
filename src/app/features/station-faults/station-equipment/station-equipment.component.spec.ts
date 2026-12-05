@@ -606,6 +606,57 @@ describe("StationEquipmentComponent: a unit's row", () => {
     await h.settle();
   });
 
+  it("hides Retry and Discard while a retried send asks its question", async () => {
+    keep({
+      kind: "WORKS",
+      unitKey: "a1",
+      unitText: "lift KJ: Ticket level to platform 2",
+      assetType: "LIFT",
+      input: { assetId: "a1", issueId: "i1", clientKey: "k-works" },
+    });
+    await open([brokenLift()]);
+
+    await h.click(inRow("a1", "retry"));
+    expect(textOf(inRow("a1", "works-question"))).toBe(
+      "Did you just use this lift, or see it working?",
+    );
+    expect(inRow("a1", "retry")).toBeNull();
+    expect(inRow("a1", "discard")).toBeNull();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+      "Not sent: 'It works now' for lift KJ: Ticket level to platform 2.",
+    );
+
+    await h.click(inRow("a1", "works-no"));
+    expect(inRow("a1", "retry")).not.toBeNull();
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+  });
+
+  it("sends nothing when the kept tap under a question is gone, even for another account", async () => {
+    keep({
+      kind: "BROKEN",
+      unitKey: "a1",
+      unitText: "lift KJ: Ticket level to platform 2",
+      assetType: "LIFT",
+      input: { assetId: "a1", issueId: "i1", clientKey: "k-old" },
+      tappedAt: NOW.getTime() - 2 * 3_600_000,
+    });
+    await open([brokenLift()]);
+    await h.click(inRow("a1", "retry"));
+    expect(inRow("a1", "still-broken-question")).not.toBeNull();
+
+    // Another account signs in on this phone while the question is open.
+    h.auth.user.set({ uid: "u2" });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+    await h.settle();
+
+    await h.click(inRow("a1", "still-broken-yes"));
+    h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+    expect(inRow("a1", "still-broken-question")).toBeNull();
+    // u1's kept tap is untouched, for u1 to see again.
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toContain("k-old");
+  });
+
   it("never folds away a quiet escalator whose kept send comes back after a reload", async () => {
     keep({
       kind: "BROKEN",
