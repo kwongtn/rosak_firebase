@@ -130,7 +130,8 @@ buttons use them; other components still use raw palette utilities.
   `timeout` (ms, handed to `HttpClient`, which then rejects with a status-0 `HttpErrorResponse`),
   `quiet` (no "GraphQL Error" toast from the client, for a background caller that toasts itself;
   Sentry still gets it) and `anonymous` (sent with `ANONYMOUS`, for a continuation page of an
-  anonymous `graphqlResource` list: home feed, gallery, links tab, incident card links). Every
+  anonymous `graphqlResource` list: home feed, gallery, links tab, incident card links; and for the
+  unit page's older issues, which read no viewer field). Every
   document literal in a `*.queries.ts` module is written with the `gql` tag (`core/graphql/gql.ts`),
   which strips `#` comments and cuts every run of whitespace to one space once, when the module
   loads (string and block string values are kept byte for byte, interpolations are joined in first).
@@ -149,7 +150,9 @@ buttons use them; other components still use raw palette utilities.
   A signed-out viewer's request goes out at once and unsigned; a failed token refresh fails the
   request with Firebase's error before anything is sent, unless the request carries
   `ANONYMOUS_IF_NO_TOKEN` (a read whose anonymous answer is public): that one goes out unsigned
-  and the error goes to the `ErrorHandler`. A public read opts out with
+  and the error goes to the `ErrorHandler`, once for all the requests that share a
+  `TOKEN_FAILURE_REPORT` (a `graphqlResource` shares one between its reads, so a page view reports
+  once). A public read opts out with
   `new HttpContext().set(ANONYMOUS, true)` (the footer's backend version, the vehicle status trend).
   The AI service's `Authorization: Bearer` call to its own API is not a backend request and keeps
   its own token.
