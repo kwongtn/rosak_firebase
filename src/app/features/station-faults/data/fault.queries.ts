@@ -87,6 +87,8 @@ export interface FaultEntry {
   id: string;
   kind: IssueEntryKind;
   at: string;
+  /** Whether `addMyAssetNote` would take a note for it now (the board's `myLastEntry`s). */
+  viewerCanAddNote?: boolean;
 }
 
 export interface FaultIssue {
@@ -114,6 +116,8 @@ export interface FaultClosedIssue {
   id: string;
   resolution: IssueResolution | null;
   closedAt: string | null;
+  /** The viewer's latest claim on it: tells a closing claim's note from a team claim's. */
+  myLastEntry?: Pick<FaultEntry, "id"> | null;
 }
 
 /** One stretch of an open state, derived by the server from the live entries. */
@@ -182,6 +186,9 @@ export interface FaultRules {
   undoMinutes: number;
   /** Days an account must be old before its "It works now" clears another rider's report. */
   minAccountAgeDays: number;
+  noteMaxLength: number;
+  /** The `ASSET_NOTES` switch: while false, no note control, text or placeholder shows. */
+  notesEnabled: boolean;
 }
 
 export interface FaultProblem {
@@ -252,6 +259,28 @@ export const UNIT_STATUS_FIELDS = gql`
 `;
 
 /**
+ * Which of the viewer's claims can take a note: only the boards' rows offer one, so the finder and
+ * "Is it this one?" read nothing of it.
+ */
+const NOTE_TARGET_FIELDS = gql`
+  fragment NoteTargetFields on UnitStatus {
+    myLastEntry {
+      viewerCanAddNote
+    }
+    openIssues {
+      myLastEntry {
+        viewerCanAddNote
+      }
+    }
+    lastClosed {
+      myLastEntry {
+        id
+      }
+    }
+  }
+`;
+
+/**
  * The station board, read in the browser only (the server HTML says "Checking rider reports…" and
  * is cached, so it must never hold a state). Signed in it is read with the viewer's token for
  * `mySide`, `myLastEntry` and `viewerCanSay…`. The station id is the only variable.
@@ -266,6 +295,8 @@ export const STATION_BOARD_QUERY = gql`
       nudgeDaysConfirmed
       undoMinutes
       minAccountAgeDays
+      noteMaxLength
+      notesEnabled
     }
     assetClasses {
       code
@@ -279,9 +310,11 @@ export const STATION_BOARD_QUERY = gql`
     canModerateAssets
     unitBoard(stationId: $stationId) {
       ...UnitStatusFields
+      ...NoteTargetFields
     }
   }
   ${UNIT_STATUS_FIELDS}
+  ${NOTE_TARGET_FIELDS}
 `;
 
 export interface StationBoardQueryVars {
@@ -390,6 +423,8 @@ export const UNIT_BOARD_QUERY = gql`
       nudgeDaysConfirmed
       undoMinutes
       minAccountAgeDays
+      noteMaxLength
+      notesEnabled
     }
     assetClasses {
       code
@@ -402,6 +437,7 @@ export const UNIT_BOARD_QUERY = gql`
     canModerateAssets
     unitBoard(assetId: $assetId) {
       ...UnitStatusFields
+      ...NoteTargetFields
       openIssues {
         ...TimelineFields
       }
@@ -422,6 +458,7 @@ export const UNIT_BOARD_QUERY = gql`
     }
   }
   ${UNIT_STATUS_FIELDS}
+  ${NOTE_TARGET_FIELDS}
   ${TIMELINE_FIELDS}
 `;
 
@@ -504,6 +541,8 @@ export interface ReportAssetProblemInput {
   issueId?: string;
   problem?: string;
   labelSeen?: string;
+  /** Public rider text; sent only while notes are on. */
+  note?: string;
   clientKey: string;
 }
 
@@ -512,6 +551,8 @@ export interface ReportAssetWorkingInput {
   issueId?: string;
   /** Moderators: the issue's `lastBrokenAt` as shown; a newer "broken" answers `CHANGED`. */
   seenLastBrokenAt?: string;
+  /** On a team-marked unit's box, a note only moderators see. */
+  note?: string;
   clientKey: string;
 }
 
@@ -576,4 +617,18 @@ export const RETRACT_ASSET_ENTRY_MUTATION = gql`
 
 export interface RetractAssetEntryData {
   retractAssetEntry: AssetReportResult;
+}
+
+/** A note on the viewer's own claim, added after it. Its `entryId` answer is the note's own. */
+export const ADD_MY_ASSET_NOTE_MUTATION = gql`
+  mutation AddMyAssetNote($entryId: ID!, $note: String!, $clientKey: UUID!) {
+    addMyAssetNote(entryId: $entryId, note: $note, clientKey: $clientKey) {
+      ...ReportResultFields
+    }
+  }
+  ${REPORT_RESULT_FIELDS}
+`;
+
+export interface AddMyAssetNoteData {
+  addMyAssetNote: AssetReportResult;
 }

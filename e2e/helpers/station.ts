@@ -51,6 +51,8 @@ export const RULES = {
   nudgeDaysConfirmed: 7,
   undoMinutes: 15,
   minAccountAgeDays: 1,
+  noteMaxLength: 280,
+  notesEnabled: false,
 };
 
 /** `ASSET_FAULTS` as the station pages read it: on. Override with `false` for the other side. */

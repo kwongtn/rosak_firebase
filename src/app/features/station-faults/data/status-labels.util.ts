@@ -374,7 +374,18 @@ export const FAULT_TEXT = {
   noteRefused: "Notes cannot contain links, @names or long numbers.",
   // After a moderator's hide nothing is waiting, so this does not say "waiting for a moderator".
   noteHeld: "A note of yours was hidden, so you cannot add one for now. Send without a note.",
+  noteLabel: "Add a note (optional)",
+  noteHint: "Everyone can read this. No names or phone numbers.",
+  noteTeamHint: "Only moderators see this note.",
+  noteAdded: "Your note is added.",
+  noteToModerators: "Your note is sent to the moderators.",
+  noteHasOne: "That report already has a note.",
+  noteNotSent: "Not sent. Check your connection and send the note again.",
+  noteEmpty: "Write a note first.",
 } as const;
+
+/** Nothing but spaces and invisible (format) characters: the server counts that as no note. */
+export const isBlankNote = (text: string): boolean => text.replace(/[\s\p{Cf}]/gu, "") === "";
 
 /** The "How this is counted" link of the equipment popovers. */
 export const EQUIPMENT_METHOD_LINK: InfoPopoverLink = {
@@ -432,6 +443,15 @@ function accountTooNew(ctx: ResultContext): string {
   return ctx.contactAddress
     ? `${wait} To have a note removed now, write to ${ctx.contactAddress}.`
     : wait;
+}
+
+/** As {@link errorText}, for a note added alone, where there is no report to send without it. */
+export function addNoteErrorText(error: AssetReportError, ctx: ResultContext): string {
+  if (error === "NOTE_HELD") return "A note of yours was hidden, so you cannot add one for now.";
+  if (error === "NOTE_REJECTED" && ctx.rules?.notesEnabled === false) {
+    return "Notes are switched off.";
+  }
+  return errorText(error, ctx);
 }
 
 export function errorText(error: AssetReportError, ctx: ResultContext): string {

@@ -59,6 +59,8 @@ export const RULES: FaultRules = {
   nudgeDaysConfirmed: 7,
   undoMinutes: 15,
   minAccountAgeDays: 1,
+  noteMaxLength: 280,
+  notesEnabled: false,
 };
 
 export const CLASSES: FaultClass[] = [

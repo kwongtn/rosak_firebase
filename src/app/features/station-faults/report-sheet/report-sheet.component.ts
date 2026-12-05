@@ -33,6 +33,7 @@ import {
   type SimilarUnitsQueryData,
   type UnitStatus,
 } from "../data/fault.queries";
+import { draftKey } from "../data/note-drafts";
 import { operatorsFor } from "../data/operator-contacts";
 import { NEW_UNIT_KEY } from "../data/pending-send.util";
 import {
@@ -47,6 +48,8 @@ import {
   twinIds,
   unitName,
 } from "../data/status-labels.util";
+import { AddNoteComponent } from "../note/add-note.component";
+import { NoteFieldComponent } from "../note/note-field.component";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
 import { PlateNumberFieldComponent } from "../plate-number/plate-number-field.component";
 import { SendStatusComponent } from "../send-status/send-status.component";
@@ -75,7 +78,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
  * - **Which one?** lists every unit with its state, then **Not in this list**.
  * - A chosen unit: its row (the vote buttons when an issue is open), and for a unit with no open
  *   issue the report itself: a lift needs nothing more ("Send: not working"); an escalator names its
- *   problem.
+ *   problem. While notes are on, a note can go with it, here or after sending (**Sent**).
  * - **Not in this list**: the add-unit form; then **Is it this one?** when listed units may match.
  * - **Sent**: what the server said, the operator to tell, **Undo** and **Done**.
  *
@@ -91,7 +94,9 @@ const SIMILAR_TIMEOUT_MS = 20_000;
     HlmSheetBody,
     HlmSheetHeader,
     HlmSheetTitle,
+    AddNoteComponent,
     AddUnitStepComponent,
+    NoteFieldComponent,
     OperatorContactComponent,
     PlateNumberFieldComponent,
     SendStatusComponent,
@@ -250,6 +255,16 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                         </div>
                       </div>
                     }
+                    @if (actions.notesOpen()) {
+                      <app-note-field
+                        fieldId="fault-sheet-note"
+                        [label]="fault.noteLabel"
+                        [hint]="fault.noteHint"
+                        [max]="actions.noteMax()"
+                        [value]="reportNote(unit.asset.id)"
+                        (valueChange)="typeReportNote(unit.asset.id, $event)"
+                      />
+                    }
                     <button
                       hlmBtn
                       size="xl"
@@ -260,6 +275,19 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                     >
                       {{ sendLabel(unit) }}
                     </button>
+                    @if (actions.notesOpen() && actions.noteHeld(unit.asset.id)) {
+                      <button
+                        hlmBtn
+                        size="xl"
+                        variant="outline"
+                        class="w-full aria-disabled:opacity-50 sm:w-auto sm:self-start"
+                        [attr.aria-disabled]="unitBusy(unit) || null"
+                        (click)="sendUnit(unit, false)"
+                        data-testid="sheet-send-without-note"
+                      >
+                        Send without the note
+                      </button>
+                    }
                   }
                   <!-- The unit page's board holds its one unit: there is no other to choose. -->
                   @if (!actions.assetId()) {
@@ -340,7 +368,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                           variant="outline"
                           class="self-start"
                           [attr.aria-label]="'Yes, this one: ' + fullName(unit)"
-                          (click)="go({ kind: 'unit', assetId: unit.asset.id })"
+                          (click)="chooseSimilar(unit)"
                           data-testid="sheet-similar-yes"
                         >
                           Yes, this one
@@ -358,6 +386,19 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                   >
                     No, a different one: send
                   </button>
+                  @if (actions.notesOpen() && actions.noteHeld(newUnitKey)) {
+                    <button
+                      hlmBtn
+                      size="xl"
+                      variant="outline"
+                      class="w-full aria-disabled:opacity-50 sm:w-auto sm:self-start"
+                      [attr.aria-disabled]="newUnitBusy() || null"
+                      (click)="sendDifferent(similar.input, similar.extra, false)"
+                      data-testid="sheet-similar-without-note"
+                    >
+                      Send without the note
+                    </button>
+                  }
                   <app-send-status
                     [unitKey]="newUnitKey"
                     (sent)="afterNewUnit($event.result, $event.input)"
@@ -383,6 +424,11 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                   <p role="status" class="text-base" data-testid="sheet-sent-text">
                     {{ sentText(sent.unitKey) }}
                   </p>
+                  @if (!undone()) {
+                    @if (sentUnit(); as unit) {
+                      <app-add-note [unit]="unit" (done)="afterAddedNote()" />
+                    }
+                  }
                   <!-- An undone report is nothing to tell the operator about. -->
                   @if (!undone()) {
                     <app-operator-contact
@@ -475,6 +521,11 @@ export class ReportSheetComponent {
     const step = this.step();
     return step.kind === "sent" ? step : null;
   });
+  /** The listed unit just reported, whose claim can still take a note. */
+  protected readonly sentUnit = computed(() => {
+    const sent = this.sentStep();
+    return sent && sent.unitKey !== NEW_UNIT_KEY ? this.actions.unit(sent.unitKey) : null;
+  });
 
   /** Lifts first, then escalators; units with problems first within each. */
   protected readonly pickList = computed(() => {
@@ -562,6 +613,8 @@ export class ReportSheetComponent {
       untracked(() => {
         const start = this.sheet.start();
         this.addForm.set(emptyAddUnit());
+        // A new report starts without what was typed but never sent.
+        this.actions.drafts.startAfresh("report");
         if (this.actions.rowState(NEW_UNIT_KEY)?.kind === "message") {
           this.actions.clearRow(NEW_UNIT_KEY);
         }
@@ -651,8 +704,16 @@ export class ReportSheetComponent {
     this.problemError.set(null);
   }
 
+  protected reportNote(unitKey: string): string {
+    return this.actions.drafts.text(draftKey("report", unitKey));
+  }
+
+  protected typeReportNote(unitKey: string, value: string): void {
+    this.actions.drafts.type(draftKey("report", unitKey), value);
+  }
+
   /** A listed unit with no open issue, reported broken. */
-  protected sendUnit(unit: UnitStatus): void {
+  protected sendUnit(unit: UnitStatus, withNote = true): void {
     if (this.unitBusy(unit)) return;
     const problem = this.chosenProblem();
     if (this.problems().length > 1 && !problem) {
@@ -677,6 +738,7 @@ export class ReportSheetComponent {
     const draft = this.actions.brokenDraft(unit, {
       ...(problem ? { problem } : {}),
       ...(plate.value ? { labelSeen: plate.value } : {}),
+      note: this.actions.noteToSend(draftKey("report", unit.asset.id), withNote),
     });
     const tapped = document.activeElement;
     void this.actions.send(draft).then((result) => {
@@ -718,10 +780,25 @@ export class ReportSheetComponent {
     await this.sendNewUnit(input, extra);
   }
 
+  /** "Yes, this one": a note typed for the new unit goes to that unit's report, or, with an issue
+   *  open there already, to add to the rider's claim on it. */
+  protected chooseSimilar(unit: UnitStatus): void {
+    const from = draftKey("report", NEW_UNIT_KEY);
+    const note = this.actions.drafts.text(from);
+    if (note) {
+      this.actions.drafts.clear(from);
+      if (openIssue(unit)) this.actions.drafts.keep(draftKey("add", unit.asset.id), note);
+      else this.actions.drafts.type(draftKey("report", unit.asset.id), note);
+    }
+    this.go({ kind: "unit", assetId: unit.asset.id });
+  }
+
   /** "No, a different one": the same details, marked as a different unit, with a new key. */
-  protected sendDifferent(input: NewUnitInput, extra: ReportExtra): void {
+  protected sendDifferent(input: NewUnitInput, extra: ReportExtra, withNote = true): void {
     if (this.newUnitBusy()) return;
-    void this.sendNewUnit({ ...input, isDifferentUnit: true }, extra);
+    // The box as it is now: a note left out once is not sent by the next tap.
+    const note = this.actions.noteToSend(draftKey("report", NEW_UNIT_KEY), withNote);
+    void this.sendNewUnit({ ...input, isDifferentUnit: true }, { ...extra, note });
   }
 
   private async sendNewUnit(input: NewUnitInput, extra: ReportExtra): Promise<void> {
@@ -779,6 +856,10 @@ export class ReportSheetComponent {
     if (state?.kind === "message") return state.text;
     if (state?.kind === "sending") return FAULT_TEXT.sending;
     return "Sent.";
+  }
+
+  protected afterAddedNote(): void {
+    this.settled(this.doneButton);
   }
 
   protected undo(unitKey: string, entryId: string): void {

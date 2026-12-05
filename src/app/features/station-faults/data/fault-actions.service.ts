@@ -27,11 +27,14 @@ import {
 } from "../../../core/util/web-storage.util";
 import { environment } from "../../../../environments/environment";
 import {
+  ADD_MY_ASSET_NOTE_MUTATION,
   REPORT_ASSET_PROBLEM_MUTATION,
   REPORT_ASSET_WORKING_MUTATION,
   RETRACT_ASSET_ENTRY_MUTATION,
   STATION_BOARD_QUERY,
   UNIT_BOARD_QUERY,
+  type AddMyAssetNoteData,
+  type AssetReportError,
   type AssetReportResult,
   type NewUnitInput,
   type ReportAssetProblemData,
@@ -45,6 +48,7 @@ import {
   type UnitBoardQueryVars,
   type UnitStatus,
 } from "./fault.queries";
+import { NoteDrafts, draftKey } from "./note-drafts";
 import type { StationLineRef } from "./operator-contacts";
 import {
   NEW_UNIT_KEY,
@@ -57,11 +61,14 @@ import {
 } from "./pending-send.util";
 import {
   FAULT_TEXT,
+  addNoteErrorText,
   classLabel,
   errorText,
+  isBlankNote,
   openIssue,
   outcomeText,
   spokenUnit,
+  type ResultContext,
 } from "./status-labels.util";
 
 /** The station the board is for: what the station page already read. */
@@ -71,10 +78,11 @@ export interface FaultStation {
   lines: ReadonlyArray<StationLineRef & { displayName: string }>;
 }
 
-/** What a "broken" carries beside the unit: the problem chosen and the plate number copied. */
+/** What a "broken" carries beside the unit: the problem chosen, the plate number and a note. */
 export interface ReportExtra {
   problem?: string;
   labelSeen?: string;
+  note?: string;
 }
 
 /** One tap's send, built at the tap (its `clientKey` included) and kept as is for a retry. */
@@ -83,9 +91,9 @@ export type SendDraft = Omit<PendingSend, "stationId" | "tappedAt">;
 /** What a unit's row (and the sheet showing it) says about the rider's latest action. */
 export type RowState =
   | { kind: "signing-in" }
-  | { kind: "sending"; action: "BROKEN" | "WORKS" | "UNDO" }
-  /** A server answer, worded; shown on the row, not only announced. */
-  | { kind: "message"; text: string }
+  | { kind: "sending"; action: "BROKEN" | "WORKS" | "UNDO" | "NOTE" }
+  /** A server answer, worded; shown on the row, not only announced. `error`: the refusal. */
+  | { kind: "message"; text: string; error?: AssetReportError }
   /** The send did not reach the server: "Not sent. Retry · Discard". Kept on the device. */
   | { kind: "not-sent"; pending: PendingSend }
   /** Sign-in ended without a user: "Try again", then "Copy link". */
@@ -136,8 +144,8 @@ const SENDS_IN_FLIGHT = new InjectionToken<Map<string, Promise<AssetReportResult
   { providedIn: "root", factory: () => new Map() },
 );
 
-/** A unit as anyone may see it: no side, no claim to undo, and both buttons tappable (the server
- *  answers a repeat with "You already reported this"). */
+/** A unit as anyone may see it: no side, no claim to undo or note, and both buttons tappable (the
+ *  server answers a repeat with "You already reported this"). */
 function withoutViewer(unit: UnitStatus): UnitStatus {
   return {
     ...unit,
@@ -146,6 +154,7 @@ function withoutViewer(unit: UnitStatus): UnitStatus {
     // False for everyone only when there is nothing to say "works" about.
     viewerCanSayWorks: unit.openIssues.length > 0 || unit.code === "TEAM_MAINTENANCE",
     openIssues: unit.openIssues.map((issue) => ({ ...issue, mySide: null, myLastEntry: null })),
+    lastClosed: unit.lastClosed && { ...unit.lastClosed, myLastEntry: null },
   };
 }
 
@@ -219,6 +228,18 @@ export class FaultActionsService {
   );
   /** Riders may report and vote; moderators may also while reporting is paused. */
   readonly reportingOpen = computed(() => this.rules()?.enabled === true || this.isModerator());
+  /** Notes can be written now: reporting and `ASSET_NOTES` are both on. */
+  readonly notesOpen = computed(() => {
+    const rules = this.rules();
+    return rules?.enabled === true && rules.notesEnabled === true;
+  });
+  readonly noteMax = computed(() => this.rules()?.noteMaxLength ?? 0);
+  /** Whose view it is: what a component showed one account goes when this changes. */
+  readonly viewerKey = computed(() => this.auth.user()?.uid ?? null);
+  /** Typed notes of this account on this page. */
+  readonly drafts = new NoteDrafts();
+  /** The key of a note sent without an answer yet, by the claim it is for. */
+  private readonly noteSends = new Map<string, { note: string; clientKey: string }>();
 
   private readonly _authKnown = signal(false);
   /** False until Firebase has restored or ruled out a session: the buttons wait for it, so a
@@ -276,6 +297,8 @@ export class FaultActionsService {
           this._staleBoard.set(this.board.data());
           this._rows.set(new Map());
           this._gone.set(null);
+          this.drafts.clearAll();
+          this.noteSends.clear();
         });
       }
       shownFor = uid;
@@ -320,6 +343,24 @@ export class FaultActionsService {
     return this.units()?.find((unit) => unit.asset.id === assetId) ?? null;
   }
 
+  /** The note a tap sends from box `key`: none while notes are closed, when it is blank, or when
+   *  the rider chose to send without it (the text stays in its box). */
+  noteToSend(key: string, withNote = true): string | undefined {
+    if (!this.notesOpen()) return undefined;
+    if (!withNote) {
+      this.drafts.settle(key);
+      return undefined;
+    }
+    const note = this.drafts.text(key);
+    return isBlankNote(note) ? undefined : note;
+  }
+
+  /** The unit's last send was refused because a note of this account was hidden. */
+  noteHeld(unitKey: string): boolean {
+    const state = this.rowState(unitKey);
+    return state?.kind === "message" && state.error === "NOTE_HELD";
+  }
+
   /** "Report broken" or "Still broken" (with the open issue), built at the tap. */
   brokenDraft(unit: UnitStatus, extra: ReportExtra = {}): SendDraft {
     const issue = openIssue(unit);
@@ -328,18 +369,21 @@ export class FaultActionsService {
       ...(issue ? { issueId: issue.id } : {}),
       ...(extra.problem ? { problem: extra.problem } : {}),
       ...(extra.labelSeen ? { labelSeen: extra.labelSeen } : {}),
+      ...(extra.note ? { note: extra.note } : {}),
       clientKey: newClientKey(),
     };
     return this.draft("BROKEN", unit, input);
   }
 
-  /** "It works now", built at the tap. A moderator's carries the `lastBrokenAt` the screen showed. */
-  worksDraft(unit: UnitStatus): SendDraft {
+  /** "It works now", built at the tap. A moderator's carries the `lastBrokenAt` the screen showed.
+   *  `note` is for a team-marked unit's box, which moderators alone read. */
+  worksDraft(unit: UnitStatus, note?: string): SendDraft {
     const issue = openIssue(unit);
     const input: ReportAssetWorkingInput = {
       assetId: unit.asset.id,
       ...(issue ? { issueId: issue.id } : {}),
       ...(issue && this.isModerator() ? { seenLastBrokenAt: issue.lastBrokenAt } : {}),
+      ...(note ? { note } : {}),
       clientKey: newClientKey(),
     };
     return this.draft("WORKS", unit, input);
@@ -356,6 +400,7 @@ export class FaultActionsService {
         newUnit,
         ...(extra.problem ? { problem: extra.problem } : {}),
         ...(extra.labelSeen ? { labelSeen: extra.labelSeen } : {}),
+        ...(extra.note ? { note: extra.note } : {}),
         clientKey: newClientKey(),
       },
     };
@@ -455,10 +500,10 @@ export class FaultActionsService {
     answer: Promise<AssetReportResult | null>,
   ): Promise<AssetReportResult | null> {
     const result = await answer;
-    // A repeat is worded with the age of the claim it repeats, which a board read before that
-    // claim (a stale page) does not hold: read again first.
-    const repeat = result?.outcome === "ALREADY_SENT";
-    if (repeat && !this.destroyed) await this.refresh();
+    // Worded from a fresh read: a repeat with the age of the claim it repeats, which a board read
+    // before that claim (a stale page) does not hold; a refused note by whether notes are still on.
+    const readFirst = result?.outcome === "ALREADY_SENT" || result?.error === "NOTE_REJECTED";
+    if (readFirst && !this.destroyed) await this.refresh();
     if (this.destroyed) return null;
     const { unitKey } = pending;
     // The answer belongs to the account that tapped: whoever looks now sees none of it, and a
@@ -471,9 +516,40 @@ export class FaultActionsService {
     }
     if (result.error === "UNIT_GONE") this._gone.set({ stationId: pending.stationId, unitKey });
     const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
-    this.setRow(unitKey, { kind: "message", text: this.resultText(pending, result, earlierAt) });
-    if (!repeat) await this.refresh();
-    return this.destroyed || this.leftAccount(uid) ? null : result;
+    this.setRow(unitKey, {
+      kind: "message",
+      text: this.resultText(pending, result, earlierAt),
+      ...(result.error ? { error: result.error } : {}),
+    });
+    if (!readFirst) await this.refresh();
+    if (this.destroyed || this.leftAccount(uid)) return null;
+    this.keepNote(pending, result);
+    return result;
+  }
+
+  /**
+   * What becomes of a report's note. Saved with the claim: its box is emptied. Not saved (a refusal,
+   * or a repeat the server ignored): it is kept where it can still be sent, in the box it was typed
+   * in, or as a note to add to the claim the rider already has.
+   */
+  private keepNote(pending: PendingSend, result: AssetReportResult): void {
+    const note = pending.input.note;
+    if (!note) return;
+    const { unitKey } = pending;
+    const team = pending.kind === "WORKS";
+    const typedIn = draftKey(team ? "team" : "report", unitKey);
+    const repeat = result.outcome === "ALREADY_SENT";
+    if (result.outcome && !repeat) {
+      this.drafts.clear(typedIn);
+      return;
+    }
+    // A repeat saved nothing, and an issue opened meanwhile takes the report form away: either way
+    // the note can only be added to a claim now.
+    const unit = this.unit(unitKey);
+    const move = unitKey !== NEW_UNIT_KEY && (repeat || (!team && !!unit && !!openIssue(unit)));
+    const text = this.drafts.text(typedIn) || note;
+    if (move) this.drafts.clear(typedIn);
+    this.drafts.keep(move ? draftKey(team ? "add-team" : "add", unitKey) : typedIn, text);
   }
 
   /** Whether the account that made a tap (`uid`) has signed out or been switched since. */
@@ -526,6 +602,70 @@ export class FaultActionsService {
       }
       this.report(err);
       return false;
+    }
+  }
+
+  /**
+   * A note added to the viewer's own claim (`addMyAssetNote`), answered on the unit's row. `team`:
+   * a team mark's "works", read by moderators only. `true` once the server has it; otherwise the
+   * text stays in its draft.
+   */
+  async addNote(unitKey: string, entryId: string, note: string, team: boolean): Promise<boolean> {
+    const uid = this.auth.user()?.uid ?? null;
+    const stationId = this.station()?.id ?? "";
+    const key = draftKey(team ? "add-team" : "add", unitKey);
+    const last = this.noteSends.get(entryId);
+    // The same words again after no answer keep their key, so a note that did land is not doubled.
+    const clientKey = last?.note === note ? last.clientKey : newClientKey();
+    this.noteSends.set(entryId, { note, clientKey });
+    this.markActed(unitKey);
+    this._gone.set(null);
+    this.setRow(unitKey, { kind: "sending", action: "NOTE" });
+    let result: AssetReportResult;
+    try {
+      ({ addMyAssetNote: result } = await this.client.request<AddMyAssetNoteData>(
+        ADD_MY_ASSET_NOTE_MUTATION,
+        { entryId, note, clientKey },
+        undefined,
+        { quiet: true, timeout: SEND_TIMEOUT_MS },
+      ));
+    } catch (err) {
+      if (!this.leftAccount(uid)) {
+        this.drafts.keep(key, this.drafts.text(key) || note);
+        this.setRow(unitKey, { kind: "message", text: FAULT_TEXT.noteNotSent });
+      }
+      this.report(err);
+      return false;
+    }
+    // A refused note is worded by whether notes are still on.
+    if (result.error === "NOTE_REJECTED") await this.refresh();
+    if (this.leftAccount(uid)) return false;
+    this.noteSends.delete(entryId);
+    if (result.error === "UNIT_GONE") this._gone.set({ stationId, unitKey });
+    const saved = result.outcome === "RECORDED" || result.outcome === "SENT_TO_MODERATORS";
+    this.setRow(unitKey, {
+      kind: "message",
+      text: this.noteResultText(result),
+      ...(result.error ? { error: result.error } : {}),
+    });
+    if (result.error !== "NOTE_REJECTED") await this.refresh();
+    if (this.leftAccount(uid)) return false;
+    if (saved) this.drafts.clear(key);
+    else this.drafts.keep(key, this.drafts.text(key) || note);
+    return saved;
+  }
+
+  private noteResultText(result: AssetReportResult): string {
+    if (result.error) return addNoteErrorText(result.error, this.errorContext());
+    switch (result.outcome) {
+      case "RECORDED":
+        return FAULT_TEXT.noteAdded;
+      case "SENT_TO_MODERATORS":
+        return FAULT_TEXT.noteToModerators;
+      case "ALREADY_SENT":
+        return FAULT_TEXT.noteHasOne;
+      default:
+        return FAULT_TEXT.changed;
     }
   }
 
@@ -604,12 +744,16 @@ export class FaultActionsService {
   }
 
   private errorText(result: AssetReportResult): string {
-    return errorText(result.error ?? "CHANGED", {
+    return errorText(result.error ?? "CHANGED", this.errorContext());
+  }
+
+  private errorContext(): ResultContext {
+    return {
       earlierAt: null,
       now: Date.now(),
       rules: this.rules(),
       contactAddress: environment.assetFaults.contactAddress,
-    });
+    };
   }
 
   private setRow(unitKey: string, state: RowState): void {

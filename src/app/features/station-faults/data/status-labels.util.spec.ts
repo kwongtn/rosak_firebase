@@ -4,6 +4,7 @@ import { faultAsset, faultIssue, unitStatus } from "../../../../testing/fault-fi
 import { mytInstant } from "../../../../testing/naive-myt";
 import type { UnitStatus, UnitStatusCode } from "./fault.queries";
 import {
+  addNoteErrorText,
   ageText,
   classedName,
   classWord,
@@ -13,6 +14,7 @@ import {
   expectedBackLine,
   FAULT_TEXT,
   hasProblem,
+  isBlankNote,
   isOut,
   mayNotWork,
   outcomeText,
@@ -504,6 +506,33 @@ describe("server answers (spec 9.3)", () => {
     ["ACCOUNT_TOO_NEW", { ...base, rules: null }, "New accounts cannot flag yet."],
   ] as const)("%s", (error, context, expected) => {
     expect(errorText(error, context)).toBe(expected);
+  });
+
+  // Adding a note alone: there is nothing to send "without a note" instead.
+  it.each([
+    ["NOTE_HELD", base, "A note of yours was hidden, so you cannot add one for now."],
+    ["NOTE_REJECTED", base, "Notes cannot contain links, @names or long numbers."],
+    [
+      "NOTE_REJECTED",
+      { ...base, rules: { undoMinutes: 15, notesEnabled: false } },
+      "Notes are switched off.",
+    ],
+    ["LIMIT_REACHED", base, "You have reached the daily limit."],
+    ["CHANGED", base, "This changed. Check again."],
+  ] as const)("adding a note: %s", (error, context, expected) => {
+    expect(addNoteErrorText(error, context)).toBe(expected);
+  });
+
+  it.each<[string, boolean]>([
+    ["", true],
+    ["   ", true],
+    ["\n\t", true],
+    // Zero-width and other format characters only: the server counts it as no note.
+    ["\u200b\u2060 \ufeff", true],
+    ["a", false],
+    [" ok ", false],
+  ])("reads a note of %j as blank: %s", (text, blank) => {
+    expect(isBlankNote(text)).toBe(blank);
   });
 
   it("words the paused state as spec 9.3 does", () => {

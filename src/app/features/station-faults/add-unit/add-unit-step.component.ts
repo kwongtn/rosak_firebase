@@ -26,7 +26,10 @@ import {
 } from "../data/add-unit.util";
 import { FaultActionsService, type ReportExtra } from "../data/fault-actions.service";
 import type { NewUnitInput } from "../data/fault.queries";
+import { draftKey } from "../data/note-drafts";
+import { NEW_UNIT_KEY } from "../data/pending-send.util";
 import { FAULT_TEXT } from "../data/status-labels.util";
+import { NoteFieldComponent } from "../note/note-field.component";
 import { PlateNumberFieldComponent } from "../plate-number/plate-number-field.component";
 
 /** A native radio or checkbox shown as a 44px chip; its checked state is the control itself, the
@@ -65,14 +68,15 @@ let nextId = 0;
  * class is preselected; "Not sure" clears the other choices of its group; "Other" opens a short box
  * checked like the backend model checks it. The line is asked only at stations with more than one.
  * **More details** holds the direction (escalators), the ticket gates, the floor labels, how to
- * find it and the number on a plate (both "Only moderators see this"). No photo and no note in 1a.
+ * find it and the number on a plate (both "Only moderators see this"). While notes are on, a note
+ * goes with the report. No photo yet.
  *
  * The form only checks and builds the input: the sheet signs the rider in, looks for listed units
  * that may be the same one ("Is it this one?") and sends.
  */
 @Component({
   selector: "app-add-unit-step",
-  imports: [NgIcon, HlmButton, HlmInput, PlateNumberFieldComponent],
+  imports: [NgIcon, HlmButton, HlmInput, NoteFieldComponent, PlateNumberFieldComponent],
   providers: [provideIcons({ lucideChevronDown })],
   template: `
     <form class="flex flex-col gap-5" novalidate (submit)="onSubmit($event)" data-testid="add-unit">
@@ -376,6 +380,17 @@ let nextId = 0;
         These unit details will be published as open data.
       </p>
 
+      @if (actions.notesOpen()) {
+        <app-note-field
+          [fieldId]="ids + '-note'"
+          [label]="fault.noteLabel"
+          [hint]="fault.noteHint"
+          [max]="actions.noteMax()"
+          [value]="actions.drafts.text(noteKey)"
+          (valueChange)="actions.drafts.type(noteKey, $event)"
+        />
+      }
+
       <button
         type="submit"
         hlmBtn
@@ -386,6 +401,20 @@ let nextId = 0;
       >
         {{ sendLabel() }}
       </button>
+      @if (actions.notesOpen() && actions.noteHeld(newUnitKey)) {
+        <button
+          type="button"
+          hlmBtn
+          size="xl"
+          variant="outline"
+          class="w-full aria-disabled:opacity-50 sm:w-auto sm:self-start"
+          [attr.aria-disabled]="busy() || null"
+          (click)="send(false)"
+          data-testid="add-send-without-note"
+        >
+          Send without the note
+        </button>
+      }
     </form>
   `,
 })
@@ -398,11 +427,13 @@ export class AddUnitStepComponent {
   /** The form passed its checks: the unit, and the problem and plate number sent beside it. */
   readonly submitted = output<{ input: NewUnitInput; extra: ReportExtra }>();
 
-  private readonly actions = inject(FaultActionsService);
+  protected readonly actions = inject(FaultActionsService);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   protected readonly ids = `add-unit-${nextId++}`;
+  protected readonly newUnitKey = NEW_UNIT_KEY;
+  protected readonly noteKey = draftKey("report", NEW_UNIT_KEY);
   protected readonly fault = FAULT_TEXT;
   protected readonly chip = CHIP;
   protected readonly chipInput = CHIP_INPUT;
@@ -471,13 +502,22 @@ export class AddUnitStepComponent {
 
   protected onSubmit(event: Event): void {
     event.preventDefault();
+    this.send(true);
+  }
+
+  protected send(withNote: boolean): void {
     if (this.busy()) return;
     this.tried.set(true);
     const { input, problem, labelSeen, errors } = this.checked();
     if (input) {
+      const note = this.actions.noteToSend(this.noteKey, withNote);
       this.submitted.emit({
         input,
-        extra: { ...(problem ? { problem } : {}), ...(labelSeen ? { labelSeen } : {}) },
+        extra: {
+          ...(problem ? { problem } : {}),
+          ...(labelSeen ? { labelSeen } : {}),
+          ...(note ? { note } : {}),
+        },
       });
       return;
     }

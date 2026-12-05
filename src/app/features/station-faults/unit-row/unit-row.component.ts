@@ -20,6 +20,7 @@ import { klInstant } from "../../../core/time/kl-date";
 import { HlmButton } from "../../../ui/button/button";
 import { FaultActionsService } from "../data/fault-actions.service";
 import type { AssetReportResult, UnitStatus } from "../data/fault.queries";
+import { draftKey } from "../data/note-drafts";
 import type { PendingSend } from "../data/pending-send.util";
 import {
   FAULT_TEXT,
@@ -41,6 +42,8 @@ import {
   worksQuestion,
   yourVoteLine,
 } from "../data/status-labels.util";
+import { AddNoteComponent } from "../note/add-note.component";
+import { NoteFieldComponent } from "../note/note-field.component";
 import { UnitStateComponent } from "../unit-state/unit-state.component";
 
 /** The 44px buttons; `aria-disabled` keeps a button focusable while it would do nothing. A selected
@@ -63,10 +66,19 @@ let nextId = 0;
  * tally, the viewer's side selected and the lines that explain it. The tallies change only when the
  * server answers. **It works now** asks its question first ("Yes" sits away from the thumb), and an
  * escalator's **Still broken** asks which problem. **Report broken** goes to the report sheet.
+ * While notes are on, a team mark's "works" question takes one for moderators, and a vote can be
+ * followed by **Add a note**.
  */
 @Component({
   selector: "app-unit-row",
-  imports: [NgIcon, RouterLink, HlmButton, UnitStateComponent],
+  imports: [
+    NgIcon,
+    RouterLink,
+    HlmButton,
+    AddNoteComponent,
+    NoteFieldComponent,
+    UnitStateComponent,
+  ],
   providers: [provideIcons({ lucideCheck, lucideChevronRight, lucideUndo2 })],
   template: `
     <div
@@ -114,6 +126,17 @@ let nextId = 0;
               >
                 {{ worksQuestionText() }}
               </p>
+              @if (teamNote()) {
+                <app-note-field
+                  class="max-w-lg"
+                  [fieldId]="ids.note"
+                  [label]="text.noteLabel"
+                  [hint]="text.noteTeamHint"
+                  [max]="actions.noteMax()"
+                  [value]="actions.drafts.text(teamKey())"
+                  (valueChange)="actions.drafts.type(teamKey(), $event)"
+                />
+              }
               <!-- basis-28: the answers stack no later than the vote buttons, whose words are longer. -->
               <div
                 class="flex max-w-lg gap-3"
@@ -146,6 +169,18 @@ let nextId = 0;
                   }
                 }
               </div>
+              @if (teamNote() && actions.noteHeld(unit().asset.id)) {
+                <button
+                  hlmBtn
+                  size="xl"
+                  variant="outline"
+                  class="self-start"
+                  (click)="confirmWorks(false)"
+                  data-testid="works-without-note"
+                >
+                  Send without the note
+                </button>
+              }
             </div>
           }
           @case ("problem") {
@@ -319,6 +354,7 @@ let nextId = 0;
                 Undo
               </button>
             }
+            <app-add-note [unit]="unit()" (done)="afterNote()" />
           }
         }
       }
@@ -425,6 +461,7 @@ export class UnitRowComponent {
     name: `unit-${this.n}-name`,
     question: `unit-${this.n}-question`,
     status: `unit-${this.n}-status`,
+    note: `unit-${this.n}-note`,
   };
 
   private readonly brokenButton = viewChild<ElementRef<HTMLElement>>("brokenButton");
@@ -561,6 +598,19 @@ export class UnitRowComponent {
     return state?.kind === "not-sent" ? keptSendText(state.pending) : "";
   });
 
+  /** The note box of a team mark's "works": a note moderators alone read (spec 7.4). */
+  protected readonly teamNote = computed(() => {
+    const question = this.question();
+    return (
+      question?.kind === "works" &&
+      !question.retry &&
+      this.actions.notesOpen() &&
+      this.teamMarked() &&
+      !this.issue()
+    );
+  });
+  protected readonly teamKey = computed(() => draftKey("team", this.unit().asset.id));
+
   protected readonly worksQuestionText = computed(() =>
     worksQuestion(this.unit().asset.assetType, this.actions.isModerator(), this.teamMarked()),
   );
@@ -611,13 +661,14 @@ export class UnitRowComponent {
     if (this.canSayWorks()) this.ask({ kind: "works", retry: null });
   }
 
-  protected confirmWorks(): void {
+  protected confirmWorks(withNote = true): void {
     const question = this.question();
     if (question?.kind !== "works") return;
     // The key is made at this tap (the one that sends), or reused from the send being retried.
     const retry = question.retry;
+    const note = this.teamNote() ? this.actions.noteToSend(this.teamKey(), withNote) : undefined;
     this.closeQuestion("works");
-    if (!retry) this.track(this.actions.send(this.actions.worksDraft(this.unit())), "WORKS");
+    if (!retry) this.track(this.actions.send(this.actions.worksDraft(this.unit(), note)), "WORKS");
     else if (this.isCurrent(retry)) this.track(this.actions.retry(retry), "WORKS");
   }
 
@@ -687,9 +738,19 @@ export class UnitRowComponent {
       // The re-read after a send can drop this row (the unit is gone): emitting then only warns.
       if (this.destroyRef.destroyed) return;
       if (result) this.sent.emit({ kind, result });
-      this.keepFocus();
-      this.showAnswer();
+      // A team mark's note was refused: ask again, with the text still in its box.
+      const refused = result?.error === "NOTE_REJECTED" || result?.error === "NOTE_HELD";
+      if (refused && kind === "WORKS" && this.teamMarked()) {
+        this.question.set({ kind: "works", retry: null });
+      }
+      this.afterNote();
     });
+  }
+
+  /** After a note or a vote is answered: focus is put back, and the answer brought into view. */
+  protected afterNote(): void {
+    this.keepFocus();
+    this.showAnswer();
   }
 
   /**
