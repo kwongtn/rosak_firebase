@@ -27,7 +27,14 @@ export interface RetryableResource {
         <p class="text-muted-foreground text-xs">Retrying in {{ countdown }}s…</p>
       }
       <!-- At least 44px tall: a thumb's target (WCAG 2.5.5). -->
-      <button hlmBtn variant="outline" size="sm" class="min-h-11" (click)="resource().retryNow()">
+      <button
+        hlmBtn
+        variant="outline"
+        size="sm"
+        class="min-h-11"
+        [attr.aria-label]="retries() ? 'Try Now: ' + retries() : null"
+        (click)="resource().retryNow()"
+      >
         Try Now
       </button>
     </div>
@@ -36,4 +43,6 @@ export interface RetryableResource {
 export class RetryBannerComponent {
   readonly resource = input.required<RetryableResource>();
   readonly message = input("Couldn't load this. Please try again shortly.");
+  /** What the button reads again, for its name on a page that can show two banners at once. */
+  readonly retries = input<string>();
 }

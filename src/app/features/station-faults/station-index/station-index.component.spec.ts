@@ -568,6 +568,18 @@ describe("StationIndexPage", () => {
 
       expect(document.activeElement).toBe(page.root().querySelector("input"));
     });
+
+    it("names each Try Now for what it reads", async () => {
+      const page = await createPage();
+      await page.failStations();
+      await page.failBoard();
+
+      expect(retryButtons(page).map((button) => button.getAttribute("aria-label"))).toEqual([
+        "Try Now: station list",
+        "Try Now: reports",
+      ]);
+      await expectNoAxeViolations(page.fixture);
+    });
   });
 
   describe("the station picker", () => {

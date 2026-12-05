@@ -104,6 +104,7 @@ const DESCRIPTION =
               <app-retry-banner
                 [resource]="stationsRetry"
                 message="Couldn't load the station list."
+                retries="station list"
                 data-testid="finder-stations-failed"
                 (focusin)="stationsRetry.hold()"
               />
@@ -171,6 +172,7 @@ const DESCRIPTION =
                 <app-retry-banner
                   [resource]="boardRetry"
                   [message]="text.notRefreshed"
+                  retries="reports"
                   (focusin)="boardRetry.hold()"
                 />
               }
@@ -282,6 +284,7 @@ const DESCRIPTION =
               <app-retry-banner
                 [resource]="boardRetry"
                 [message]="words.failed"
+                retries="reports"
                 (focusin)="boardRetry.hold()"
               />
             }
