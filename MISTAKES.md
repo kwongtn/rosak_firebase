@@ -11,6 +11,13 @@
 
 ---
 
+## [2026-12-06] station: What a re-render removes cannot announce or hold focus
+
+**Problem**: The finder's `role="status"` node was removed when the answer landed, so a screen reader heard no result. A retry banner or the whole finder could also go with focus on it, leaving the rider on `<body>`.
+**Root Cause**: The live region and the focused controls lived inside the `@if`/`@switch` branches that the answer changes.
+**Fix**: One `finder-status` element outside those branches, and a focus move after the render when focus is lost (`features/station-faults/station-index/station-index.component.ts`; `4b04e4dc`, `9bd883ce`, `b549afc1`).
+**Prevention**: Keep a live region outside every branch its answer changes, and test that it is the same node before and after. When a branch can remove a focused control, give focus a home and test `document.activeElement`.
+
 ## [2026-12-06] ui: Text beside an icon split words at large text
 
 **Problem**: At 320px with 200% text a station name broke inside a word beside its chevron, and the spill check passed.
