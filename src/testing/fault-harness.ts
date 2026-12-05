@@ -10,7 +10,13 @@ import {
   provideHttpClientTesting,
   type TestRequest,
 } from "@angular/common/http/testing";
-import { PLATFORM_ID, provideZonelessChangeDetection, signal } from "@angular/core";
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  PLATFORM_ID,
+  RESPONSE_INIT,
+  provideZonelessChangeDetection,
+  signal,
+} from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { vi } from "vitest";
@@ -22,9 +28,17 @@ import type {
   FaultClass,
   FaultRules,
   StationBoardQueryData,
+  TimelineIssue,
+  UnitBoardQueryData,
+  UnitPageQueryData,
+  UnitPageStatus,
   UnitStatus,
 } from "../app/features/station-faults/data/fault.queries";
 import { StationEquipmentComponent } from "../app/features/station-faults/station-equipment/station-equipment.component";
+import { UnitPage } from "../app/features/station-faults/unit-page/unit-page.component";
+import { NotFoundPage } from "../app/features/not-found/not-found.page";
+import { AppFooterComponent } from "../app/shell/app-footer/app-footer.component";
+import { AppNavComponent } from "../app/shell/app-nav/app-nav.component";
 
 export const STATION: FaultStation = {
   id: "7",
@@ -167,4 +181,124 @@ export function createEquipment(
 /** A node's text with runs of whitespace folded to one space. */
 export function textOf(node: Element | null | undefined): string {
   return (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** The unit page's server-rendered answer: Pasar Seni and its lift `42`, unless overridden. */
+export function unitPageData(over: Partial<UnitPageQueryData> = {}): UnitPageQueryData {
+  return {
+    stations: [{ id: STATION.id, displayName: STATION.displayName, lines: [...STATION.lines] }],
+    assets: [
+      {
+        id: "42",
+        assetType: "LIFT",
+        shortDescription: "KJ: Ticket level to platform 2",
+        longDescription: "Left lift as you face the doors",
+        officialid: null,
+        lineId: "4",
+        insideGates: true,
+      },
+    ],
+    ...over,
+  };
+}
+
+/** The unit page's browser read: `units` (one, or none when gone) and the unit's listed issues. */
+export function unitBoardData(
+  units: UnitPageStatus[],
+  history: TimelineIssue[] = [],
+  over: Partial<Omit<UnitBoardQueryData, "unitBoard" | "assetIssues">> & {
+    hasNextPage?: boolean;
+  } = {},
+): UnitBoardQueryData {
+  const { hasNextPage = false, ...rest } = over;
+  return {
+    ...board(units, rest),
+    unitBoard: units,
+    assetIssues: issuePage(history, hasNextPage),
+  };
+}
+
+/** A page of a unit's issues; its cursor names the last one (`after-<id>`). */
+export function issuePage(
+  issues: TimelineIssue[],
+  hasNextPage = false,
+): UnitBoardQueryData["assetIssues"] {
+  const last = issues.at(-1);
+  return {
+    edges: issues.map((node) => ({ node })),
+    pageInfo: { hasNextPage, endCursor: last ? `after-${last.id}` : null },
+  };
+}
+
+export interface UnitPageHarness extends Omit<Harness, "fixture"> {
+  fixture: ComponentFixture<UnitPage>;
+}
+
+/**
+ * The unit page with its real children, except the nav, the footer and the 404 page (which reach
+ * outside the app). `responseInit` stands in for the server's response, as on the server.
+ */
+export async function createUnitPage(
+  options: {
+    auth?: FakeAuth;
+    platform?: "browser" | "server";
+    stationId?: string;
+    assetId?: string;
+    responseInit?: ResponseInit;
+  } = {},
+): Promise<UnitPageHarness> {
+  const auth = options.auth ?? fakeAuth();
+  // Overriding a component that owns a `@defer` block (the report sheet) needs compileComponents.
+  await TestBed.configureTestingModule({
+    imports: [UnitPage],
+    providers: [
+      provideZonelessChangeDetection(),
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      { provide: AuthService, useValue: auth },
+      { provide: PLATFORM_ID, useValue: options.platform ?? "browser" },
+      ...(options.responseInit ? [{ provide: RESPONSE_INIT, useValue: options.responseInit }] : []),
+    ],
+  })
+    .overrideComponent(UnitPage, {
+      remove: { imports: [AppNavComponent, AppFooterComponent, NotFoundPage] },
+      add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+    })
+    .compileComponents();
+  const http = TestBed.inject(HttpTestingController);
+  const fixture = TestBed.createComponent(UnitPage);
+  fixture.componentRef.setInput("id", options.stationId ?? STATION.id);
+  fixture.componentRef.setInput("assetId", options.assetId ?? "42");
+  fixture.detectChanges();
+  const root = (): HTMLElement => document.body;
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      TestBed.tick();
+    }
+    fixture.detectChanges();
+  };
+  return {
+    fixture,
+    http,
+    auth,
+    root,
+    byTestId: (id) => root().querySelector<HTMLElement>(`[data-testid="${id}"]`),
+    allByTestId: (id) => [...root().querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
+    expectOp: (name) =>
+      http.expectOne(
+        (r) =>
+          r.method === "POST" &&
+          typeof (r.body as { query?: unknown })?.query === "string" &&
+          new RegExp(`(query|mutation) ${name}\\b`).test((r.body as { query: string }).query),
+        name,
+      ),
+    settle,
+    click: async (el) => {
+      if (!el) throw new Error("nothing to click");
+      el.click();
+      await settle();
+    },
+  };
 }

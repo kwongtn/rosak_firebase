@@ -1,0 +1,570 @@
+import { Meta, Title } from "@angular/platform-browser";
+import { TestBed } from "@angular/core/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectNoAxeViolations } from "../../../../testing/axe";
+import {
+  faultAsset,
+  phase,
+  timelineIssue,
+  unitPageStatus,
+} from "../../../../testing/fault-fixtures";
+import {
+  createUnitPage,
+  fakeAuth,
+  issuePage,
+  textOf,
+  unitBoardData,
+  unitPageData,
+  type UnitPageHarness,
+} from "../../../../testing/fault-harness";
+import { mytInstant } from "../../../../testing/naive-myt";
+import type { TimelineIssue, UnitPageStatus } from "../data/fault.queries";
+import { PENDING_SEND_KEY } from "../data/pending-send.util";
+
+/** Fri 4 Dec 2026 12:10 in Kuala Lumpur: the moment of product spec 9.2's unit page mock-up. */
+const NOW = mytInstant("2026-12-04", "12:10:00");
+
+const LIFT = faultAsset({
+  id: "42",
+  lineId: "4",
+  shortDescription: "KJ: Ticket level to platform 2",
+  longDescription: "Left lift as you face the doors",
+});
+
+const brokenLift = (over: Partial<UnitPageStatus> = {}): UnitPageStatus =>
+  unitPageStatus({
+    asset: LIFT,
+    code: "BROKEN_CONFIRMED",
+    openIssues: [timelineIssue()],
+    viewerCanSayWorks: true,
+    ...over,
+  });
+
+/** Closed by riders on Thu 3 Dec at 20:00. */
+const closedIssue = (over: Partial<TimelineIssue> = {}) =>
+  timelineIssue({
+    id: "i9",
+    state: "RESOLVED",
+    resolution: "RIDERS",
+    stillBrokenCount: 0,
+    firstWorkingAt: "2026-12-03T10:10:00",
+    closedAt: "2026-12-03T20:00:00",
+    phases: [
+      phase("REPORTED", "2026-12-02T08:10:00", "2026-12-02T08:50:00", 1, 0),
+      phase("CONFIRMED", "2026-12-02T08:50:00", "2026-12-03T10:10:00", 4, 0),
+      phase("FIX_REPORTED", "2026-12-03T10:10:00", "2026-12-03T20:00:00", 0, 2),
+    ],
+    ...over,
+  });
+
+const earlier = (id: string, openedAt: string, closedAt: string, reports: number) =>
+  closedIssue({
+    id,
+    openedAt,
+    firstWorkingAt: null,
+    closedAt,
+    brokenReportCount: reports,
+    phases: [phase("REPORTED", openedAt, closedAt, reports, 0)],
+    resolution: "REPORTER",
+  });
+
+let h: UnitPageHarness;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  localStorage.clear();
+  document.title = "MLPTF | Lift or escalator";
+});
+
+afterEach(() => {
+  h?.http.verify();
+  vi.useRealTimers();
+});
+
+/** The page in a browser: the identity answered, then the unit's board. */
+async function open(
+  units: UnitPageStatus[],
+  history: TimelineIssue[] = [],
+  over: Parameters<typeof unitBoardData>[2] = {},
+  options: Parameters<typeof createUnitPage>[0] = {},
+): Promise<void> {
+  h = await createUnitPage(options);
+  await h.settle();
+  h.expectOp("UnitPage").flush({ data: unitPageData() });
+  await h.settle();
+  h.expectOp("UnitBoard").flush({ data: unitBoardData(units, history, over) });
+  await h.settle();
+}
+
+describe("UnitPage: the server render", () => {
+  it("renders the unit's identity, Trapped in a lift? and 'Checking', and no state", async () => {
+    h = await createUnitPage({ platform: "server" });
+    await h.settle();
+    const request = h.expectOp("UnitPage");
+    expect(request.request.body.variables).toEqual({ stationId: "7", assetId: "42" });
+    request.flush({ data: unitPageData() });
+    await h.settle();
+
+    const back = h.byTestId("unit-back")!;
+    expect(back.getAttribute("href")).toBe("/station/7");
+    expect(textOf(back)).toBe("Back to Pasar Seni");
+    expect(textOf(h.byTestId("unit-title"))).toBe("Lift · KJ: Ticket level to platform 2");
+    expect(h.byTestId("unit-title")!.tagName).toBe("H1");
+    expect(textOf(h.byTestId("unit-gates"))).toBe("Inside the ticket gates");
+    expect(textOf(h.byTestId("unit-description"))).toBe("Left lift as you face the doors");
+    expect(h.byTestId("trapped-toggle")).not.toBeNull();
+    expect(textOf(h.byTestId("unit-checking"))).toBe("Checking rider reports…");
+    const page = textOf(h.byTestId("unit-page"));
+    expect(page).not.toContain("No current reports");
+    expect(h.byTestId("unit-state")).toBeNull();
+    expect(h.byTestId("vote-buttons")).toBeNull();
+    h.http.expectNone(() => true);
+  });
+
+  it("names the unit and its station in the title and share tags, with no state", async () => {
+    h = await createUnitPage({ platform: "server" });
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+
+    const title = "Lift KJ: Ticket level to platform 2, Pasar Seni | MLPTF";
+    expect(TestBed.inject(Title).getTitle()).toBe(title);
+    const meta = TestBed.inject(Meta);
+    expect(meta.getTag('property="og:title"')?.content).toBe(title);
+    const description = meta.getTag('name="description"')?.content ?? "";
+    expect(description).toBe(
+      "Lift KJ: Ticket level to platform 2 at Pasar Seni station: what riders report about it, and its history.",
+    );
+    expect(meta.getTag('property="og:description"')?.content).toBe(description);
+  });
+
+  it("answers 404 with 'That unit is no longer listed' and the station link when the unit is not there", async () => {
+    const responseInit: ResponseInit = {};
+    h = await createUnitPage({ platform: "server", responseInit });
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData({ assets: [] }) });
+    await h.settle();
+
+    expect(responseInit.status).toBe(404);
+    expect(textOf(h.byTestId("unit-not-listed"))).toContain("That unit is no longer listed.");
+    const link = h.byTestId("unit-not-listed-link")!;
+    expect(link.getAttribute("href")).toBe("/station/7");
+    expect(textOf(link)).toBe("Go to Pasar Seni");
+    expect(TestBed.inject(Title).getTitle()).toBe("MLPTF | Page not found");
+    expect(h.byTestId("unit-checking")).toBeNull();
+  });
+
+  it("renders the app's 404 page for a station that does not exist", async () => {
+    h = await createUnitPage({ platform: "server" });
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData({ stations: [], assets: [] }) });
+    await h.settle();
+
+    expect(h.byTestId("unit-not-found")).not.toBeNull();
+    expect(h.byTestId("unit-page")).toBeNull();
+  });
+
+  it.each([
+    ["station", { stationId: "pasar-seni" }],
+    ["unit", { assetId: "lift-1" }],
+  ])("asks nothing for an id that cannot be a %s, and says not found", async (_label, ids) => {
+    h = await createUnitPage(ids);
+    await h.settle();
+    h.http.expectNone(() => true);
+    expect(h.byTestId("unit-not-found")).not.toBeNull();
+  });
+
+  it("shows a placeholder while the unit loads, and a retry banner (not a 404) when it fails", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    expect(h.byTestId("unit-loading")).not.toBeNull();
+
+    h.expectOp("UnitPage").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    expect(textOf(h.byTestId("unit-page"))).toContain("Couldn't load this unit.");
+    expect(h.byTestId("unit-loading")).toBeNull();
+    expect(h.byTestId("unit-not-found")).toBeNull();
+  });
+});
+
+describe("UnitPage: the state, read in the browser", () => {
+  it("reads this one unit, and shows its state, headline, counts, votes and operator", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+    const request = h.expectOp("UnitBoard");
+    expect(request.request.body.variables).toEqual({ assetId: "42" });
+    request.flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+
+    expect(h.byTestId("unit-checking")).toBeNull();
+    expect(textOf(h.byTestId("unit-state"))).toBe("Broken, confirmed");
+    expect(textOf(h.byTestId("unit-headline"))).toBe("Out of use for about 2 days 4 hours");
+    expect(textOf(h.byTestId("unit-report-count"))).toBe("Reported broken 5 times by 4 riders");
+    expect(textOf(h.byTestId("vote-broken"))).toBe("Still broken · 4");
+    expect(textOf(h.byTestId("vote-works"))).toBe("It works now");
+    // The page's heading names the unit; the row does not repeat it, nor link to itself.
+    expect(h.byTestId("unit-name")).toBeNull();
+    expect(h.byTestId("unit-history")).toBeNull();
+    const operator = textOf(h.byTestId("operator-contact"));
+    expect(operator).toContain(
+      "Ask Rapid KL before you travel. At the station now? Ask staff for help.",
+    );
+  });
+
+  it("lists What happened as an ordered list, oldest first, the current phase 'so far'", async () => {
+    await open([brokenLift()]);
+
+    const list = h.byTestId("timeline")!;
+    expect(list.tagName).toBe("OL");
+    expect(textOf(h.byTestId("unit-what-happened-heading"))).toBe("What happened");
+    const rows = h.allByTestId("timeline-row");
+    expect(rows.map(textOf)).toEqual([
+      "Reported · Wed 2 Dec 08:10 40 minutes · 1 said broken",
+      "Confirmed · Wed 08:50 1 day 9 hours · 3 said broken",
+      "May still be broken · Thu 17:50 20 minutes · 1 said it works",
+      "Confirmed again · Thu 18:10 18 hours so far · 1 said broken",
+    ]);
+    expect(rows[3].getAttribute("data-current")).toBe("true");
+    // The dots are decoration.
+    for (const row of rows) {
+      expect(row.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it("moves 'so far' and the headline on with the minute tick", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(NOW);
+    await open([brokenLift()]);
+
+    vi.advanceTimersByTime(2 * 60 * 60_000);
+    await h.settle();
+    expect(textOf(h.allByTestId("timeline-detail").at(-1))).toBe("20 hours so far · 1 said broken");
+    expect(textOf(h.byTestId("unit-headline"))).toBe("Out of use for about 2 days 6 hours");
+  });
+
+  it("ends a recent close with its Closed line, and offers Report broken", async () => {
+    await open([
+      unitPageStatus({ asset: LIFT, code: "RIDERS_SAY_WORKS", lastClosed: closedIssue() }),
+    ]);
+
+    expect(textOf(h.byTestId("unit-state"))).toBe("Riders say it works again");
+    expect(textOf(h.byTestId("unit-headline"))).toBe("Was out of use for about 1 day 2 hours");
+    const titles = h.allByTestId("timeline-title").map(textOf);
+    expect(titles.at(-1)).toBe("Closed · Thu 20:00");
+    expect(textOf(h.allByTestId("timeline-detail").at(-1))).toBe("Riders said it works");
+    expect(h.allByTestId("timeline-row").at(-1)!.hasAttribute("data-checked")).toBe(false);
+    expect(h.byTestId("report-broken")).not.toBeNull();
+  });
+
+  it("marks only a moderator's close as checked (green)", async () => {
+    await open([
+      unitPageStatus({
+        asset: LIFT,
+        code: "CHECKED_WORKING",
+        lastClosed: closedIssue({ resolution: "STAFF" }),
+      }),
+    ]);
+
+    const closed = h.allByTestId("timeline-row").at(-1)!;
+    expect(textOf(closed)).toBe("Closed · Thu 20:00 A moderator checked it works");
+    expect(closed.hasAttribute("data-checked")).toBe(true);
+    expect(
+      h.allByTestId("timeline-row").filter((row) => row.hasAttribute("data-checked")),
+    ).toHaveLength(1);
+  });
+
+  it("says a lift with no reports may still be broken, with Report broken and no What happened", async () => {
+    await open([unitPageStatus({ asset: LIFT })]);
+
+    expect(`${textOf(h.byTestId("unit-state"))}. ${textOf(h.byTestId("unit-headline"))}`).toBe(
+      "No current reports. A lift with no reports may still be broken.",
+    );
+    expect(textOf(h.byTestId("report-broken"))).toBe("Report broken");
+    expect(h.byTestId("unit-what-happened")).toBeNull();
+    expect(h.byTestId("unit-report-count")).toBeNull();
+  });
+
+  it("collapses earlier issues, one line each, each opening its own list", async () => {
+    const open1 = timelineIssue();
+    await open(
+      [brokenLift({ openIssues: [open1] })],
+      [
+        open1,
+        earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6),
+        earlier("i0", "2026-10-01T07:00:00", "2026-10-01T09:30:00", 1),
+      ],
+    );
+
+    const group = h.byTestId("earlier-issues") as HTMLDetailsElement;
+    expect(group.tagName).toBe("DETAILS");
+    expect(group.open).toBe(false);
+    expect(textOf(h.byTestId("earlier-issues-summary"))).toBe("Earlier issues (2)");
+    expect(h.allByTestId("earlier-issue-line").map(textOf)).toEqual([
+      "12 Nov: out of use 3 days, 6 reports",
+      "1 Oct: out of use 2 hours 30 minutes, 1 report",
+    ]);
+    const first = h.allByTestId("earlier-issue")[0] as HTMLDetailsElement;
+    expect(first.open).toBe(false);
+    const rows = first.querySelectorAll('[data-testid="timeline-row"]');
+    expect([...rows].map(textOf)).toEqual([
+      "Reported · Thu 12 Nov 09:00 3 days · 6 said broken",
+      "Closed · Sun 09:00 The reporter said it works",
+    ]);
+    expect(h.byTestId("earlier-issues-more")).toBeNull();
+  });
+
+  it("says '(N+)' while there are older issues, and loads them on request", async () => {
+    const i2 = earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6);
+    await open([unitPageStatus({ asset: LIFT })], [i2], { hasNextPage: true });
+    expect(textOf(h.byTestId("earlier-issues-summary"))).toBe("Earlier issues (1+)");
+
+    await h.click(h.byTestId("earlier-issues-more"));
+    const more = h.expectOp("UnitIssues");
+    expect(more.request.body.variables).toEqual({ assetId: "42", after: "after-i2" });
+    more.flush({
+      data: {
+        assetIssues: issuePage(
+          [
+            earlier("i1", "2026-10-01T07:00:00", "2026-10-01T09:30:00", 1),
+            earlier("i0", "2026-09-01T07:00:00", "2026-09-01T08:00:00", 2),
+          ],
+          true,
+        ),
+      },
+    });
+    await h.settle();
+    expect(textOf(h.byTestId("earlier-issues-summary"))).toBe("Earlier issues (3+)");
+    expect(h.allByTestId("earlier-issue-line").map(textOf)).toEqual([
+      "12 Nov: out of use 3 days, 6 reports",
+      "1 Oct: out of use 2 hours 30 minutes, 1 report",
+      "1 Sep: out of use 1 hour, 2 reports",
+    ]);
+
+    await h.click(h.byTestId("earlier-issues-more"));
+    const last = h.expectOp("UnitIssues");
+    expect(last.request.body.variables.after).toBe("after-i0");
+    last.flush({ data: { assetIssues: issuePage([], false) } });
+    await h.settle();
+    expect(textOf(h.byTestId("earlier-issues-summary"))).toBe("Earlier issues (3)");
+    expect(h.byTestId("earlier-issues-more")).toBeNull();
+  });
+
+  it("keeps the loaded older issues when the unit is read again, each once", async () => {
+    const i2 = earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6);
+    const i1 = earlier("i1", "2026-10-01T07:00:00", "2026-10-01T09:30:00", 1);
+    await open([unitPageStatus({ asset: LIFT })], [i2], { hasNextPage: true });
+    await h.click(h.byTestId("earlier-issues-more"));
+    h.expectOp("UnitIssues").flush({ data: { assetIssues: issuePage([i1], false) } });
+    await h.settle();
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("UnitBoard").flush({
+      data: unitBoardData([unitPageStatus({ asset: LIFT })], [i2], { hasNextPage: true }),
+    });
+    await h.settle();
+    expect(textOf(h.byTestId("earlier-issues-summary"))).toBe("Earlier issues (2)");
+    expect(h.allByTestId("earlier-issue")).toHaveLength(2);
+  });
+
+  it("says so when older issues fail to load, and tries again", async () => {
+    await open(
+      [unitPageStatus({ asset: LIFT })],
+      [earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+      { hasNextPage: true },
+    );
+    await h.click(h.byTestId("earlier-issues-more"));
+    h.expectOp("UnitIssues").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    expect(textOf(h.byTestId("earlier-issues-error"))).toBe("Couldn't load older issues.");
+    expect(textOf(h.byTestId("earlier-issues-more"))).toBe("Try again");
+
+    await h.click(h.byTestId("earlier-issues-more"));
+    h.expectOp("UnitIssues").flush({ data: { assetIssues: issuePage([], false) } });
+    await h.settle();
+    expect(h.byTestId("earlier-issues-error")).toBeNull();
+  });
+
+  it("has no earlier issues section when there are none", async () => {
+    await open([brokenLift()], [timelineIssue()]);
+    expect(h.byTestId("earlier-issues")).toBeNull();
+  });
+
+  it("leaves out the operator and Trapped in a lift? on an escalator, and says 'Stopped'", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({
+      data: unitPageData({
+        assets: [{ ...unitPageData().assets[0], assetType: "ESCALATOR", insideGates: false }],
+      }),
+    });
+    await h.settle();
+    expect(h.byTestId("trapped-toggle")).toBeNull();
+    expect(textOf(h.byTestId("unit-gates"))).toBe("Outside the ticket gates");
+    expect(textOf(h.byTestId("unit-title"))).toBe("Escalator · KJ: Ticket level to platform 2");
+    h.expectOp("UnitBoard").flush({
+      data: unitBoardData([
+        brokenLift({
+          asset: faultAsset({ ...LIFT, assetType: "ESCALATOR" }),
+          code: "STOPPED_WALKABLE",
+          openIssues: [timelineIssue({ problem: "STOPPED" })],
+        }),
+      ]),
+    });
+    await h.settle();
+
+    expect(textOf(h.byTestId("unit-headline"))).toBe("Stopped for about 2 days 4 hours");
+    expect(h.byTestId("operator-contact")).toBeNull();
+    expect(h.byTestId("trapped-toggle")).toBeNull();
+  });
+
+  it("says the unit is no longer listed when the board no longer has it", async () => {
+    await open([]);
+    expect(textOf(h.byTestId("unit-not-listed"))).toContain("That unit is no longer listed.");
+    expect(h.byTestId("unit-not-listed-link")!.getAttribute("href")).toBe("/station/7");
+    expect(h.byTestId("unit-state")).toBeNull();
+  });
+
+  it("never falls back to 'No current reports' when the board fails", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    expect(textOf(h.byTestId("unit-page"))).toContain("Couldn't load reports.");
+    expect(textOf(h.byTestId("unit-page"))).not.toContain("No current reports");
+  });
+
+  it("shows the state readable but no buttons while reporting is paused", async () => {
+    await open([brokenLift()], [], {
+      assetRules: { enabled: false, ridersToClose: 2, quietCloseHours: 72, undoMinutes: 15 },
+    });
+
+    expect(textOf(h.byTestId("unit-paused"))).toBe(
+      "Reporting is paused. These may be out of date.",
+    );
+    expect(h.byTestId("vote-buttons")).toBeNull();
+    expect(textOf(h.byTestId("unit-headline"))).toBe("Out of use for about 2 days 4 hours");
+    expect(h.byTestId("timeline")).not.toBeNull();
+  });
+
+  it("opens the report sheet on this unit from Report broken, with no other unit to choose", async () => {
+    await open([unitPageStatus({ asset: LIFT })]);
+
+    await h.click(h.byTestId("report-broken"));
+    expect(textOf(h.byTestId("fault-sheet-title"))).toBe("Report this lift as not working");
+    expect(h.byTestId("sheet-send")).not.toBeNull();
+    expect(h.byTestId("sheet-back")).toBeNull();
+  });
+
+  it("sends 'Still broken' with the open issue and reads the unit again", async () => {
+    await open([brokenLift()]);
+
+    await h.click(h.byTestId("vote-broken"));
+    const send = h.expectOp("ReportAssetProblem");
+    expect(send.request.body.variables.input).toMatchObject({ assetId: "42", issueId: "i1" });
+    send.flush({
+      data: {
+        reportAssetProblem: {
+          outcome: "RECORDED",
+          error: null,
+          joinedExisting: true,
+          entryId: "v:1",
+          assetId: "42",
+          similarAssetIds: [],
+        },
+      },
+    });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+    expect(textOf(h.byTestId("unit-status-line"))).toBe("Sent. Your report is counted.");
+  });
+
+  it("reads the unit again when the tab becomes visible", async () => {
+    await open([brokenLift()]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+    expect(h.byTestId("unit-state")).not.toBeNull();
+  });
+
+  it("reads the unit again on sign-in, for the viewer's own side", async () => {
+    const auth = fakeAuth(false);
+    await open([brokenLift()], [], {}, { auth });
+    auth.isLoggedIn.set(true);
+    auth.user.set({ uid: "u1" });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+  });
+
+  it("brings back this unit's kept 'Not sent' after a reload, and Retry reuses its key", async () => {
+    localStorage.setItem(
+      PENDING_SEND_KEY,
+      JSON.stringify({
+        u1: {
+          "7/42": {
+            kind: "BROKEN",
+            stationId: "7",
+            unitKey: "42",
+            unitText: "lift KJ: Ticket level to platform 2",
+            assetType: "LIFT",
+            input: { assetId: "42", issueId: "i1", clientKey: "k-kept" },
+            tappedAt: NOW.getTime() - 5 * 60_000,
+          },
+        },
+      }),
+    );
+    await open([brokenLift()]);
+
+    expect(textOf(h.byTestId("unit-status-line"))).toBe(
+      "Not sent: 'Broken' for lift KJ: Ticket level to platform 2.",
+    );
+    await h.click(h.byTestId("retry"));
+    const sent = h.expectOp("ReportAssetProblem");
+    expect(sent.request.body.variables.input).toMatchObject({ assetId: "42", clientKey: "k-kept" });
+    sent.flush({
+      data: {
+        reportAssetProblem: {
+          outcome: "RECORDED",
+          error: null,
+          joinedExisting: true,
+          entryId: "v:1",
+          assetId: "42",
+          similarAssetIds: [],
+        },
+      },
+    });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+    expect(localStorage.getItem(PENDING_SEND_KEY) ?? "").not.toContain("k-kept");
+  });
+
+  it("keeps History off this page's row, and the operator block while reporting is paused", async () => {
+    await open([brokenLift()], [], {
+      assetRules: { enabled: false, ridersToClose: 2, quietCloseHours: 72, undoMinutes: 15 },
+    });
+    expect(h.byTestId("unit-history")).toBeNull();
+    expect(h.byTestId("operator-contact")).not.toBeNull();
+  });
+
+  it("has no structural accessibility violation", async () => {
+    const open1 = timelineIssue();
+    await open(
+      [brokenLift({ openIssues: [open1] })],
+      [open1, earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+      {},
+      { auth: fakeAuth(false) },
+    );
+    await expectNoAxeViolations(h.fixture);
+  });
+});

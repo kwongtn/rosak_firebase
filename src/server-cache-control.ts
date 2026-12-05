@@ -41,7 +41,8 @@ const SSR_CACHE_POLICIES: readonly (readonly [RegExp, string])[] = [
   [/^\/$/, HOME_CACHE_CONTROL],
   [/^\/methodology\/?$/, METHODOLOGY_CACHE_CONTROL],
   [/^\/(?:gallery|insiden|spotting)(?:\/.*)?$/, LIVE_CACHE_CONTROL],
-  [/^\/station\/[^/]+\/?$/, LIVE_CACHE_CONTROL],
+  // A station, and one of its units (whose server HTML holds its identity only, no state).
+  [/^\/station\/[^/]+(?:\/unit\/[^/]+)?\/?$/, LIVE_CACHE_CONTROL],
   [/^\/(?:about|gdpr)\/?$/, CMS_CACHE_CONTROL],
 ];
 

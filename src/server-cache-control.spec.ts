@@ -38,6 +38,8 @@ describe("ssrCacheControl", () => {
     ["/spotting/4/vehicle/12"],
     ["/station/17"],
     ["/station/17/"],
+    ["/station/17/unit/42"],
+    ["/station/17/unit/42/"],
   ])("caches live public data for 30 s, revalidating for 5 minutes: %s", (path) => {
     expect(policyFor(path)).toBe(LIVE);
   });
@@ -60,6 +62,8 @@ describe("ssrCacheControl", () => {
     ["an empty query marker", "/?"],
     ["a station list without an id", "/station"],
     ["a station with a sub-path", "/station/17/lines"],
+    ["a unit path without a unit", "/station/17/unit"],
+    ["a unit with a sub-path", "/station/17/unit/42/history"],
     ["a path that only starts with a cached name", "/spotting-old"],
     ["a path that only starts with a cached name", "/gallerysomething"],
     ["an unknown page", "/nowhere"],

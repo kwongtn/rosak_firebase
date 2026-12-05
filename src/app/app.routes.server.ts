@@ -64,6 +64,12 @@ export const serverRoutes: ServerRoute[] = [
     path: "station/:id",
     renderMode: RenderMode.Server,
   },
+  // /station/:id/unit/:assetId renders the unit's identity only (its name, its station, Trapped in
+  // a lift?): the state is read in the browser, so the HTML is the same for everyone and cacheable.
+  {
+    path: "station/:id/unit/:assetId",
+    renderMode: RenderMode.Server,
+  },
   // /console is admin-only, auth-gated routes — SSR cannot authenticate the session, so render client-only.
   {
     path: "console/**",

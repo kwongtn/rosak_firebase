@@ -1,0 +1,467 @@
+import { Component, RESPONSE_INIT, computed, effect, inject, input, signal } from "@angular/core";
+import { Meta, Title } from "@angular/platform-browser";
+import { RouterLink } from "@angular/router";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideChevronDown, lucideChevronLeft } from "@ng-icons/lucide";
+
+import { GraphQLClient, graphqlResource } from "../../../core/graphql/graphql-client";
+import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
+import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
+import { HlmButton } from "../../../ui/button/button";
+import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
+import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
+import { NotFoundPage } from "../../not-found/not-found.page";
+import { FaultActionsService } from "../data/fault-actions.service";
+import { FaultSheetService } from "../data/fault-sheet.service";
+import {
+  UNIT_ISSUES_QUERY,
+  UNIT_PAGE_QUERY,
+  type IssuePage,
+  type TimelineIssue,
+  type UnitIssuesQueryData,
+  type UnitIssuesQueryVars,
+  type UnitPageQueryData,
+  type UnitPageQueryVars,
+  type UnitStatus,
+} from "../data/fault.queries";
+import { operatorsFor } from "../data/operator-contacts";
+import { FAULT_TEXT, classLabel, unitName } from "../data/status-labels.util";
+import {
+  earlierIssueLine,
+  earlierIssues,
+  headline,
+  reportCountLine,
+  topIssue,
+} from "../data/timeline.util";
+import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
+import { ReportSheetComponent } from "../report-sheet/report-sheet.component";
+import { TimelineComponent } from "../timeline/timeline.component";
+import { TrappedInLiftComponent } from "../trapped/trapped-in-lift.component";
+import { UnitRowComponent } from "../unit-row/unit-row.component";
+
+/** The title of the wildcard route (app.routes.ts), which a unit that is not listed takes. */
+const NOT_FOUND_TITLE = "MLPTF | Page not found";
+
+/** A summary that reads as a disclosure: no browser marker, our chevron turned when open. */
+const SUMMARY =
+  "focus-visible:ring-ring flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg outline-none focus-visible:ring-3 [&::-webkit-details-marker]:hidden";
+
+/**
+ * `/station/:id/unit/:assetId`: one lift or escalator (product spec 7.6, 9.2), where a rider decides
+ * whether to travel. The back link to the station and **Trapped in a lift?**; the unit's name,
+ * inside or outside the gates and how to find it; its state with the headline and "Reported broken
+ * N times by M riders"; the vote buttons or **Report broken**; for a lift, the operator to ask;
+ * **What happened** as an ordered list; and the earlier issues, collapsed.
+ *
+ * The server renders the identity only (`UNIT_PAGE_QUERY`), so its cached HTML says "Checking
+ * rider reports…" and holds no state and nothing per viewer. The state, the timeline and the
+ * history are one browser read (`FaultActionsService` bound to this unit), refreshed after the
+ * rider's own action and when the tab comes back. A unit not listed at this station answers 404
+ * with "That unit is no longer listed." and a link to the station.
+ */
+@Component({
+  selector: "app-unit-page",
+  imports: [
+    RouterLink,
+    NgIcon,
+    HlmButton,
+    HlmSkeleton,
+    RetryBannerComponent,
+    AppNavComponent,
+    AppFooterComponent,
+    NotFoundPage,
+    OperatorContactComponent,
+    ReportSheetComponent,
+    TimelineComponent,
+    TrappedInLiftComponent,
+    UnitRowComponent,
+  ],
+  providers: [
+    FaultActionsService,
+    FaultSheetService,
+    provideIcons({ lucideChevronDown, lucideChevronLeft }),
+  ],
+  template: `
+    @if (stationNotFound()) {
+      <!-- The app's 404 page, with its own nav and footer; on the server it sets the 404 status. -->
+      <app-not-found data-testid="unit-not-found" />
+    } @else {
+      <app-nav />
+      <div class="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
+        <main class="flex flex-1 flex-col gap-5" data-testid="unit-page">
+          @if (identity.hasError()) {
+            <app-retry-banner [resource]="identity" message="Couldn't load this unit." />
+          } @else if (station(); as station) {
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <a
+                [routerLink]="['/station', station.id]"
+                class="focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 rounded-md text-base font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+                data-testid="unit-back"
+              >
+                <ng-icon name="lucideChevronLeft" class="size-4 shrink-0" aria-hidden="true" />
+                <span class="sr-only">Back to</span>
+                {{ station.displayName }}
+              </a>
+              @if (isLift()) {
+                <app-trapped-in-lift />
+              }
+            </div>
+
+            @if (asset(); as asset) {
+              <header class="flex flex-col gap-1">
+                <h1 class="text-2xl font-bold" data-testid="unit-title">
+                  <span class="text-muted-foreground font-normal">{{ kind() }} ·</span>
+                  {{ name() }}
+                </h1>
+                @if (gatesLine(); as gates) {
+                  <p class="text-base" data-testid="unit-gates">{{ gates }}</p>
+                }
+                @if (asset.longDescription) {
+                  <p class="text-muted-foreground text-base" data-testid="unit-description">
+                    {{ asset.longDescription }}
+                  </p>
+                }
+              </header>
+            }
+
+            @if (notListed()) {
+              <div class="flex flex-col gap-3" data-testid="unit-not-listed">
+                <p class="text-base font-medium">That unit is no longer listed.</p>
+                <a
+                  hlmBtn
+                  variant="outline"
+                  size="xl"
+                  class="self-start"
+                  [routerLink]="['/station', station.id]"
+                  data-testid="unit-not-listed-link"
+                >
+                  Go to {{ station.displayName }}
+                </a>
+              </div>
+            } @else if (unit(); as unit) {
+              @if (!actions.reportingOpen()) {
+                <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
+              }
+              <app-unit-row [unit]="unit" [onPage]="true" (reportBroken)="openSheet(unit)">
+                @if (headline(); as line) {
+                  <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
+                }
+                @if (reportCount(); as line) {
+                  <p class="text-base" data-testid="unit-report-count">{{ line }}</p>
+                }
+              </app-unit-row>
+
+              @if (operators().length > 0) {
+                <app-operator-contact
+                  mode="ask"
+                  [operators]="operators()"
+                  [station]="station.displayName"
+                  [units]="['Lift ' + name()]"
+                  [at]="actions.now()"
+                />
+              }
+
+              @if (top(); as issue) {
+                <section
+                  class="flex flex-col gap-3 pt-2"
+                  aria-labelledby="unit-what-happened-heading"
+                  data-testid="unit-what-happened"
+                >
+                  <h2
+                    id="unit-what-happened-heading"
+                    class="text-lg font-semibold"
+                    data-testid="unit-what-happened-heading"
+                  >
+                    What happened
+                  </h2>
+                  <app-fault-timeline
+                    [issue]="issue"
+                    [now]="actions.now()"
+                    [rules]="actions.rules()"
+                  />
+                </section>
+              }
+
+              @if (earlier().length > 0) {
+                <details class="group/earlier flex flex-col" data-testid="earlier-issues">
+                  <summary
+                    [class]="summary + ' text-lg font-semibold'"
+                    data-testid="earlier-issues-summary"
+                  >
+                    Earlier issues ({{ earlier().length }}{{ olderHidden() ? "+" : "" }})
+                    <ng-icon
+                      name="lucideChevronDown"
+                      class="size-5 shrink-0 transition-transform group-open/earlier:rotate-180 motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <ul class="flex flex-col gap-2 pt-1">
+                    @for (issue of earlier(); track issue.id) {
+                      <li>
+                        <details
+                          class="group/issue border-border rounded-lg border"
+                          data-testid="earlier-issue"
+                        >
+                          <summary
+                            [class]="summary + ' px-3 text-base'"
+                            data-testid="earlier-issue-line"
+                          >
+                            {{ earlierLine(issue) }}
+                            <ng-icon
+                              name="lucideChevronDown"
+                              class="size-4 shrink-0 transition-transform group-open/issue:rotate-180 motion-reduce:transition-none"
+                              aria-hidden="true"
+                            />
+                          </summary>
+                          <div class="px-3 pt-1 pb-3">
+                            <app-fault-timeline
+                              [issue]="issue"
+                              [now]="actions.now()"
+                              [rules]="actions.rules()"
+                            />
+                          </div>
+                        </details>
+                      </li>
+                    }
+                  </ul>
+                  @if (olderHidden()) {
+                    <div class="flex flex-col items-start gap-2 pt-3">
+                      <p class="text-base empty:hidden" role="status">
+                        @if (olderState() === "failed") {
+                          <span data-testid="earlier-issues-error"
+                            >Couldn't load older issues.</span
+                          >
+                        }
+                      </p>
+                      <button
+                        hlmBtn
+                        variant="outline"
+                        size="xl"
+                        [attr.aria-disabled]="olderState() === 'loading' || null"
+                        (click)="showOlder()"
+                        data-testid="earlier-issues-more"
+                      >
+                        @switch (olderState()) {
+                          @case ("loading") {
+                            Loading…
+                          }
+                          @case ("failed") {
+                            Try again
+                          }
+                          @default {
+                            Show older issues
+                          }
+                        }
+                      </button>
+                    </div>
+                  }
+                </details>
+              }
+            } @else if (actions.board.hasError()) {
+              <app-retry-banner [resource]="actions.board" message="Couldn't load reports." />
+            } @else if (asset()) {
+              <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
+              <p class="text-base" role="status" data-testid="unit-checking">
+                Checking rider reports…
+              </p>
+            }
+          } @else {
+            <div class="flex flex-col gap-4" data-testid="unit-loading">
+              <div hlmSkeleton class="h-6 w-40"></div>
+              <div hlmSkeleton class="h-8 w-full max-w-md"></div>
+              <div hlmSkeleton class="h-32 w-full"></div>
+            </div>
+          }
+        </main>
+
+        <app-footer />
+      </div>
+
+      @defer (when sheet.isOpen(); prefetch on idle) {
+        <app-fault-report-sheet />
+      }
+    }
+  `,
+})
+export class UnitPage {
+  /** The station id, from the route. */
+  readonly id = input.required<string>();
+  readonly assetId = input.required<string>();
+
+  protected readonly actions = inject(FaultActionsService);
+  protected readonly sheet = inject(FaultSheetService);
+  private readonly title = inject(Title);
+  private readonly meta = inject(Meta);
+  private readonly responseInit = inject(RESPONSE_INIT);
+  private readonly client = inject(GraphQLClient);
+  protected readonly text = FAULT_TEXT;
+  protected readonly summary = SUMMARY;
+
+  /** The backend rejects a non-numeric id with a GraphQL error (a retry banner and a Sentry event),
+   *  so such an id is not found without asking, as on the station page. */
+  private readonly hasNumericIds = computed(
+    () => /^\d+$/.test(this.id()) && /^\d+$/.test(this.assetId()),
+  );
+
+  protected readonly identity = graphqlResource<UnitPageQueryData, UnitPageQueryVars>(() =>
+    this.hasNumericIds()
+      ? { query: UNIT_PAGE_QUERY, variables: { stationId: this.id(), assetId: this.assetId() } }
+      : undefined,
+  );
+  protected readonly station = computed(() => this.identity.data()?.stations[0]);
+  protected readonly asset = computed(() => this.identity.data()?.assets[0]);
+  protected readonly stationNotFound = computed(
+    () => !this.hasNumericIds() || this.identity.data()?.stations.length === 0,
+  );
+  /** The station exists, but the unit is not listed at it: gone, hidden, or at another station. */
+  private readonly notListedHere = computed(
+    () => !!this.station() && this.identity.data()?.assets.length === 0,
+  );
+
+  /** The board as this page reads it: one unit, its timeline and its listed issues. */
+  private readonly board = computed(() => {
+    const data = this.actions.board.data();
+    return data && "assetIssues" in data ? data : null;
+  });
+  protected readonly unit = computed(() => this.board()?.unitBoard[0] ?? null);
+  /** Not listed when the page was rendered, or gone (merged or hidden) since. */
+  protected readonly notListed = computed(
+    () => this.notListedHere() || this.board()?.unitBoard.length === 0,
+  );
+
+  protected readonly kind = computed(() => classLabel(this.asset()?.assetType ?? ""));
+  protected readonly name = computed(() => {
+    const asset = this.asset();
+    return asset ? unitName(asset) : "";
+  });
+  protected readonly isLift = computed(() => this.asset()?.assetType === "LIFT");
+  protected readonly gatesLine = computed(() => {
+    const inside = this.asset()?.insideGates;
+    if (inside === true) return "Inside the ticket gates";
+    return inside === false ? "Outside the ticket gates" : null;
+  });
+
+  protected readonly top = computed(() => {
+    const unit = this.unit();
+    return unit ? topIssue(unit) : null;
+  });
+  protected readonly headline = computed(() => {
+    const unit = this.unit();
+    return unit ? headline(unit, this.actions.now()) : null;
+  });
+  protected readonly reportCount = computed(() => {
+    const top = this.top();
+    return top ? reportCountLine(top) : null;
+  });
+
+  /**
+   * What **Show older issues** has read for this unit: every issue listed at that moment plus the
+   * pages after it, so an issue a re-read pushes off the board's first page stays listed.
+   */
+  private readonly older = signal<{
+    assetId: string;
+    issues: TimelineIssue[];
+    pageInfo: IssuePage["pageInfo"];
+  } | null>(null);
+  private readonly olderHere = computed(() => {
+    const older = this.older();
+    return older?.assetId === this.assetId() ? older : null;
+  });
+  protected readonly olderState = signal<"idle" | "loading" | "failed">("idle");
+  /** Every listed issue, newest first and each once; the board's fresh copy wins. */
+  private readonly listed = computed(() => {
+    const page = this.board()?.assetIssues.edges.map((edge) => edge.node) ?? [];
+    const onPage = new Set(page.map((issue) => issue.id));
+    const older = this.olderHere()?.issues.filter((issue) => !onPage.has(issue.id)) ?? [];
+    return [...page, ...older];
+  });
+  private readonly pageInfo = computed(
+    () => this.olderHere()?.pageInfo ?? this.board()?.assetIssues.pageInfo ?? null,
+  );
+  protected readonly earlier = computed(() => earlierIssues(this.listed(), this.top()));
+  /** The connection has no total, so with more to read the count says "N+". */
+  protected readonly olderHidden = computed(() => this.pageInfo()?.hasNextPage === true);
+
+  /** For a lift: the operator of its line, or every operator at the station when it has none. */
+  protected readonly operators = computed(() => {
+    const station = this.station();
+    const asset = this.asset();
+    return station && asset && this.isLift() ? operatorsFor([asset.lineId], station.lines) : [];
+  });
+
+  constructor() {
+    // Nothing is read until the identity says the unit is listed at this station.
+    this.actions.bind(
+      computed(() => (this.asset() ? this.station() : undefined)),
+      this.assetId,
+    );
+
+    // The unit's title and share tags, identity only (the server HTML is cached for everyone). Read
+    // before setting, so the cleanup puts back what the router and index.html left.
+    effect((onCleanup) => {
+      const station = this.station()?.displayName;
+      const name = this.name();
+      if (!station || !name) return;
+      const unit = `${this.kind()} ${name}`;
+      const title = `${unit}, ${station} | MLPTF`;
+      const description = `${unit} at ${station} station: what riders report about it, and its history.`;
+      const routeTitle = this.title.getTitle();
+      const siteDescription = this.meta.getTag('name="description"')?.content;
+      this.title.setTitle(title);
+      this.meta.updateTag({ name: "description", content: description });
+      this.meta.updateTag({ property: "og:title", content: title });
+      this.meta.updateTag({ property: "og:description", content: description });
+      onCleanup(() => {
+        this.title.setTitle(routeTitle);
+        if (siteDescription !== undefined) {
+          this.meta.updateTag({ name: "description", content: siteDescription });
+        }
+        this.meta.removeTag('property="og:title"');
+        this.meta.removeTag('property="og:description"');
+      });
+    });
+
+    effect((onCleanup) => {
+      if (!this.stationNotFound() && !this.notListedHere()) return;
+      // On the server: a unit that is not listed here is a real 404 (NotFoundPage sets its own).
+      if (this.notListedHere() && this.responseInit) this.responseInit.status = 404;
+      const routeTitle = this.title.getTitle();
+      this.title.setTitle(NOT_FOUND_TITLE);
+      onCleanup(() => this.title.setTitle(routeTitle));
+    });
+  }
+
+  protected openSheet(unit: UnitStatus): void {
+    this.sheet.open({ step: "unit", assetId: unit.asset.id });
+  }
+
+  /** **Show older issues**: the next page after the last one read. */
+  protected async showOlder(): Promise<void> {
+    const after = this.pageInfo()?.endCursor;
+    if (!after || this.olderState() === "loading") return;
+    const assetId = this.assetId();
+    const listed = this.listed();
+    this.olderState.set("loading");
+    try {
+      // Quiet: the button says it failed. A GraphQL error still reaches Sentry.
+      const { assetIssues } = await this.client.request<UnitIssuesQueryData, UnitIssuesQueryVars>(
+        UNIT_ISSUES_QUERY,
+        { assetId, after },
+        undefined,
+        { quiet: true },
+      );
+      this.older.set({
+        assetId,
+        issues: [...listed, ...assetIssues.edges.map((edge) => edge.node)],
+        pageInfo: assetIssues.pageInfo,
+      });
+      this.olderState.set("idle");
+    } catch {
+      this.olderState.set("failed");
+    }
+  }
+
+  protected earlierLine(issue: TimelineIssue): string {
+    return earlierIssueLine(issue, this.actions.now());
+  }
+}

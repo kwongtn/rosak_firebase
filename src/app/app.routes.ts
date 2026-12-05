@@ -70,6 +70,14 @@ export const routes: Routes = [
     loadComponent: () => import("./features/station/station.page").then((m) => m.StationPage),
   },
   {
+    // One lift or escalator at a station: its state, What happened and earlier issues. Every unit
+    // row's History link opens it; the page names the tab after the unit once it has loaded.
+    path: "station/:id/unit/:assetId",
+    title: "MLPTF | Lift or escalator",
+    loadComponent: () =>
+      import("./features/station-faults/unit-page/unit-page.component").then((m) => m.UnitPage),
+  },
+  {
     path: "console",
     title: "MLPTF | Console",
     loadChildren: () => import("./features/console/console.routes").then((m) => m.CONSOLE_ROUTES),
