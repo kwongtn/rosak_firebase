@@ -2250,9 +2250,9 @@
     "semantic_hash": ""
   },
   "MISTAKES.md": {
-    "mtime": 1796426925.2728548,
-    "seen": 1796426962.5566754,
-    "ast_hash": "98750f613b8658db25adc19182f17da1",
+    "mtime": 1796437920.7705073,
+    "seen": 1796437957.2430713,
+    "ast_hash": "96cf516eae6f512c9f5c7f0aa9ce96a2",
     "semantic_hash": ""
   },
   "README.md": {
@@ -2454,9 +2454,9 @@
     "semantic_hash": ""
   },
   "docs/progress/2026/SUMMARY.md": {
-    "mtime": 1796426925.2737257,
-    "seen": 1796426962.5568416,
-    "ast_hash": "88298fb10d435bb1260bed4a793c70c0",
+    "mtime": 1796437920.771353,
+    "seen": 1796437957.2432063,
+    "ast_hash": "392643593844885522ac6b463ab30991",
     "semantic_hash": ""
   },
   "public/ads.txt": {
@@ -4194,9 +4194,9 @@
     "semantic_hash": ""
   },
   "docs/components/station.md": {
-    "mtime": 1796426915.907877,
-    "seen": 1796426962.5567987,
-    "ast_hash": "20b7940546fc68df0b4d43970a6b0699",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.243165,
+    "ast_hash": "75fe341bf90b34d0e433e1e1dc8e5cf0",
     "semantic_hash": ""
   },
   "docs/progress/2026/10/22.md": {
@@ -5070,15 +5070,15 @@
     "semantic_hash": ""
   },
   "docs/progress/2026/12/05.md": {
-    "mtime": 1796426925.2710135,
-    "seen": 1796426962.5568395,
-    "ast_hash": "70a14ec2d651719cfcf772dfa2104c44",
+    "mtime": 1796437920.7683947,
+    "seen": 1796437957.243204,
+    "ast_hash": "43b1979939dbe65c1c60c2ab274da483",
     "semantic_hash": ""
   },
   "docs/progress/2026/12/SUMMARY.md": {
-    "mtime": 1796426925.273477,
-    "seen": 1796426962.5568404,
-    "ast_hash": "293e0e3b80fccd095f840f9b47ab910a",
+    "mtime": 1796437920.7711642,
+    "seen": 1796437957.243205,
+    "ast_hash": "9666333aa613882fd5db2ad360a540aa",
     "semantic_hash": ""
   },
   "e2e/sheet-dialog.spec.ts": {
@@ -5112,27 +5112,27 @@
     "semantic_hash": ""
   },
   "src/app/features/station-faults/add-unit/add-unit-step.component.ts": {
-    "mtime": 1796426915.911988,
-    "seen": 1796426962.5564141,
-    "ast_hash": "1b4b26fc460005c2ad999991ed909bbe",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428334,
+    "ast_hash": "c17219c448da05da4f31686f21fd3145",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/add-unit.util.spec.ts": {
-    "mtime": 1796426915.911988,
-    "seen": 1796426962.5564163,
-    "ast_hash": "ca4b76618f8f9a56721310f166e55674",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.242836,
+    "ast_hash": "6499ef64c94e6b35587539a86f5964a3",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/add-unit.util.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564187,
-    "ast_hash": "a18ffa45ed213fd3ed520cd9b63c11f1",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428372,
+    "ast_hash": "ce9b2ad3a4b33b47b6002ee9af03b9a1",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/fault-actions.service.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.556421,
-    "ast_hash": "8d23be50f919122dbfb9778b45e5f08f",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428389,
+    "ast_hash": "a2ebdd5236f85363a6714fc4ab5c1d19",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/fault-sheet.service.ts": {
@@ -5142,21 +5142,21 @@
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/fault.queries.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564246,
-    "ast_hash": "9423b367f37229fa40cb10a333b34ffc",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.242841,
+    "ast_hash": "226d771d729dc9ead8072c25c898b793",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/lift-banner.util.spec.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564268,
-    "ast_hash": "35e507a178a2a1b20eafdde877979dc8",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428424,
+    "ast_hash": "c849d59ed389ca46458ec473da1c5b58",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/lift-banner.util.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.556429,
-    "ast_hash": "82af86c3213f013afbdd5ec0dbe55195",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428436,
+    "ast_hash": "f63b1e00f37edec3d0d722cd1108c5fe",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/operator-contacts.spec.ts": {
@@ -5172,27 +5172,27 @@
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/pending-send.util.spec.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564344,
-    "ast_hash": "ebad283451e5188856a5427f7346aabc",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.242847,
+    "ast_hash": "0addf78b551bcb2ff5f94b38fc7196da",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/pending-send.util.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564358,
-    "ast_hash": "ff001d16313c09532f972b25c367278d",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.242848,
+    "ast_hash": "52c7fab9229f09f9e17978fadc70941d",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/status-labels.util.spec.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564368,
-    "ast_hash": "c298f3ea576e6a6ef5517a7f75697bd7",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.242849,
+    "ast_hash": "986a7306b1ab2fd304c90fcfa5460e09",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/data/status-labels.util.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564377,
-    "ast_hash": "04448c6bc01c6846965752a2faa4b291",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428503,
+    "ast_hash": "911111ff46d849c65f96d835e3222f4d",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/operator-contact/operator-contact.component.ts": {
@@ -5202,33 +5202,33 @@
     "semantic_hash": ""
   },
   "src/app/features/station-faults/report-sheet/report-sheet.component.spec.ts": {
-    "mtime": 1796426915.912656,
-    "seen": 1796426962.5564396,
-    "ast_hash": "fc3a21259e394dba04a15046e0b67237",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428544,
+    "ast_hash": "a1ab0768afeb4c3dbb378ac1ca116074",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/report-sheet/report-sheet.component.ts": {
-    "mtime": 1796426915.9151356,
-    "seen": 1796426962.5564408,
-    "ast_hash": "2b377f0edc030d720626292369591720",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428553,
+    "ast_hash": "126f74ec04bdecf45f0fca46a6b7b480",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/send-status/send-status.component.ts": {
-    "mtime": 1796426915.9151356,
-    "seen": 1796426962.5564418,
-    "ast_hash": "ed75edcf51ef545bb5218d58f3605453",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428567,
+    "ast_hash": "19c5acc06d7afbe097584d15a1353da6",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/station-equipment/station-equipment.component.spec.ts": {
-    "mtime": 1796426915.9151356,
-    "seen": 1796426962.5564432,
-    "ast_hash": "fd2b846c50661d97b28eeac52c6c72f9",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428577,
+    "ast_hash": "205a92958ae21582e424bb935b313ee5",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/station-equipment/station-equipment.component.ts": {
-    "mtime": 1796426915.916322,
-    "seen": 1796426962.556444,
-    "ast_hash": "55fdcd67ac44a511afb26b77502ffff0",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428591,
+    "ast_hash": "daeb8b8f93a712b045a8e49f186fb7d2",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/trapped/trapped-in-lift.component.ts": {
@@ -5238,9 +5238,9 @@
     "semantic_hash": ""
   },
   "src/app/features/station-faults/unit-row/unit-row.component.ts": {
-    "mtime": 1796426915.916322,
-    "seen": 1796426962.5564458,
-    "ast_hash": "594d1deced89380aa777f6a8fb79cb75",
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428613,
+    "ast_hash": "2d440f9c2158fda2ac2c995827839b3a",
     "semantic_hash": ""
   },
   "src/app/features/station-faults/unit-state/unit-state.component.ts": {
@@ -5256,9 +5256,15 @@
     "semantic_hash": ""
   },
   "src/testing/fault-harness.ts": {
-    "mtime": 1796426915.919347,
-    "seen": 1796426962.556641,
-    "ast_hash": "1c98fe8c9a4e71c82a20d2bf63af48f0",
+    "mtime": 1796437903.7523901,
+    "seen": 1796437957.24304,
+    "ast_hash": "9904051f31c49328b1ebb62bfcb876a7",
+    "semantic_hash": ""
+  },
+  "src/app/features/station-faults/plate-number/plate-number-field.component.ts": {
+    "mtime": 1796437903.747905,
+    "seen": 1796437957.2428532,
+    "ast_hash": "7186217cba110443158ca736296920e8",
     "semantic_hash": ""
   }
 }
