@@ -833,7 +833,9 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   and in the browser its state, What happened as an ordered list, and its earlier issues.
   `/station` is the lazy station finder (`station-faults/station-index/`): a station picker, the
   lifts and escalators with problems everywhere and the recent fixes; the front page's card links to
-  it while `ASSET_FAULTS` is on.
+  it while `ASSET_FAULTS` is on. Moderators (`station-faults/moderation/`, lazy) get **To review**
+  first on `/station` and, on a unit page, moderator votes, **Hide note** / **Keep note** and
+  **More**.
   - Deps: `graphqlResource`, `Title`/`Meta`, `RouterLink`, domain-ui `line-status-badge`,
     `NotFoundPage`, home's incident and passenger-status utils, spotting's `humanizeSince`, the
     methodology registry (`incidents.station`, `station.reports`, `equipment.states`,
