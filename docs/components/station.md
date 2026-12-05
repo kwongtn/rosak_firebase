@@ -129,7 +129,8 @@ What riders and moderators of this site report about the station's units (it is 
 - Action buttons are 44px (`size="xl"`); the radio and checkbox chips are at least that tall.
 - A button that would do nothing (sending, signing in, session unknown, a repeat the server would ignore) is `aria-disabled`, so it stays focusable.
 - The row and send status lines are `role="status"` and exist before their text changes. A state is words, icon and colour, and a vote button's name includes its tally and unit.
-- While the section exists, `html` has `scroll-padding-bottom`, so a focused control is not hidden under the sticky bar (WCAG 2.4.11).
+- While the section exists, `html` has `scroll-padding-bottom` (5.5rem plus the safe-area inset), so a focused control is not hidden under the sticky bar (WCAG 2.4.11). The bar pads its bottom by the safe-area inset too.
+- The escalator toggle's `aria-controls` names the list only while the list is rendered.
 
 **Test ids** (`data-testid`)
 

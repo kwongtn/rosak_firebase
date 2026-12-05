@@ -262,7 +262,9 @@ const LIFTS_INFO =
                   size="xl"
                   class="self-start"
                   [attr.aria-expanded]="showAll()"
-                  aria-controls="station-escalator-list"
+                  [attr.aria-controls]="
+                    shownEscalators().length > 0 ? 'station-escalator-list' : null
+                  "
                   (click)="showAll.set(!showAll())"
                   data-testid="escalators-toggle"
                 >
@@ -283,7 +285,7 @@ const LIFTS_INFO =
         @if (actions.reportingOpen()) {
           <!-- Sticky on phones only; html's scroll-padding keeps a focused control clear of it. -->
           <div
-            class="bg-background/95 border-border fixed inset-x-0 bottom-0 z-40 border-t p-3 sm:static sm:border-0 sm:bg-transparent sm:p-0"
+            class="bg-background/95 border-border fixed inset-x-0 bottom-0 z-40 border-t p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:static sm:border-0 sm:bg-transparent sm:p-0"
             data-testid="report-bar"
           >
             <button
@@ -412,7 +414,7 @@ export class StationEquipmentComponent {
     // scrolled clear of it (WCAG 2.4.11). Removed with the page.
     if (injectIsBrowser()) {
       const root = document.documentElement;
-      root.style.scrollPaddingBottom = "5.5rem";
+      root.style.scrollPaddingBottom = "calc(5.5rem + env(safe-area-inset-bottom))";
       inject(DestroyRef).onDestroy(() => root.style.removeProperty("scroll-padding-bottom"));
     }
   }

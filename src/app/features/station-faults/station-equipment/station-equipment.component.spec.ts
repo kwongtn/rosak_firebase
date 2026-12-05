@@ -187,6 +187,27 @@ describe("StationEquipmentComponent: the board", () => {
     expect(textOf(h.byTestId("escalators-toggle"))).toBe("Show 1 with no current reports");
   });
 
+  it("points the escalator toggle only at a list that is on the page", async () => {
+    await open([quietLift, quietEscalator]);
+    const toggle = h.byTestId("escalators-toggle")!;
+    expect(h.root().querySelector("#station-escalator-list")).toBeNull();
+    expect(toggle.hasAttribute("aria-controls")).toBe(false);
+
+    await h.click(toggle);
+    expect(toggle.getAttribute("aria-controls")).toBe("station-escalator-list");
+    expect(h.root().querySelector("#station-escalator-list")).not.toBeNull();
+  });
+
+  it("keeps the sticky report bar clear of the phone's home indicator", async () => {
+    await open([quietLift]);
+    expect(h.byTestId("report-bar")?.className).toContain(
+      "pb-[calc(env(safe-area-inset-bottom)+0.75rem)]",
+    );
+    expect(document.documentElement.style.scrollPaddingBottom).toBe(
+      "calc(5.5rem + env(safe-area-inset-bottom))",
+    );
+  });
+
   it("names the lifts out and the lifts that may not work together, with the operator to ask", async () => {
     const maybe = unitStatus({
       asset: faultAsset({ id: "a3", lineId: "4", shortDescription: "Street to ticket level" }),
