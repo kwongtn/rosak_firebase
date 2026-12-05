@@ -875,7 +875,7 @@ export const METRIC_DOCS: MetricDoc[] = [
     sectionId: "equipment",
     title: "What moderators check again",
     definition:
-      "A moderator is asked to check a breakdown that riders dispute, one that starts within {{assetRules.reviewAfterCloseHours}} of the last one closing, and one that an undo or a removal would have closed. A team mark is listed for review once it is older than {{assetRules.teamMarkReviewDays}}, has no date, or is past its expected return.",
+      "A moderator is asked to check a breakdown that keeps being reported broken after somebody says it works, one that starts within {{assetRules.reviewAfterCloseHours}} of the last one closing, and one that an undo or a removal would have closed. A team mark is listed for review once it is older than {{assetRules.teamMarkReviewDays}}, has no date, or is past its expected return.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
     lastReviewed: REVIEWED_AT_EQUIPMENT,
