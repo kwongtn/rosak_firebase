@@ -105,6 +105,13 @@ export interface TimelineEntry extends FaultEntry {
   note: string | null;
   noteState: NoteState;
   flaggedByMe: boolean;
+  /** Counts by reason, never who flagged; `null` for anyone but a moderator. */
+  flags: NoteFlag[] | null;
+}
+
+export interface NoteFlag {
+  reason: NoteFlagReason;
+  count: number;
 }
 
 export interface FaultIssue {
@@ -165,6 +172,8 @@ export interface TimelineIssue {
   /** The first counted "works" since the latest "broken"; the end of "out of use" once closed. */
   firstWorkingAt: string | null;
   closedAt: string | null;
+  /** The issue is marked for a moderator's review; `null` for anyone else. */
+  needsReview: boolean | null;
   /** Open states only, oldest first; the web draws the **Closed** line from `closedAt`. */
   phases: IssuePhase[];
   /** The oldest claim's ID alone: tells whether `entries` holds them all. */
@@ -415,6 +424,8 @@ const TIMELINE_FIELDS = gql`
     confirmedAt
     firstWorkingAt
     closedAt
+    # null unless the viewer is a moderator
+    needsReview
     phases {
       state
       startedAt
@@ -435,6 +446,11 @@ const TIMELINE_FIELDS = gql`
       note
       noteState
       flaggedByMe
+      # counts by reason; null unless the viewer is a moderator
+      flags {
+        reason
+        count
+      }
     }
   }
 `;

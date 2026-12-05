@@ -81,6 +81,7 @@ export function timelineIssue(
     resolution: null,
     brokenReportCount: 5,
     closedAt: null,
+    needsReview: null,
     phases: [
       phase("REPORTED", "2026-12-02T08:10:00", "2026-12-02T08:50:00", 1, 0),
       phase("CONFIRMED", "2026-12-02T08:50:00", "2026-12-03T17:50:00", 3, 0),
@@ -104,6 +105,7 @@ export function noteEntry(overrides: Partial<TimelineEntry> = {}): TimelineEntry
     note: "The door does not close.",
     noteState: "SHOWN",
     flaggedByMe: false,
+    flags: null,
     ...overrides,
   };
 }
