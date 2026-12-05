@@ -85,7 +85,11 @@ const DESCRIPTION =
     <app-nav />
 
     <div class="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
-      <main class="flex flex-1 flex-col gap-6" data-testid="station-finder">
+      <main
+        class="flex flex-1 flex-col gap-6"
+        data-testid="station-finder"
+        (focusin)="riderWasHere = true"
+      >
         @if (shown()) {
           <!-- Moderators' "To review" (spec 9.2) goes here, first on the page. -->
           <div class="flex flex-col gap-3">
@@ -324,6 +328,8 @@ export class StationIndexPage {
   protected readonly shown = computed(() => (this.boardSaysOff() ? false : this.equipment.shown()));
   /** The board has turned the page off under the rider at least once. */
   private readonly switchedOff = signal(false);
+  /** The focus has been somewhere in the page. */
+  protected riderWasHere = false;
 
   private readonly pickerHost = viewChild("picker", { read: ElementRef<HTMLElement> });
   private readonly liftsHeading = viewChild<ElementRef<HTMLElement>>("liftsHeading");
@@ -400,6 +406,8 @@ export class StationIndexPage {
     effect(() => {
       if (!this.boardSaysOff()) return;
       this.switchedOff.set(true);
+      // The picker and the lists go, with whatever had the focus.
+      if (this.riderWasHere) this.focusIfLost(() => this.offHeading()?.nativeElement);
       untracked(() => this.equipment.reload());
     });
     const onVisible = (): void => {
@@ -432,13 +440,7 @@ export class StationIndexPage {
       if (!failed || read.retryCountdownSec() !== null) asked.set(false);
       if (failed || !held) return;
       held = false;
-      // Only if nothing else has it: the rider may have moved on while the read was out.
-      afterNextRender(
-        () => {
-          if (focusIsLost()) home()?.focus();
-        },
-        { injector: this.injector },
-      );
+      this.focusIfLost(home);
     });
     return {
       asked: asked.asReadonly(),
@@ -450,6 +452,17 @@ export class StationIndexPage {
       },
       hold: () => void (held = true),
     };
+  }
+
+  /** After the next render, `home` takes the focus if nothing has it: never left on <body> (spec
+   *  9.4), and never taken from where the rider has put it. */
+  private focusIfLost(home: () => HTMLElement | null | undefined): void {
+    afterNextRender(
+      () => {
+        if (focusIsLost()) home()?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   /** A station picked in the box; `undefined` is the box being emptied. */

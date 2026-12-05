@@ -558,6 +558,25 @@ describe("StationIndexPage", () => {
       expect(document.activeElement).toBe(page.byTestId("finder-off"));
     });
 
+    it("moves focus there when a re-read turns the page off under the rider", async () => {
+      const page = await showing([BROKEN]);
+      page.root().querySelector("input")!.focus();
+
+      document.dispatchEvent(new Event("visibilitychange"));
+      await page.settle();
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+
+      expect(document.activeElement).toBe(page.byTestId("finder-off"));
+    });
+
+    it("takes no focus when the page is off before the rider is on it", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+
+      expect(document.activeElement).toBe(document.body);
+    });
+
     it("moves focus to the picker when Try Now brings the station list", async () => {
       const page = await createPage();
       await page.failStations();
