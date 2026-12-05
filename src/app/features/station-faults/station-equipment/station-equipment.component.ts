@@ -299,6 +299,10 @@ const LIFTS_INFO =
         }
       } @else if (actions.board.hasError()) {
         <app-retry-banner [resource]="actions.board" message="Couldn't load reports." />
+        <!-- Spec 7.13: also when nothing about the lifts could be read. -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <app-trapped-in-lift />
+        </div>
       } @else {
         <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">

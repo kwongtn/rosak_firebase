@@ -130,6 +130,18 @@ describe("StationEquipmentComponent: before the board arrives", () => {
     expect(textOf(h.root().querySelector("app-retry-banner"))).toContain("Couldn't load reports.");
     expect(textOf(h.byTestId("station-equipment"))).not.toContain("No current reports");
   });
+
+  it("keeps Trapped in a lift? when the board fails to load", async () => {
+    h = createEquipment();
+    await h.settle();
+    h.expectOp("StationBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    const toggle = h.byTestId("trapped-toggle");
+    expect(toggle).not.toBeNull();
+    await h.click(toggle);
+    expect(h.byTestId("trapped-call")?.getAttribute("href")).toBe("tel:999");
+  });
 });
 
 describe("StationEquipmentComponent: the board", () => {
