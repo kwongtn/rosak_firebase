@@ -48,8 +48,8 @@ const DESCRIPTION =
  * looked up before on this device, the lifts and escalators with problems everywhere, and the ones
  * fixed lately. Rows link to the station page; there are no vote buttons here.
  *
- * While `ASSET_FAULTS` is off it says only that the page is not available, and until that flag is
- * known it renders nothing (spec 1.1a). The reports are read in the browser only: the server HTML
+ * While `ASSET_FAULTS` is off, by the flag or by the board, it says only that the page is not
+ * available, and until the flag is known it renders nothing (spec 1.1a). The reports are read in the browser only: the server HTML
  * is cached, so it says "Checking rider reports…" and never what any lift is doing.
  */
 @Component({
@@ -72,7 +72,7 @@ const DESCRIPTION =
 
     <div class="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
       <main class="flex flex-1 flex-col gap-6" data-testid="station-finder">
-        @switch (equipment.shown()) {
+        @switch (shown()) {
           @case (undefined) {}
           @case (false) {
             <h1 class="text-xl font-semibold" data-testid="finder-off">
@@ -137,10 +137,6 @@ const DESCRIPTION =
               @if (board.hasError()) {
                 <app-retry-banner [resource]="board" [message]="text.notRefreshed" />
               }
-              @if (!data.assetRules.enabled) {
-                <p class="text-base font-medium" data-testid="finder-paused">{{ text.paused }}</p>
-              }
-
               <section
                 class="flex flex-col gap-3"
                 aria-labelledby="finder-lifts-heading"
@@ -275,6 +271,13 @@ export class StationIndexPage {
     this.reading() ? { query: FINDER_BOARD_QUERY } : undefined,
   );
 
+  /** The board knows first when the flag was switched off since it was read (cached HTML, an open
+   *  page), also while the flag cannot be read again. */
+  private readonly boardSaysOff = computed(() => this.board.data()?.assetRules.enabled === false);
+  /** What the page shows: the flag, overruled by the board. The reads stay tied to the flag: tied
+   *  to this, dropping the board would start reading it again. */
+  protected readonly shown = computed(() => (this.boardSaysOff() ? false : this.equipment.shown()));
+
   protected readonly stationItems = computed<ComboboxItem<string>[]>(() =>
     (this.stations.data()?.stations ?? [])
       .map((station) => ({ label: station.displayName, value: station.id }))
@@ -300,7 +303,7 @@ export class StationIndexPage {
     const meta = inject(Meta);
     // Only while the flag lets the finder show, so an "off" page says nothing about equipment.
     effect((onCleanup) => {
-      if (this.equipment.shown() !== true) return;
+      if (this.shown() !== true) return;
       const routeTitle = title.getTitle();
       const siteDescription = meta.getTag('name="description"')?.content;
       title.setTitle(TITLE);
@@ -325,11 +328,8 @@ export class StationIndexPage {
     afterNextRender(() =>
       this.recentIds.set(parseRecentStations(readStorageItem("local", RECENT_STATIONS_KEY))),
     );
-    // The board knows first when the flag was switched off since it was read (cached HTML, an open
-    // page): read it again.
-    const boardSaysOff = computed(() => this.board.data()?.assetRules.enabled === false);
     effect(() => {
-      if (boardSaysOff()) untracked(() => this.equipment.reload());
+      if (this.boardSaysOff()) untracked(() => this.equipment.reload());
     });
     const onVisible = (): void => {
       if (document.visibilityState === "visible") this.board.reload();

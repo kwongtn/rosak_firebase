@@ -224,17 +224,49 @@ describe("StationIndexPage", () => {
       await page.answerBoard(finderBoard([]));
     });
 
-    it("reads the flag again when the board says reporting is off, then says so", async () => {
+    // A cached page after a switch-off: the board is the newer answer.
+    it("says it is off, not the lists, when the board says reporting is off", async () => {
       const page = await createPage();
       await page.answerStations();
       await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
 
-      expect(textOf(page.byTestId("finder-paused"))).toBe(
-        "Reporting is paused. These may be out of date.",
-      );
+      expect(textOf(page.byTestId("finder-off"))).toBe("This page is not available right now.");
+      expect(page.byTestId("finder-home")?.getAttribute("href")).toBe("/");
+      expect(page.root().querySelector("input")).toBeNull();
+      expect(page.byTestId("finder-lifts")).toBeNull();
+      expect(page.allByTestId("finder-row")).toEqual([]);
+      expect(page.text()).not.toMatch(/Reporting is paused|Lifts with problems/);
+      expect(TestBed.inject(Title).getTitle()).not.toBe(TITLE);
+
+      // The flag is read again.
       await page.answerFlag(false);
       expect(page.byTestId("finder-off")).not.toBeNull();
       expect(page.allByTestId("finder-row")).toEqual([]);
+    });
+
+    it("stays off when the flag cannot be read again", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+      await page.failFlag();
+
+      expect(page.byTestId("finder-off")).not.toBeNull();
+      expect(page.allByTestId("finder-row")).toEqual([]);
+    });
+
+    it("shows the lists again once a later board says reporting is on", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+      await page.answerFlag(true);
+      expect(page.byTestId("finder-off")).not.toBeNull();
+
+      document.dispatchEvent(new Event("visibilitychange"));
+      await page.settle();
+      await page.answerBoard(finderBoard([BROKEN]));
+
+      expect(page.byTestId("finder-off")).toBeNull();
+      expect(rowsOf(page.byTestId("finder-lifts"))).toEqual(["l1"]);
     });
   });
 
