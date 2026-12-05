@@ -277,6 +277,9 @@ test.describe("at 320px with 200% text, a focused question is clear of the stick
   /** Taps It works now while Still broken is under the nav: the question that replaces both
    *  buttons starts where Still broken was, and must be scrolled into view (WCAG 2.4.11). */
   async function askUnderNav(page: Page, scope: Locator) {
+    // No transitions: the buttons would still be growing when measured, and the tap could miss.
+    // (Waiting for them hangs on the ones inside a closed <details>, which never finish.)
+    await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important }" });
     await setText(page, 200);
     const nav = (await page.locator("app-nav").boundingBox())!;
     const navBottom = nav.y + nav.height;
