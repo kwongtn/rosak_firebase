@@ -695,6 +695,32 @@ describe("LinkFormComponent", () => {
         expect(sentCategoryIds()).toEqual(["9"]);
       });
 
+      const BOTH = [
+        { id: "9", name: "Signal" },
+        { id: "C1", name: "Just Reporting" },
+      ];
+
+      // The dropdown shows one of a row's categories: a save must not drop the others.
+      it("keeps every category of the row while the shown one is not changed", async () => {
+        sheet.openEdit(makeLink({ categories: BOTH }));
+        const late = await answered();
+
+        await asTestable(late).submit();
+
+        expect(sentCategoryIds()).toEqual(["9", "C1"]);
+      });
+
+      it("does not carry a row's categories into the next new link", async () => {
+        sheet.openEdit(makeLink({ categories: [BOTH[1], BOTH[0]] }));
+        const late = await answered();
+
+        asTestable(late).clear();
+        asTestable(late).model.set(filledModel());
+        await asTestable(late).submit();
+
+        expect(sentCategoryIds()).toEqual(["C1"]);
+      });
+
       it("shows a placeholder for a row without a category, and sends none", async () => {
         sheet.openEdit(makeLink({ categories: [] }));
         const late = await answered();

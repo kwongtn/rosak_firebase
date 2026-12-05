@@ -723,6 +723,30 @@ describe("IncidentFormComponent", () => {
       expect(sentCategoryIds()).toEqual(["C2"]);
     });
 
+    const BOTH = [
+      { id: "C2", name: "Signalling" },
+      { id: "C1", name: "Just Reporting" },
+    ];
+
+    // The dropdown shows one of a row's categories: a save must not drop the others.
+    it("keeps every category of the row while the shown one is not changed", async () => {
+      const { component } = await coldForm(editing(BOTH));
+
+      await component.submit();
+
+      expect(sentCategoryIds()).toEqual(["C2", "C1"]);
+    });
+
+    it("sends only the category picked instead", async () => {
+      const { component } = await coldForm(editing(BOTH));
+
+      categorySelect().value = "C1";
+      categorySelect().dispatchEvent(new Event("change"));
+      await component.submit();
+
+      expect(sentCategoryIds()).toEqual(["C1"]);
+    });
+
     it("shows a placeholder for a row without a category, and sends none", async () => {
       const { component } = await coldForm(editing([]));
 

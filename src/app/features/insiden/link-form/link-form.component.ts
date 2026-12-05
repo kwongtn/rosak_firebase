@@ -273,8 +273,13 @@ export class LinkFormComponent {
     this.categoryOptions,
     this.isEditing,
   );
+  /** The edited row's categories: the dropdown shows only the first. */
+  private readonly rowCategoryIds = signal<string[]>([]);
   protected readonly selectedCategoryIds = computed<string[]>(() => {
     const id = this.selectedCategoryId();
+    const row = this.rowCategoryIds();
+    // Unchanged while editing: send them all, or a save would drop the ones not shown.
+    if (id && this.isEditing() && row[0] === id) return row;
     return id ? [id] : [];
   });
   protected readonly categoryPlaceholder = computed(() =>
@@ -362,7 +367,8 @@ export class LinkFormComponent {
       this.selectedLineIds.set(target.lines.map((line) => line.id));
       this.selectedVehicleIds.set((target.vehicles ?? []).map((vehicle) => vehicle.id));
       this.selectedStationIds.set((target.stations ?? []).map((station) => station.id));
-      this.selectedCategoryId.set(target.categories?.[0]?.id ?? null);
+      this.rowCategoryIds.set(target.categories?.map((category) => category.id) ?? []);
+      this.selectedCategoryId.set(this.rowCategoryIds()[0] ?? null);
       this.linkForm().reset();
     });
 
