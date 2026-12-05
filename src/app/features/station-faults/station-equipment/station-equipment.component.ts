@@ -119,6 +119,17 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
         Lifts and escalators
       </h2>
 
+      <!-- Always here, so its words are announced: a row that goes takes its own live region with
+           it (spec 9.4). -->
+      <p
+        role="status"
+        class="text-base font-medium"
+        [class.sr-only]="!goneNote()"
+        data-testid="equipment-gone"
+      >
+        {{ goneNote() }}
+      </p>
+
       @if (units(); as units) {
         <!-- A failed re-read keeps the last states: they must not pass for current ones. -->
         @if (actions.board.hasError()) {
@@ -338,6 +349,14 @@ export class StationEquipmentComponent {
   protected readonly showAll = signal(false);
 
   protected readonly units = this.actions.units;
+  /** "That unit is no longer listed.", once the board no longer has the unit a vote or Undo found
+   *  gone. */
+  protected readonly goneNote = computed(() => {
+    const gone = this.actions.gone();
+    const units = this.units();
+    if (!gone || !units || gone.stationId !== this.station().id) return "";
+    return units.some((unit) => unit.asset.id === gone.unitKey) ? "" : FAULT_TEXT.unitGone;
+  });
 
   private readonly layout = linkedSignal<
     { stationId: string; units: UnitStatus[] | null },
@@ -410,6 +429,16 @@ export class StationEquipmentComponent {
     this.actions.bind(this.station);
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
+    });
+    // The gone unit's row took the focus with it: to the heading, unless the rider has moved it.
+    effect(() => {
+      if (!this.goneNote()) return;
+      afterNextRender(
+        () => {
+          if (!this.sheet.isOpen() && focusIsLost()) this.heading().nativeElement.focus();
+        },
+        { injector: this.injector },
+      );
     });
     // The nav sits over the top of the page, and the sticky bar over its last 5rem on phones: a
     // control that takes focus there is scrolled clear of them (WCAG 2.4.11). Removed with the page.

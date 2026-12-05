@@ -239,6 +239,10 @@ export class FaultActionsService {
   private readonly _acted = signal<ReadonlySet<string>>(new Set());
   /** Units the rider acted on in this page view: they never collapse until a reload. */
   readonly acted = this._acted.asReadonly();
+  private readonly _gone = signal<{ stationId: string; unitKey: string } | null>(null);
+  /** The unit a vote or Undo found no longer listed, until the next tap that sends. Its row goes
+   *  with it, so the page has to say so (spec 9.4). */
+  readonly gone = this._gone.asReadonly();
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -270,6 +274,7 @@ export class FaultActionsService {
         untracked(() => {
           this._staleBoard.set(this.board.data());
           this._rows.set(new Map());
+          this._gone.set(null);
         });
       }
       shownFor = uid;
@@ -399,6 +404,7 @@ export class FaultActionsService {
     const station = this.station();
     if (!station) return null;
     this.markActed(draft.unitKey);
+    this._gone.set(null);
     if (!(await this.ensureSignedIn(draft.unitKey))) {
       this.notSignedIn(draft);
       return null;
@@ -462,6 +468,7 @@ export class FaultActionsService {
       this.setRow(unitKey, { kind: "not-sent", pending });
       return null;
     }
+    if (result.error === "UNIT_GONE") this._gone.set({ stationId: pending.stationId, unitKey });
     const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
     this.setRow(unitKey, { kind: "message", text: this.resultText(pending, result, earlierAt) });
     if (!repeat) await this.refresh();
@@ -492,7 +499,9 @@ export class FaultActionsService {
   async undo(unitKey: string, entryId: string): Promise<boolean> {
     const key = unitKey;
     const uid = this.auth.user()?.uid ?? null;
+    const stationId = this.station()?.id ?? "";
     this.markActed(key);
+    this._gone.set(null);
     this.setRow(key, { kind: "sending", action: "UNDO" });
     try {
       const { retractAssetEntry: result } = await this.client.request<RetractAssetEntryData>(
@@ -503,6 +512,7 @@ export class FaultActionsService {
       );
       // As with a send: the answer is only for the account that tapped.
       if (this.leftAccount(uid)) return false;
+      if (result.error === "UNIT_GONE") this._gone.set({ stationId, unitKey });
       this.setRow(key, {
         kind: "message",
         text: result.error ? this.errorText(result) : FAULT_TEXT.undone,

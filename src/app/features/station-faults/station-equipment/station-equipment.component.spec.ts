@@ -1571,3 +1571,100 @@ describe("StationEquipmentComponent: an answer that arrives after its row is gon
     expect(warnings.join()).not.toContain("NG0953");
   });
 });
+
+describe("StationEquipmentComponent: a unit found no longer listed (spec 9.4)", () => {
+  const GONE = "That unit is no longer listed.";
+  const mine = { id: "r:abc", kind: "BROKEN" as const, at: "2026-12-04T18:55:00.000000" };
+  const otherLift = brokenLift({
+    asset: faultAsset({ id: "a3", lineId: "4", shortDescription: "KJ: Street to ticket level" }),
+  });
+  const note = (): HTMLElement => h.byTestId("equipment-gone")!;
+  const heading = (): Element => h.root().querySelector("#station-equipment-heading")!;
+
+  /** Answers the tap with "gone", then the board that no longer lists lift `a1`. */
+  async function answerGone(op: "ReportAssetProblem" | "RetractAssetEntry"): Promise<void> {
+    const gone = result({ outcome: null, error: "UNIT_GONE", entryId: null });
+    h.expectOp(op).flush({
+      data: op === "RetractAssetEntry" ? { retractAssetEntry: gone } : { reportAssetProblem: gone },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([otherLift]) });
+    await h.settle();
+  }
+
+  it("says so, and takes the focus the removed row had", async () => {
+    await open([brokenLift(), otherLift]);
+    const region = note();
+    // A live region is announced only when it is there before its words.
+    expect(region.getAttribute("role")).toBe("status");
+    expect(textOf(region)).toBe("");
+    await press(inRow("a1", "vote-broken"));
+
+    await answerGone("ReportAssetProblem");
+
+    expect(h.allByTestId("unit-row")).toHaveLength(1);
+    expect(note()).toBe(region);
+    expect(textOf(region)).toBe(GONE);
+    expect(region.classList).not.toContain("sr-only");
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it("leaves focus where the rider has moved it meanwhile", async () => {
+    await open([brokenLift(), otherLift]);
+    await press(inRow("a1", "vote-broken"));
+    const elsewhere = inRow("a3", "vote-works")!;
+    elsewhere.focus();
+
+    await answerGone("ReportAssetProblem");
+
+    expect(textOf(note())).toBe(GONE);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("says the same when Undo finds the unit gone, until the next tap that sends", async () => {
+    await open([brokenLift({ myLastEntry: mine }), otherLift]);
+    await press(inRow("a1", "undo"));
+
+    await answerGone("RetractAssetEntry");
+
+    expect(textOf(note())).toBe(GONE);
+    expect(document.activeElement).toBe(heading());
+
+    await h.click(inRow("a3", "vote-broken"));
+    expect(textOf(note())).toBe("");
+    h.expectOp("ReportAssetProblem").flush({ data: { reportAssetProblem: result() } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([otherLift]) });
+    await h.settle();
+  });
+
+  it("says nothing while the unit is still on screen after a failed re-read", async () => {
+    await open([brokenLift(), otherLift]);
+    await h.click(inRow("a1", "vote-broken"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "UNIT_GONE", entryId: null }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe(GONE);
+    expect(textOf(note())).toBe("");
+  });
+
+  it("forgets it with the account that tapped", async () => {
+    use(createEquipment());
+    await open([brokenLift(), otherLift]);
+    await h.click(inRow("a1", "vote-broken"));
+    await answerGone("ReportAssetProblem");
+    expect(textOf(note())).toBe(GONE);
+
+    h.auth.isLoggedIn.set(false);
+    h.auth.user.set(null);
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board([otherLift]) });
+    await h.settle();
+
+    expect(textOf(note())).toBe("");
+  });
+});
