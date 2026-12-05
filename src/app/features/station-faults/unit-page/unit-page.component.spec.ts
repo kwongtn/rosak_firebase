@@ -72,13 +72,16 @@ const earlier = (id: string, openedAt: string, closedAt: string, reports: number
     resolution: "REPORTER",
   });
 
+/** What the page's read of `ASSET_FAULTS` answers. */
+const flagAnswer = (enabled: boolean) => ({ data: { assetRules: { enabled } } });
+
 let h: UnitPageHarness;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   localStorage.clear();
-  document.title = "MLPTF | Lift or escalator";
+  document.title = "MLPTF | Station";
 });
 
 afterEach(() => {
@@ -718,10 +721,13 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(h.byTestId("operator-contact")).toBeNull();
   });
 
+  // The board and the flag can disagree for a moment: here the flag, read again, still says on.
   it("shows the state readable but no buttons while reporting is paused", async () => {
     await open([brokenLift()], [], {
       assetRules: { ...RULES, enabled: false },
     });
+    h.expectOp("AssetFlag").flush(flagAnswer(true));
+    await h.settle();
 
     expect(textOf(h.byTestId("unit-paused"))).toBe(
       "Reporting is paused. These may be out of date.",
@@ -740,6 +746,8 @@ describe("UnitPage: the state, read in the browser", () => {
     await h.settle();
     const paused = unitBoardData([brokenLift()], [], { assetRules: { ...RULES, enabled: false } });
     h.expectOp("UnitBoard").flush({ data: paused });
+    await h.settle();
+    h.expectOp("AssetFlag").flush(flagAnswer(true));
     await h.settle();
 
     expect(h.byTestId("vote-buttons")).toBeNull();
@@ -1054,6 +1062,8 @@ describe("UnitPage: the state, read in the browser", () => {
     await open([brokenLift()], [], {
       assetRules: { ...RULES, enabled: false },
     });
+    h.expectOp("AssetFlag").flush(flagAnswer(true));
+    await h.settle();
     expect(h.byTestId("unit-history")).toBeNull();
     expect(h.byTestId("operator-contact")).not.toBeNull();
   });
@@ -1067,5 +1077,106 @@ describe("UnitPage: the state, read in the browser", () => {
       { auth: fakeAuth(false) },
     );
     await expectNoAxeViolations(h.fixture);
+  });
+});
+
+const NOT_AVAILABLE = "Back to the station This page is not available right now.";
+
+// Owner decision: while ASSET_FAULTS is off, station pages show nothing about equipment, to anyone.
+describe("UnitPage: while ASSET_FAULTS is off, or not known", () => {
+  /** Nothing that names or describes a unit, nor the equipment help. */
+  function expectNoUnit(): void {
+    for (const testId of [
+      "unit-title",
+      "unit-gates",
+      "unit-description",
+      "unit-state",
+      "unit-checking",
+      "unit-not-listed",
+      "operator-contact",
+      "trapped-toggle",
+    ]) {
+      expect(h.byTestId(testId), testId).toBeNull();
+    }
+  }
+
+  it("says only that the page is not available, with the way back, and reads no unit", async () => {
+    h = await createUnitPage({ flag: false });
+    await h.settle();
+
+    h.http.expectNone(() => true);
+    expectNoUnit();
+    expect(textOf(h.byTestId("unit-page"))).toBe(NOT_AVAILABLE);
+    expect(textOf(h.root().querySelector("h1"))).toBe("This page is not available right now.");
+    expect(h.byTestId("unit-back")?.getAttribute("href")).toBe("/station/7");
+    expect(h.byTestId("unit-loading")).toBeNull();
+    expect(TestBed.inject(Title).getTitle()).toBe("MLPTF | Station");
+    expect(TestBed.inject(Meta).getTag('property="og:title"')).toBeNull();
+  });
+
+  it("shows only the way back until the flag is known, then reads the unit", async () => {
+    h = await createUnitPage({ flag: "unanswered" });
+    await h.settle();
+    const flag = h.expectOp("AssetFlag");
+    expect(flag.request.context.get(ANONYMOUS)).toBe(true);
+    h.http.expectNone(() => true);
+    expectNoUnit();
+    expect(h.byTestId("unit-loading")).not.toBeNull();
+    expect(textOf(h.byTestId("unit-back"))).toBe("Back to the station");
+
+    flag.flush(flagAnswer(true));
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+
+    expect(textOf(h.byTestId("unit-title"))).toBe("Lift · KJ: Ticket level to platform 2");
+    expect(h.byTestId("trapped-toggle")).not.toBeNull();
+  });
+
+  it("renders no unit on the server when the flag read fails, and reads none", async () => {
+    h = await createUnitPage({ platform: "server", flag: "unanswered" });
+    await h.settle();
+    h.expectOp("AssetFlag").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+
+    h.http.expectNone(() => true);
+    expectNoUnit();
+  });
+
+  it("works as before when the flag cannot be read, until a retry says off", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(NOW);
+    h = await createUnitPage({ flag: "unanswered" });
+    await h.settle();
+    h.expectOp("AssetFlag").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    await h.settle();
+    expect(h.byTestId("unit-title")).not.toBeNull();
+    expect(h.byTestId("trapped-toggle")).not.toBeNull();
+
+    vi.advanceTimersByTime(5_000);
+    await h.settle();
+    h.expectOp("AssetFlag").flush(flagAnswer(false));
+    await h.settle();
+
+    expectNoUnit();
+    expect(textOf(h.byTestId("unit-page"))).toBe(NOT_AVAILABLE);
+    expect(TestBed.inject(Title).getTitle()).toBe("MLPTF | Station");
+  });
+
+  // Cached HTML, or a flag switched off while the page is open: the board knows first.
+  it("reads the flag again when the board says reporting is off", async () => {
+    await open([brokenLift()], [], { assetRules: { ...RULES, enabled: false } });
+    h.expectOp("AssetFlag").flush(flagAnswer(false));
+    await h.settle();
+
+    expectNoUnit();
+    expect(h.byTestId("unit-paused")).toBeNull();
+    expect(textOf(h.byTestId("unit-page"))).toBe(NOT_AVAILABLE);
   });
 });

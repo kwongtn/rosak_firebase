@@ -3,7 +3,7 @@ import { HttpErrorResponse, HttpResponse } from "@angular/common/http";
 import { CUSTOM_ELEMENTS_SCHEMA, Component } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, throwError } from "rxjs";
+import { delay, of, throwError } from "rxjs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { fakeAuth, unitPageData } from "../../../../testing/fault-harness";
@@ -33,6 +33,22 @@ class Host {}
 const DOWN: Answer = (request) =>
   throwError(() => new HttpErrorResponse({ status: 500, url: request.url }));
 
+const isFlagRead = (body: unknown): boolean =>
+  (body as { query: string }).query.includes("query AssetFlag");
+
+/**
+ * `ASSET_FAULTS` answers `flag` ("fails" for a failed read), then `unit` answers the unit's read.
+ * Both answer a moment later, as the network does: the render must wait for the second of the two.
+ */
+const server =
+  (flag: boolean | "fails", unit: Answer = () => data(unitPageData())): Answer =>
+  (request) => {
+    if (!isFlagRead(request.body)) return unit(request);
+    return flag === "fails" ? DOWN(request) : data({ assetRules: { enabled: flag } });
+  };
+
+const data = (body: unknown) => of(new HttpResponse({ body: { data: body } })).pipe(delay(5));
+
 const render = (answer: Answer) =>
   renderOnServer(Host, answer, {
     providers: [
@@ -55,8 +71,8 @@ describe("UnitPage (server render)", () => {
   });
 
   // Spec 7.13: the server's read failing leaves a 200 skeleton, which the edge keeps.
-  it("sends the way back and Trapped in a lift? even when the server's read fails", async () => {
-    const { html, init } = await render(DOWN);
+  it("sends the way back and Trapped in a lift? even when the unit's read fails", async () => {
+    const { html, init } = await render(server(true, DOWN));
 
     const page = parse(html);
     expect(init.status).toBeUndefined();
@@ -73,12 +89,34 @@ describe("UnitPage (server render)", () => {
   // The edge cache serves this HTML to everyone: the operator's WhatsApp message is prefilled with
   // the time it was written.
   it("sends the unit's identity without the operator block", async () => {
-    const { html } = await render(() => of(new HttpResponse({ body: { data: unitPageData() } })));
+    const { html } = await render(server(true));
 
     const page = parse(html);
     expect(page.querySelector('[data-testid="unit-title"]')).not.toBeNull();
     expect(page.querySelector('[data-testid="operator-contact"]')).toBeNull();
     expect(html).not.toContain("wa.me");
+    expect(reparsedBody(html)).toBe(sentBody(html));
+  });
+
+  // Owner decision: while ASSET_FAULTS is off, station pages show nothing about equipment. This HTML
+  // is cached for everyone, its transferred answers included.
+  it.each([
+    ["off", false, "This page is not available right now."],
+    ["not known", "fails" as const, ""],
+  ])("holds nothing of the unit while the flag is %s", async (_label, flag, note) => {
+    const { html, requests, init } = await render(server(flag));
+
+    const page = parse(html);
+    expect(init.status).toBeUndefined();
+    expect(requests.map((request) => isFlagRead(request.body))).toEqual([true]);
+    expect(html).not.toContain("KJ:");
+    expect(html).not.toContain("Pasar Seni");
+    expect(html).not.toMatch(/\blifts?\b|escalator|tel:999/i);
+    expect(page.querySelector('[data-testid="trapped-toggle"]')).toBeNull();
+    expect(page.querySelector('[data-testid="unit-back"]')?.getAttribute("href")).toBe(
+      "/station/7",
+    );
+    expect(page.querySelector('[data-testid="unit-off"]')?.textContent?.trim() ?? "").toBe(note);
     expect(reparsedBody(html)).toBe(sentBody(html));
   });
 });

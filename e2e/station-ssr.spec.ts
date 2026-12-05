@@ -94,12 +94,17 @@ test.describe("the server render says nothing it has not read", () => {
   const asked = async (): Promise<string[]> =>
     (await recordedCalls()).map((call) => call.operationName);
 
+  const EQUIPMENT = /\blifts?\b|escalator|trapped|checking rider reports/i;
+  /** The page without its inline CSS: the toast styles name `--lift` variables. */
+  const unstyled = (body: string): string => body.replace(/<style[\s\S]*?<\/style>/g, "");
+
   test("the station page's HTML says it is checking, and asks no state", async () => {
     await configureMock(stationStubs([brokenLift()]));
 
     const body = await html(`/station/${STATION.id}`);
 
     expect(body).toContain("Pasar Seni");
+    expect(unstyled(body)).toMatch(EQUIPMENT);
     expect(body).toContain("Checking rider reports…");
     expect(body).not.toContain("No current reports");
     expect(body).not.toContain("Broken, confirmed");
@@ -118,6 +123,39 @@ test.describe("the server render says nothing it has not read", () => {
     expect(body).not.toContain("Broken, confirmed");
     expect(await asked()).not.toContain("UnitBoard");
   });
+
+  // Owner decision: while ASSET_FAULTS is off, station pages show nothing about equipment. This
+  // HTML is cached for everyone, its transferred answers included.
+  const OFF = { AssetFlag: { assetRules: { enabled: false } } };
+  const UNKNOWN = { AssetFlag: { __error: "boom" } };
+
+  for (const [label, flag] of [
+    ["off", OFF],
+    ["unreadable", UNKNOWN],
+  ] as const) {
+    test(`the station page's HTML has nothing about equipment while the flag is ${label}`, async () => {
+      await configureMock(stationStubs([brokenLift()], flag));
+
+      const body = await html(`/station/${STATION.id}`);
+
+      expect(body).toContain("Pasar Seni");
+      expect(unstyled(body)).not.toMatch(EQUIPMENT);
+      expect(await asked()).toContain("AssetFlag");
+      expect(await asked()).not.toContain("StationBoard");
+    });
+
+    test(`the unit page's HTML holds nothing of the unit while the flag is ${label}`, async () => {
+      await configureMock({ ...unitStubs(unitPageStatus({ code: "BROKEN_CONFIRMED" })), ...flag });
+
+      const body = await html(`/station/${STATION.id}/unit/42`);
+
+      expect(body).not.toContain("KJ:");
+      expect(body).not.toContain("Pasar Seni");
+      expect(unstyled(body)).not.toMatch(EQUIPMENT);
+      expect(body).toContain("<title>MLPTF | Station</title>");
+      expect(await asked()).not.toContain("UnitPage");
+    });
+  }
 
   test("/methodology's HTML lists the backend's own numbers", async () => {
     await configureMock({ AssetRules: { assetRules: SAMPLE_THRESHOLDS } });

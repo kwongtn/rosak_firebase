@@ -501,47 +501,81 @@ test.describe("what a rider reads", () => {
   });
 });
 
-test.describe("with reporting switched off", () => {
-  const off = { assetRules: { ...RULES, enabled: false } };
-  const write = [
+// Owner decision: while ASSET_FAULTS is off, station pages show nothing about equipment, to anyone.
+test.describe("with ASSET_FAULTS off", () => {
+  const off = { AssetFlag: { assetRules: { enabled: false } } };
+  const equipment = [
+    "station-equipment",
+    "lift-banner",
+    "operator-contact",
+    "trapped-toggle",
     "report-bar",
-    "report-broken",
-    "report-broken-one",
-    "vote-broken",
-    "vote-works",
-    "undo",
+    "equipment-paused",
   ];
+  const asked = async () => (await recordedCalls()).map((call) => call.operationName);
 
-  test("the station page shows the reports and offers no way to write", async ({ page }) => {
+  test("the station page shows nothing about equipment, signed in too", async ({ page }) => {
     await loginAs(page);
-    const units = [brokenLift(), quietLift()];
-    await configureMock(stationStubs(units, { StationBoard: board(units, off) }));
-    await openStation(page);
+    await configureMock(stationStubs([brokenLift()], off));
 
-    await expect(page.getByTestId("equipment-paused")).toHaveText(
-      "Reporting is paused. These may be out of date.",
-    );
-    await expect(row(page, "42")).toContainText("Broken, confirmed");
-    await expect(row(page, "42").getByTestId("unit-info")).toContainText("4 riders");
-    for (const testId of write) await expect(page.getByTestId(testId), testId).toHaveCount(0);
+    await page.goto("/station/7");
+
+    await expect(page.getByTestId("station-history")).toBeVisible();
+    for (const testId of equipment) await expect(page.getByTestId(testId), testId).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(/lift|escalator|trapped/i);
+    expect(await asked()).not.toContain("StationBoard");
   });
 
-  test("so does the unit page", async ({ page }) => {
+  test("the unit page says only that it is not available, with the way back", async ({ page }) => {
     await loginAs(page);
-    const unit = unitPageStatus({
-      asset: KJ_LIFT,
-      code: "BROKEN_CONFIRMED",
-      openIssues: [openTimeline()],
+    await configureMock({
+      ...stationStubs([]),
+      ...unitStubs(unitPageStatus({ code: "BROKEN_CONFIRMED" })),
+      ...off,
     });
-    const stubs = unitStubs(unit, [openTimeline()]);
-    await configureMock({ ...stubs, UnitBoard: { ...(stubs["UnitBoard"] as object), ...off } });
 
     await page.goto("/station/7/unit/42");
 
-    await expect(page.getByTestId("unit-paused")).toHaveText(
-      "Reporting is paused. These may be out of date.",
+    await expect(page.getByTestId("unit-off")).toHaveText("This page is not available right now.");
+    await expect(page.getByTestId("unit-page")).toHaveText(
+      /^\s*Back to the station\s*This page is not available right now\.\s*$/,
     );
-    await expect(page.getByTestId("timeline")).toBeVisible();
-    for (const testId of write) await expect(page.getByTestId(testId), testId).toHaveCount(0);
+    await expect(page).toHaveTitle("MLPTF | Station");
+    expect(await asked()).not.toContain("UnitPage");
+    expect(await asked()).not.toContain("UnitBoard");
+
+    await page.getByTestId("unit-back").click();
+    await expect(page.getByTestId("station-name")).toHaveText("Pasar Seni");
+    await expect(page.getByTestId("station-equipment")).toHaveCount(0);
   });
+
+  // Cached HTML, or a flag switched off while the page is open.
+  test("the section goes once the board says reporting is off", async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await routeGraphQLToMock(page, async (body) => {
+      if (body.includes("query StationBoard")) await held;
+    });
+    const stubs = stationStubs([brokenLift()], {
+      StationBoard: board([brokenLift()], { assetRules: { ...RULES, enabled: false } }),
+    });
+    await configureMock(stubs);
+    await page.goto("/station/7");
+    await expect(page.getByTestId("equipment-checking")).toBeVisible();
+
+    await configureMock({ ...stubs, ...off });
+    release();
+
+    await expect(page.getByTestId("station-equipment")).toHaveCount(0);
+    await expect(page.getByTestId("station-history")).toBeVisible();
+  });
+});
+
+test("a flag that cannot be read shows the section, with its own states", async ({ page }) => {
+  await configureMock(stationStubs([quietLift()], { AssetFlag: graphqlError("boom") }));
+
+  await page.goto("/station/7");
+
+  await expect(row(page, STREET_LIFT.id)).toContainText("No current reports");
+  await expect(page.getByTestId("trapped-toggle").first()).toBeVisible();
 });

@@ -4,7 +4,10 @@
 } @else {
   <app-nav />
   <!-- The bottom padding keeps the footer clear of the phone's sticky "Report a problem". -->
-  <div class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 pb-28 sm:p-6 lg:w-[90%]">
+  <div
+    class="mx-auto flex min-h-screen w-full flex-col gap-6 p-4 sm:p-6 lg:w-[90%]"
+    [class.pb-28]="equipment.shown()"
+  >
     <main class="flex flex-1 flex-col gap-8">
       @if (resource.hasError()) {
         <app-retry-banner [resource]="resource" message="Couldn't load this station." />
@@ -48,8 +51,11 @@
           </ul>
         </div>
 
-        <!-- Equipment first (product spec 9.2): a rider at a broken lift needs it before history. -->
-        <app-station-equipment [station]="station" />
+        <!-- Equipment first (product spec 9.2): a rider at a broken lift needs it before history.
+             None of it while ASSET_FAULTS is off, or before that flag is known. -->
+        @if (equipment.shown()) {
+          <app-station-equipment [station]="station" (reportingOff)="equipment.reload()" />
+        }
 
         <section
           class="flex flex-col gap-4"
@@ -183,8 +189,9 @@
       }
 
       <!-- Spec 7.13: also while the station loads (the cached server HTML when its read failed)
-           and when it cannot be read. Once it is read, the equipment section carries it. -->
-      @if (resource.hasError() || !station()) {
+           and when it cannot be read. Once it is read, the equipment section carries it. Equipment
+           too, so not while ASSET_FAULTS is off or unknown. -->
+      @if (equipment.shown() && (resource.hasError() || !station())) {
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <app-trapped-in-lift />
         </div>

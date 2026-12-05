@@ -29,6 +29,7 @@ import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { HlmSkeleton } from "../../../ui/skeleton/skeleton";
 import { NotFoundPage } from "../../not-found/not-found.page";
+import { injectAssetFaultsFlag } from "../data/asset-flag";
 import { FaultActionsService } from "../data/fault-actions.service";
 import {
   FaultSheetService,
@@ -95,6 +96,9 @@ const SUMMARY =
  * N times by M riders"; the vote buttons or **Report broken**; for a lift, the operator to ask;
  * **What happened** as an ordered list; and the earlier issues, collapsed.
  *
+ * It is a station page: while `ASSET_FAULTS` is off it reads nothing about the unit and says only
+ * that it is not available, with the way back to the station.
+ *
  * The server renders the identity only (`UNIT_PAGE_QUERY`), so its cached HTML says "Checking
  * rider reports…" and holds no state and nothing per viewer. The state, the timeline and the
  * history are one browser read (`FaultActionsService` bound to this unit), refreshed after the
@@ -135,7 +139,8 @@ const SUMMARY =
         <main class="flex flex-1 flex-col gap-5" data-testid="unit-page">
           <!-- Outside the branches, and from the route: the way back and Trapped in a lift? (spec
                7.13) stand while the unit loads (also the cached server HTML when its read failed)
-               and when it cannot be read. -->
+               and when it cannot be read. Trapped in a lift? not while ASSET_FAULTS is off or
+               unknown. -->
           <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <a
               [routerLink]="['/station', id()]"
@@ -151,12 +156,17 @@ const SUMMARY =
               }
             </a>
             <!-- Left out only once the unit is known not to be a lift. -->
-            @if (!asset() || isLift()) {
+            @if (equipment.shown() && (!asset() || isLift())) {
               <app-trapped-in-lift />
             }
           </div>
 
-          @if (identity.hasError()) {
+          @if (equipment.shown() === false) {
+            <!-- Nothing about the unit: only this, and the way back above. -->
+            <h1 class="text-xl font-semibold" data-testid="unit-off">
+              This page is not available right now.
+            </h1>
+          } @else if (identity.hasError()) {
             <app-retry-banner [resource]="identity" message="Couldn't load this unit." />
           } @else if (station(); as station) {
             @if (asset(); as asset) {
@@ -378,8 +388,10 @@ const SUMMARY =
         <app-footer />
       </div>
 
-      @defer (when sheet.isOpen(); prefetch on idle) {
-        <app-fault-report-sheet />
+      @if (equipment.shown()) {
+        @defer (when sheet.isOpen(); prefetch on idle) {
+          <app-fault-report-sheet />
+        }
       }
     }
   `,
@@ -409,8 +421,11 @@ export class UnitPage {
     () => /^\d+$/.test(this.id()) && /^\d+$/.test(this.assetId()),
   );
 
+  /** Nothing about the unit is read until station pages may show equipment. */
+  protected readonly equipment = injectAssetFaultsFlag();
+
   protected readonly identity = graphqlResource<UnitPageQueryData, UnitPageQueryVars>(() =>
-    this.hasNumericIds()
+    this.equipment.shown() && this.hasNumericIds()
       ? { query: UNIT_PAGE_QUERY, variables: { stationId: this.id(), assetId: this.assetId() } }
       : undefined,
   );
@@ -533,6 +548,12 @@ export class UnitPage {
 
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
+    });
+    // The board knows first when the flag was switched off since it was read (cached HTML, an open
+    // page): read it again.
+    const boardSaysOff = computed(() => this.actions.rules()?.enabled === false);
+    effect(() => {
+      if (boardSaysOff()) untracked(() => this.equipment.reload());
     });
     // The unit can be merged or hidden while it is on screen: its row goes, and with it whatever
     // had focus or was about to be read out.

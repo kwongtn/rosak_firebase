@@ -53,6 +53,9 @@ export const RULES = {
   minAccountAgeDays: 1,
 };
 
+/** `ASSET_FAULTS` as the station pages read it: on. Override with `false` for the other side. */
+export const FLAG_ON = { assetRules: { enabled: true } };
+
 export const CLASSES = [
   { code: "LIFT", label: "Lift", problems: [{ code: "NOT_WORKING", label: "Not working" }] },
   {
@@ -155,6 +158,7 @@ export function stationStubs(
   over: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
+    AssetFlag: FLAG_ON,
     StationPage: { stations: [STATION], current: [], history: [] },
     StationReports: { line0: { edges: [] }, line1: { edges: [] } },
     StationBoard: board(units),
@@ -226,6 +230,7 @@ export function unitStubs(
   over: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
+    AssetFlag: FLAG_ON,
     UnitPage: {
       stations: [
         {

@@ -249,6 +249,22 @@ const UNIT_STATUS_FIELDS = gql`
 `;
 
 /**
+ * `ASSET_FAULTS` as the backend has it: public, and read before a station page shows anything about
+ * equipment (`injectAssetFaultsFlag`).
+ */
+export const ASSET_FLAG_QUERY = gql`
+  query AssetFlag {
+    assetRules {
+      enabled
+    }
+  }
+`;
+
+export interface AssetFlagQueryData {
+  assetRules: { enabled: boolean };
+}
+
+/**
  * The station board, read in the browser only (the server HTML says "Checking rider reports…" and
  * is cached, so it must never hold a state). Signed in it is read with the viewer's token for
  * `mySide`, `myLastEntry` and `viewerCanSay…`. The station id is the only variable.

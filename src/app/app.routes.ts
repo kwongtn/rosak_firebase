@@ -71,9 +71,10 @@ export const routes: Routes = [
   },
   {
     // One lift or escalator at a station: its state, What happened and earlier issues. Every unit
-    // row's History link opens it; the page names the tab after the unit once it has loaded.
+    // row's History link opens it; the page names the tab after the unit once it has loaded. The
+    // title until then says nothing about equipment: ASSET_FAULTS may be off.
     path: "station/:id/unit/:assetId",
-    title: "MLPTF | Lift or escalator",
+    title: "MLPTF | Station",
     loadComponent: () =>
       import("./features/station-faults/unit-page/unit-page.component").then((m) => m.UnitPage),
   },

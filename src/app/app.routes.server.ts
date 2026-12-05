@@ -65,7 +65,8 @@ export const serverRoutes: ServerRoute[] = [
     renderMode: RenderMode.Server,
   },
   // /station/:id/unit/:assetId renders the unit's identity only (its name, its station, Trapped in
-  // a lift?): the state is read in the browser, so the HTML is the same for everyone and cacheable.
+  // a lift?), and nothing of it unless ASSET_FAULTS is on: the state is read in the browser, so the
+  // HTML is the same for everyone and cacheable.
   {
     path: "station/:id/unit/:assetId",
     renderMode: RenderMode.Server,

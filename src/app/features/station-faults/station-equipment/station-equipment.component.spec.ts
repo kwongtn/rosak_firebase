@@ -104,6 +104,27 @@ function keep(send: Omit<PendingSend, "stationId" | "tappedAt"> & { tappedAt?: n
   );
 }
 
+// Cached HTML, or a flag switched off while the page is open: the page reads ASSET_FAULTS again.
+describe("StationEquipmentComponent: telling the page", () => {
+  it("says once that reporting is off, and nothing while it is on", async () => {
+    use(createEquipment());
+    const off = vi.fn();
+    h.fixture.componentInstance.reportingOff.subscribe(off);
+    await open([quietLift]);
+    expect(off).not.toHaveBeenCalled();
+
+    const paused = board([quietLift], { assetRules: { ...board([]).assetRules, enabled: false } });
+    for (let read = 0; read < 2; read++) {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await h.settle();
+      h.expectOp("StationBoard").flush({ data: paused });
+      await h.settle();
+    }
+
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("StationEquipmentComponent: before the board arrives", () => {
   it("renders only 'Checking rider reports…' on the server, and reads nothing there", async () => {
     h = createEquipment({ platform: "server" });

@@ -8,8 +8,9 @@ import {
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Meta, Title } from "@angular/platform-browser";
 import { provideRouter } from "@angular/router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ANONYMOUS } from "../../core/http/auth.interceptor";
 import { METHODOLOGY_CONSTANTS } from "../../core/methodology/methodology.constants";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
@@ -108,7 +109,19 @@ function seedHead(): void {
   document.title = ROUTE_TITLE;
 }
 
-function create(id = "1", platform: "browser" | "server" = "browser"): void {
+/** The pending reads of `ASSET_FAULTS`; matching takes them off the pending list. */
+function flagRequests(): TestRequest[] {
+  return httpMock.match((r) => r.method === "POST" && r.body.query.includes("query AssetFlag"));
+}
+
+const flagAnswer = (enabled: boolean) => ({ data: { assetRules: { enabled } } });
+
+/** `flag`: `ASSET_FAULTS` as the page's read of it answers, or a read that has not answered. */
+function create(
+  id = "1",
+  platform: "browser" | "server" = "browser",
+  flag: boolean | "unanswered" = true,
+): void {
   seedHead();
   TestBed.configureTestingModule({
     imports: [StationPage],
@@ -131,6 +144,9 @@ function create(id = "1", platform: "browser" | "server" = "browser"): void {
   fixture.componentRef.setInput("id", id);
   fixture.detectChanges();
   TestBed.tick();
+  if (flag !== "unanswered") {
+    flagRequests().forEach((request) => request.flush(flagAnswer(flag)));
+  }
 }
 
 function root(): HTMLElement {
@@ -166,6 +182,16 @@ async function answer(
   data: StationPageQueryData = stationData(),
   reports: Record<string, StationReportNode[]> | null = {},
 ): Promise<void> {
+  await answerReads(data, reports);
+  await fixture.whenStable();
+  fixture.detectChanges();
+}
+
+/** As `answer`, without waiting for the app to be stable, which an unanswered flag read never is. */
+async function answerReads(
+  data: StationPageQueryData = stationData(),
+  reports: Record<string, StationReportNode[]> | null = {},
+): Promise<void> {
   stationRequest().flush({ data });
   await landed();
   if (reports !== null && (data.stations[0]?.lines.length ?? 0) > 0) {
@@ -177,7 +203,7 @@ async function answer(
     );
     reportsRequest().flush({ data: edges });
   }
-  await fixture.whenStable();
+  await landed();
   fixture.detectChanges();
 }
 
@@ -208,6 +234,8 @@ describe("StationPage: the read", () => {
   // Spec 7.13: nothing else on the page can help while the station cannot be read.
   it("offers Trapped in a lift? while the station loads and when it cannot be read", async () => {
     create();
+    await landed();
+    fixture.detectChanges();
     byTestId("trapped-toggle")!.click();
     stationRequest().flush({ errors: [{ message: "boom" }] });
     await fixture.whenStable();
@@ -480,5 +508,127 @@ describe("StationPage: a station that does not exist", () => {
     fixture.destroy();
 
     expect(TestBed.inject(Title).getTitle()).toBe(ROUTE_TITLE);
+  });
+});
+
+// Owner decision: while ASSET_FAULTS is off, station pages show nothing about equipment, to anyone.
+describe("StationPage: while ASSET_FAULTS is off, or not known", () => {
+  /** The equipment section (stubbed here) and the help that comes with it. */
+  const equipment = () => [
+    root().querySelector("app-station-equipment"),
+    byTestId("trapped-toggle"),
+  ];
+
+  async function render(): Promise<void> {
+    await landed();
+    fixture.detectChanges();
+  }
+
+  const boom = { status: 500, statusText: "Error" };
+
+  it("reads the flag once, with no token", () => {
+    create("1", "browser", "unanswered");
+
+    const flags = flagRequests();
+    expect(flags).toHaveLength(1);
+    expect(flags[0].request.context.get(ANONYMOUS)).toBe(true);
+    stationRequest();
+    flags[0].flush(flagAnswer(false));
+  });
+
+  it("shows nothing about equipment while the flag is off, loading or loaded", async () => {
+    create("1", "browser", false);
+    await render();
+    expect(byTestId("station-loading")).not.toBeNull();
+    expect(equipment()).toEqual([null, null]);
+
+    await answer();
+
+    expect(byTestId("station-header")).not.toBeNull();
+    expect(byTestId("station-incidents")).not.toBeNull();
+    expect(equipment()).toEqual([null, null]);
+  });
+
+  it("offers no equipment help when the station cannot be read and the flag is off", async () => {
+    create("1", "browser", false);
+    stationRequest().flush({ errors: [{ message: "boom" }] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root().querySelector("app-retry-banner")).not.toBeNull();
+    expect(equipment()).toEqual([null, null]);
+  });
+
+  it("shows nothing about equipment until the flag is known", async () => {
+    create("1", "browser", "unanswered");
+    const [flag] = flagRequests();
+    await render();
+    expect(equipment()).toEqual([null, null]);
+
+    await answerReads();
+    expect(byTestId("station-header")).not.toBeNull();
+    expect(equipment()).toEqual([null, null]);
+
+    flag.flush(flagAnswer(true));
+    await render();
+    expect(root().querySelector("app-station-equipment")).not.toBeNull();
+  });
+
+  it("shows the section when the flag cannot be read, until a retry says off", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      create("1", "browser", "unanswered");
+      flagRequests()[0].flush("boom", boom);
+      await answer();
+      expect(root().querySelector("app-station-equipment")).not.toBeNull();
+
+      vi.advanceTimersByTime(5_000);
+      TestBed.tick();
+      const retries = flagRequests();
+      expect(retries).toHaveLength(1);
+      retries[0].flush(flagAnswer(false));
+      await render();
+
+      expect(equipment()).toEqual([null, null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers the equipment help when neither the station nor the flag can be read", async () => {
+    create("1", "browser", "unanswered");
+    flagRequests()[0].flush("boom", boom);
+    stationRequest().flush({ errors: [{ message: "boom" }] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(byTestId("trapped-toggle")).not.toBeNull();
+  });
+
+  // The server HTML is cached for everyone: a flag it could not read must put nothing in it.
+  it("renders nothing about equipment on the server when the flag read fails", async () => {
+    create("1", "server", "unanswered");
+    flagRequests()[0].flush("boom", boom);
+    stationRequest().flush({ data: stationData() });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(byTestId("station-header")).not.toBeNull();
+    expect(equipment()).toEqual([null, null]);
+  });
+
+  // Cached HTML, or a flag switched off while the page is open: the board knows first.
+  it("reads the flag again when the equipment section says reporting is off", async () => {
+    create();
+    await answer();
+
+    root().querySelector("app-station-equipment")!.dispatchEvent(new CustomEvent("reportingOff"));
+    TestBed.tick();
+    const again = flagRequests();
+    expect(again).toHaveLength(1);
+    again[0].flush(flagAnswer(false));
+    await render();
+
+    expect(equipment()).toEqual([null, null]);
   });
 });

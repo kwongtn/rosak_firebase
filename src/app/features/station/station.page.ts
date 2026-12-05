@@ -22,6 +22,7 @@ import {
 import { passengerLabel, passengerVariant } from "../home/data/passenger-status.util";
 import { NotFoundPage } from "../not-found/not-found.page";
 import { humanizeSince } from "../spotting/data/humanize-since.util";
+import { injectAssetFaultsFlag } from "../station-faults/data/asset-flag";
 import { StationEquipmentComponent } from "../station-faults/station-equipment/station-equipment.component";
 import { TrappedInLiftComponent } from "../station-faults/trapped/trapped-in-lift.component";
 import { stationTaggedReports } from "./data/station-reports.util";
@@ -66,14 +67,16 @@ const NOT_FOUND_TITLE = "MLPTF | Page not found";
 
 /**
  * /station/:id — one station: the lines that serve it with their current status, its lifts and
- * escalators with what riders report about them (`StationEquipmentComponent`, read in the browser),
- * the approved incidents tagged with it (in effect now, then the newest others, each linking to its
- * day on /insiden), and the rider reports that name it.
+ * escalators with what riders report about them (`StationEquipmentComponent`, read in the browser;
+ * nothing about equipment while `ASSET_FAULTS` is off), the approved incidents tagged with it (in
+ * effect now, then the newest others, each linking to its day on /insiden), and the rider reports
+ * that name it.
  *
- * Server-rendered (app.routes.server.ts) from ONE read whose only variable is the route's `id`, so
- * the server HTML already carries the station, its incidents and its share tags, and hydration reuses
- * the transferred answer. The reports read depends on the station's lines and is browser-only: the
- * server HTML must not wait on a supporting read.
+ * Server-rendered (app.routes.server.ts) from ONE read of the station, whose only variable is the
+ * route's `id` (plus the flag read, `injectAssetFaultsFlag`), so the server HTML already carries the
+ * station, its incidents and its share tags, and hydration reuses the transferred answers. The
+ * reports read depends on the station's lines and is browser-only: the server HTML must not wait on
+ * a supporting read.
  *
  * A non-numeric id, or one the backend has no station for, renders the app's 404 page (which sets
  * the HTTP 404 status on the server), not a redirect.
@@ -127,6 +130,9 @@ export class StationPage {
    *  (retry banner, toast, Sentry event) rather than "no such station". Such an id is not found
    *  without asking, as on the vehicle page. */
   private readonly _hasNumericId = computed(() => /^\d+$/.test(this.id()));
+
+  /** Equipment shows only while `ASSET_FAULTS` is on, or when the flag cannot be read. */
+  protected readonly equipment = injectAssetFaultsFlag();
 
   protected readonly resource = graphqlResource<StationPageQueryData, StationPageQueryVars>(() =>
     this._hasNumericId() ? { query: STATION_PAGE_QUERY, variables: { id: this.id() } } : undefined,

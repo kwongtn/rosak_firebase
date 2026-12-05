@@ -9,6 +9,7 @@ import {
   inject,
   input,
   linkedSignal,
+  output,
   signal,
   untracked,
   viewChild,
@@ -80,6 +81,7 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
  * collapsed; units with problems first), **Trapped in a lift?**, the caveats, and **Report a
  * problem**, sticky on phones.
  *
+ * The page renders this only while `ASSET_FAULTS` shows equipment (`injectAssetFaultsFlag`).
  * Nothing here is server-rendered beyond "Checking rider reports…": the station page's HTML is
  * cached for every visitor, so it must never say "No current reports" or hold a viewer's vote. The
  * board is read in the browser (`FaultActionsService`). Once shown, a row keeps its place: nothing
@@ -339,6 +341,9 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
 })
 export class StationEquipmentComponent {
   readonly station = input.required<FaultStation>();
+  /** The board says reporting is off: the page's read of `ASSET_FAULTS` may be older (cached HTML,
+   *  a switch while the page is open), so it reads the flag again. */
+  readonly reportingOff = output<void>();
 
   protected readonly actions = inject(FaultActionsService);
   protected readonly sheet = inject(FaultSheetService);
@@ -427,6 +432,10 @@ export class StationEquipmentComponent {
 
   constructor() {
     this.actions.bind(this.station);
+    const boardSaysOff = computed(() => this.actions.rules()?.enabled === false);
+    effect(() => {
+      if (boardSaysOff()) untracked(() => this.reportingOff.emit());
+    });
     effect(() => {
       if (this.sheet.returns() > 0) untracked(() => this.returnFocus());
     });

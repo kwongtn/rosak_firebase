@@ -126,6 +126,14 @@ export interface Harness {
   click: (el: HTMLElement | null | undefined) => Promise<void>;
 }
 
+/** Matches a GraphQL request of the operation `name`. */
+function isOp(name: string) {
+  return (r: { method: string; body: unknown }): boolean =>
+    r.method === "POST" &&
+    typeof (r.body as { query?: unknown })?.query === "string" &&
+    new RegExp(`(query|mutation) ${name}\\b`).test((r.body as { query: string }).query);
+}
+
 export function createEquipment(
   options: { auth?: FakeAuth; platform?: "browser" | "server"; station?: FaultStation } = {},
 ): Harness {
@@ -162,14 +170,7 @@ export function createEquipment(
     root,
     byTestId: (id) => root().querySelector<HTMLElement>(`[data-testid="${id}"]`),
     allByTestId: (id) => [...root().querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
-    expectOp: (name) =>
-      http.expectOne(
-        (r) =>
-          r.method === "POST" &&
-          typeof (r.body as { query?: unknown })?.query === "string" &&
-          new RegExp(`(query|mutation) ${name}\\b`).test((r.body as { query: string }).query),
-        name,
-      ),
+    expectOp: (name) => http.expectOne(isOp(name), name),
     settle,
     click: async (el) => {
       if (!el) throw new Error("nothing to click");
@@ -237,7 +238,9 @@ export interface UnitPageHarness extends Omit<Harness, "fixture"> {
 
 /**
  * The unit page with its real children, except the nav, the footer and the 404 page (which reach
- * outside the app). `responseInit` stands in for the server's response, as on the server.
+ * outside the app). `responseInit` stands in for the server's response, as on the server. `flag` is
+ * what the page's read of `ASSET_FAULTS` answers (on unless said), or `"unanswered"` to leave it
+ * pending.
  */
 export async function createUnitPage(
   options: {
@@ -246,6 +249,7 @@ export async function createUnitPage(
     stationId?: string;
     assetId?: string;
     responseInit?: ResponseInit;
+    flag?: boolean | "unanswered";
   } = {},
 ): Promise<UnitPageHarness> {
   const auth = options.auth ?? fakeAuth();
@@ -272,6 +276,11 @@ export async function createUnitPage(
   fixture.componentRef.setInput("id", options.stationId ?? STATION.id);
   fixture.componentRef.setInput("assetId", options.assetId ?? "42");
   fixture.detectChanges();
+  TestBed.tick();
+  if (options.flag !== "unanswered") {
+    const flag = { data: { assetRules: { enabled: options.flag ?? true } } };
+    http.match(isOp("AssetFlag")).forEach((request) => request.flush(flag));
+  }
   const root = (): HTMLElement => document.body;
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 4; i++) {
@@ -287,14 +296,7 @@ export async function createUnitPage(
     root,
     byTestId: (id) => root().querySelector<HTMLElement>(`[data-testid="${id}"]`),
     allByTestId: (id) => [...root().querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
-    expectOp: (name) =>
-      http.expectOne(
-        (r) =>
-          r.method === "POST" &&
-          typeof (r.body as { query?: unknown })?.query === "string" &&
-          new RegExp(`(query|mutation) ${name}\\b`).test((r.body as { query: string }).query),
-        name,
-      ),
+    expectOp: (name) => http.expectOne(isOp(name), name),
     settle,
     click: async (el) => {
       if (!el) throw new Error("nothing to click");
