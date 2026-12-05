@@ -361,6 +361,33 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(broken.getAttribute("aria-describedby")).toContain(inRow("a1", "your-vote")!.id);
   });
 
+  it("reads each line with its own button: 'Your vote' only with the selected side", async () => {
+    await open([
+      brokenLift({
+        openIssues: [
+          faultIssue({
+            worksCount: 1,
+            confirmedAt: null,
+            mySide: "BROKEN",
+            myLastEntry: { id: "v:9", kind: "BROKEN", at: "2026-12-04T16:00:00.000000" },
+          }),
+        ],
+      }),
+    ]);
+    const ids = (testId: string): string[] =>
+      (inRow("a1", testId)?.getAttribute("aria-describedby") ?? "").split(" ");
+    const yourVote = inRow("a1", "your-vote")!.id;
+    const needed = inRow("a1", "works-needed")!.id;
+    const status = inRow("a1", "unit-status-line")!.id;
+
+    expect(ids("vote-broken")).toContain(yourVote);
+    expect(ids("vote-works")).not.toContain(yourVote);
+    expect(ids("vote-works")).toContain(needed);
+    expect(ids("vote-broken")).not.toContain(needed);
+    expect(ids("vote-broken")).toContain(status);
+    expect(ids("vote-works")).toContain(status);
+  });
+
   it("says when an earlier 'It works now' is not counted, and leaves that side unselected", async () => {
     await open([
       brokenLift({

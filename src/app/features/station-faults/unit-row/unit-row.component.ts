@@ -30,6 +30,7 @@ import {
   unitName,
   updatedLine,
   voteName,
+  type VoteSide,
   voteText,
   worksNeededLine,
   worksNotCounted,
@@ -205,7 +206,7 @@ let nextId = 0;
                   [attr.aria-pressed]="issue.mySide === 'BROKEN'"
                   [attr.aria-disabled]="!canSayBroken() || null"
                   [attr.aria-label]="brokenName()"
-                  [attr.aria-describedby]="describedBy()"
+                  [attr.aria-describedby]="brokenDescribedBy()"
                   (click)="onStillBroken()"
                   data-testid="vote-broken"
                 >
@@ -223,7 +224,7 @@ let nextId = 0;
                   [attr.aria-pressed]="issue.mySide === 'WORKS'"
                   [attr.aria-disabled]="!canSayWorks() || null"
                   [attr.aria-label]="worksName()"
-                  [attr.aria-describedby]="describedBy()"
+                  [attr.aria-describedby]="worksDescribedBy()"
                   (click)="onWorks()"
                   data-testid="vote-works"
                 >
@@ -243,7 +244,7 @@ let nextId = 0;
                     [class]="action + ' max-w-60'"
                     [attr.aria-disabled]="!canSayBroken() || null"
                     [attr.aria-label]="'Report broken, ' + spoken()"
-                    [attr.aria-describedby]="describedBy()"
+                    [attr.aria-describedby]="brokenDescribedBy()"
                     (click)="onReportBroken()"
                     data-testid="report-broken"
                   >
@@ -259,7 +260,7 @@ let nextId = 0;
                     [class]="action + ' max-w-60'"
                     [attr.aria-disabled]="!canSayWorks() || null"
                     [attr.aria-label]="'It works now, ' + spoken()"
-                    [attr.aria-describedby]="describedBy()"
+                    [attr.aria-describedby]="worksDescribedBy()"
                     (click)="onWorks()"
                     data-testid="vote-works"
                   >
@@ -435,28 +436,28 @@ export class UnitRowComponent {
     return voteName("WORKS", issue?.worksCount ?? 0, issue?.mySide === "WORKS", this.unit().asset);
   });
 
-  /** The lines under the buttons, read out with each button (`aria-describedby`). */
+  /** The lines under the buttons, each read out with its own button (`aria-describedby`, spec
+   *  9.4): "Your vote" with the selected side, the "works" lines with **It works now**. */
   protected readonly voteLines = computed(() => {
     const issue = this.issue();
     const rules = this.actions.rules();
     const now = this.actions.now();
-    const lines: Array<{ id: string; text: string; testId: string }> = [];
-    const add = (text: string | null, testId: string): void => {
-      if (text) lines.push({ id: `unit-${this.n}-${testId}`, text, testId });
+    const lines: Array<{ id: string; text: string; testId: string; side: VoteSide | null }> = [];
+    const add = (text: string | null, testId: string, side: VoteSide | null): void => {
+      if (text) lines.push({ id: `unit-${this.n}-${testId}`, text, testId, side });
     };
     if (issue) {
-      add(yourVoteLine(issue, now), "your-vote");
-      add(worksNotCounted(issue) ? FAULT_TEXT.worksNotCounted : null, "works-not-counted");
-      add(rules ? worksNeededLine(issue, rules, this.teamMarked()) : null, "works-needed");
+      add(yourVoteLine(issue, now), "your-vote", issue.mySide === "WORKS" ? "WORKS" : "BROKEN");
+      add(worksNotCounted(issue) ? FAULT_TEXT.worksNotCounted : null, "works-not-counted", "WORKS");
+      add(rules ? worksNeededLine(issue, rules, this.teamMarked()) : null, "works-needed", "WORKS");
     }
     if (this.actions.authKnown() && !this.actions.isSignedIn()) {
-      add(FAULT_TEXT.signedOutHint, "signed-out-hint");
+      add(FAULT_TEXT.signedOutHint, "signed-out-hint", null);
     }
     return lines;
   });
-  protected readonly describedBy = computed(
-    () => [...this.voteLines().map((line) => line.id), this.ids.status].join(" ") || null,
-  );
+  protected readonly brokenDescribedBy = computed(() => this.describedBy("BROKEN"));
+  protected readonly worksDescribedBy = computed(() => this.describedBy("WORKS"));
 
   /** The viewer's own latest entry, while it can still be undone. */
   protected readonly undoEntry = computed(() => {
@@ -497,6 +498,11 @@ export class UnitRowComponent {
     worksQuestion(this.unit().asset.assetType, this.actions.isModerator(), this.teamMarked()),
   );
   protected readonly problems = computed(() => this.problemsOf(this.unit().asset.assetType));
+
+  private describedBy(side: VoteSide): string {
+    const lines = this.voteLines().filter((line) => line.side === null || line.side === side);
+    return [...lines.map((line) => line.id), this.ids.status].join(" ");
+  }
 
   protected undoName(kind: string): string {
     return kind === "WORKS"

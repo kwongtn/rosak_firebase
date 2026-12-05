@@ -128,7 +128,7 @@ What riders and moderators of this site report about the station's units (it is 
 - Each sheet step's heading takes focus. An inline question takes focus and gives it back to the button. A failed add-unit check focuses the first invalid field, opening **More details** if needed.
 - Action buttons are 44px (`size="xl"`); the radio and checkbox chips are at least that tall.
 - A button that would do nothing (sending, signing in, session unknown, a repeat the server would ignore) is `aria-disabled`, so it stays focusable.
-- The row and send status lines are `role="status"` and exist before their text changes. A state is words, icon and colour, and a vote button's name includes its tally and unit.
+- The row and send status lines are `role="status"` and exist before their text changes. A state is words, icon and colour, and a vote button's name includes its tally and unit. Each line under the vote buttons describes its own button: "Your vote, …" only the selected side, the "works" lines **It works now**, the signed-out hint and the status line both.
 - While the section exists, `html` has `scroll-padding-bottom` (5.5rem plus the safe-area inset), so a focused control is not hidden under the sticky bar (WCAG 2.4.11). The bar pads its bottom by the safe-area inset too.
 - The escalator toggle's `aria-controls` names the list only while the list is rendered.
 
