@@ -11,6 +11,20 @@
 
 ---
 
+## [2026-12-06] station: A question's chips left the screen at large text
+
+**Problem**: At 320px and 390px with 200% text, the flag reasons, "Choose why first." and "Remove my note" ran off the screen.
+**Root Cause**: A `fieldset` is never narrower than its widest content, the `lg` button does not wrap, and the timeline's dots and the note's indent narrowed the text further.
+**Fix**: `min-w-0` on the fieldset, wrapping `xl` buttons, and a `@container` timeline that drops dots and indent under 16rem (`features/station-faults/note/timeline-note.component.ts`; `9769dceb`).
+**Prevention**: Add each new question or chip group to `e2e/station-layout.spec.ts` and check it with `spills()` at 200% text.
+
+## [2026-12-06] station: A read made anonymous gained viewer fields on another branch
+
+**Problem**: One branch made **Show older issues** anonymous while another added `isMine` and `flaggedByMe` to the same query, so the merge conflicted and either side alone was wrong.
+**Root Cause**: `anonymous: true` at a call site rests on the fields the query had that day, and nothing checks it later.
+**Fix**: The call uses `anonymousIfNoToken` and a spec checks the token header (`2cf9704f`, `4f6b7a33`).
+**Prevention**: When a query gains a viewer field, check every call that sends it with `anonymous: true`.
+
 ## [2026-12-06] station: What a re-render removes cannot announce or hold focus
 
 **Problem**: The finder's `role="status"` node was removed when the answer landed, so a screen reader heard no result. A retry banner or the whole finder could also go with focus on it, leaving the rider on `<body>`.
