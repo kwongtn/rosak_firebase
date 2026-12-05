@@ -89,6 +89,12 @@ function inRow(id: string, testId: string): HTMLElement | null {
   return row(id).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 }
 
+/** A keyboard user's tap: the button has focus when it is pressed. */
+async function press(el: HTMLElement | null): Promise<void> {
+  el?.focus();
+  await h.click(el);
+}
+
 /** A send kept by account u1 at station 7, as a reload finds it; tapped ten minutes ago. */
 function keep(send: Omit<PendingSend, "stationId" | "tappedAt"> & { tappedAt?: number }): void {
   const pending: PendingSend = { stationId: "7", tappedAt: NOW.getTime() - 600_000, ...send };
@@ -1150,6 +1156,75 @@ describe("StationEquipmentComponent: a unit's row", () => {
     await h.settle();
     h.expectOp("StationBoard").flush({ data: board([quietLift]) });
     await h.settle();
+  });
+});
+
+describe("StationEquipmentComponent: focus after a row's own button goes (spec 9.4)", () => {
+  const mine = { id: "r:abc", kind: "BROKEN" as const, at: "2026-12-04T18:55:00.000000" };
+  const quiet = brokenLift({ code: "NO_CURRENT_REPORTS", openIssues: [] });
+
+  async function answered(op: string, field: string, units: UnitStatus[]): Promise<void> {
+    h.expectOp(op).flush({ data: { [field]: result({ entryId: null }) } });
+    await h.settle();
+    h.expectOp("StationBoard").flush({ data: board(units) });
+    await h.settle();
+  }
+
+  it("goes to Report broken after Undo takes the report back", async () => {
+    await open([brokenLift({ myLastEntry: mine })]);
+    await press(inRow("a1", "undo"));
+    await answered("RetractAssetEntry", "retractAssetEntry", [quiet]);
+
+    expect(inRow("a1", "undo")).toBeNull();
+    expect(document.activeElement).toBe(inRow("a1", "report-broken"));
+  });
+
+  it("leaves focus where the rider moved it meanwhile", async () => {
+    await open([brokenLift({ myLastEntry: mine })]);
+    await press(inRow("a1", "undo"));
+    inRow("a1", "unit-history")!.focus();
+    await answered("RetractAssetEntry", "retractAssetEntry", [quiet]);
+
+    expect(document.activeElement).toBe(inRow("a1", "unit-history"));
+  });
+
+  it("goes to Report broken after 'It works now' closes the issue", async () => {
+    await open([brokenLift()]);
+    await press(inRow("a1", "vote-works"));
+    await press(inRow("a1", "works-yes"));
+    await answered("ReportAssetWorking", "reportAssetWorking", [quiet]);
+
+    expect(document.activeElement).toBe(inRow("a1", "report-broken"));
+  });
+
+  it("stays on the row's status line through Retry, whose button goes at once", async () => {
+    keep({
+      kind: "BROKEN",
+      unitKey: "a1",
+      unitText: "lift KJ: Ticket level to platform 2",
+      assetType: "LIFT",
+      input: { assetId: "a1", issueId: "i1", clientKey: "k-a1" },
+    });
+    await open([brokenLift()]);
+
+    await press(inRow("a1", "retry"));
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sending");
+    expect(document.activeElement).toBe(inRow("a1", "unit-status-line"));
+    await answered("ReportAssetProblem", "reportAssetProblem", [brokenLift()]);
+    expect(document.activeElement).toBe(inRow("a1", "unit-status-line"));
+  });
+
+  it("stays on the row's status line through Try again", async () => {
+    const auth = fakeAuth(false);
+    auth.login.mockResolvedValueOnce(undefined).mockReturnValueOnce(new Promise(() => {}));
+    use(createEquipment({ auth }));
+    await open([brokenLift()]);
+    await press(inRow("a1", "vote-broken"));
+
+    await press(inRow("a1", "try-again"));
+
+    expect(inRow("a1", "try-again")).toBeNull();
+    expect(document.activeElement).toBe(inRow("a1", "unit-status-line"));
   });
 });
 

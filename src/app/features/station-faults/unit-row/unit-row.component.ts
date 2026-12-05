@@ -307,8 +307,10 @@ let nextId = 0;
 
       <!-- Exists before its text changes, so every result is announced, and stays on screen. -->
       <p
+        #statusLine
         role="status"
-        class="text-base"
+        tabindex="-1"
+        class="text-base outline-none"
         [class.sr-only]="!statusText()"
         [id]="ids.status"
         data-testid="unit-status-line"
@@ -410,6 +412,7 @@ export class UnitRowComponent {
   private readonly brokenButton = viewChild<ElementRef<HTMLElement>>("brokenButton");
   private readonly worksButton = viewChild<ElementRef<HTMLElement>>("worksButton");
   private readonly questionText = viewChild<ElementRef<HTMLElement>>("questionText");
+  private readonly statusLine = viewChild<ElementRef<HTMLElement>>("statusLine");
 
   protected readonly question = signal<Question | null>(null);
 
@@ -612,7 +615,8 @@ export class UnitRowComponent {
   }
 
   protected onUndo(entryId: string): void {
-    if (!this.busy()) void this.actions.undo(this.unit().asset.id, entryId);
+    if (this.busy()) return;
+    void this.actions.undo(this.unit().asset.id, entryId).then(() => this.keepFocus());
   }
 
   protected onRetry(): void {
@@ -624,6 +628,8 @@ export class UnitRowComponent {
     } else if (Date.now() - pending.tappedAt > 3_600_000) {
       this.ask({ kind: "still-broken", pending });
     } else {
+      // The button goes as the tap is taken up: its answer comes on the status line.
+      this.focusLater(() => this.statusLine());
       this.track(this.actions.retry(pending), pending.kind);
     }
   }
@@ -636,16 +642,44 @@ export class UnitRowComponent {
 
   protected onTryAgain(): void {
     const state = this.rowState();
-    if (state?.kind === "not-signed-in")
-      this.track(this.actions.send(state.draft), state.draft.kind);
+    if (state?.kind !== "not-signed-in") return;
+    this.focusLater(() => this.statusLine());
+    this.track(this.actions.send(state.draft), state.draft.kind);
   }
 
   /** Tells the host when the server took the send. */
   private track(send: Promise<AssetReportResult | null>, kind: "BROKEN" | "WORKS"): void {
     void send.then((result) => {
       // The re-read after a send can drop this row (the unit is gone): emitting then only warns.
-      if (result && !this.destroyRef.destroyed) this.sent.emit({ kind, result });
+      if (this.destroyRef.destroyed) return;
+      if (result) this.sent.emit({ kind, result });
+      this.keepFocus();
     });
+  }
+
+  /**
+   * Brings focus back to this row after the control that had it went (spec 9.4): to its first
+   * button, else to the answer on its status line. `false` when it has neither.
+   */
+  focus(): boolean {
+    const target =
+      this.brokenButton() ??
+      this.worksButton() ??
+      (this.statusText() ? this.statusLine() : undefined);
+    target?.nativeElement.focus();
+    return target !== undefined;
+  }
+
+  /** The re-read after a tap can remove the button that had focus. Focus the rider has moved
+   *  elsewhere stays where it is. */
+  private keepFocus(): void {
+    if (this.destroyRef.destroyed) return;
+    afterNextRender(
+      () => {
+        if (document.activeElement === document.body) this.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   /** Shows a question and moves focus to it (spec 9.4). */
