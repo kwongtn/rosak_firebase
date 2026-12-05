@@ -201,9 +201,36 @@ describe("ReportSheetComponent: a listed unit", () => {
     await refreshed();
     expect(textOf(h.byTestId("sheet-sent-text"))).toBe("Undone. Your report was removed.");
     expect(h.byTestId("sheet-undo")).toBeNull();
+    // Nothing was sent after all: neither the title nor "Tell Rapid KL" may say it was.
+    expect(textOf(title())).toBe("Undone");
+    expect(h.byTestId("sheet-sent")!.querySelector('[data-testid="operator-contact"]')).toBeNull();
 
     await h.click(h.byTestId("sheet-done"));
     expect(h.byTestId("fault-sheet")?.querySelector("[role='dialog']")).toBeNull();
+  });
+
+  it("keeps 'Sent' and the operator to tell when the Undo is refused", async () => {
+    await openSheet();
+    await pick("a2");
+    await h.click(h.byTestId("sheet-send"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ assetId: "a2", entryId: "r:x" }) },
+    });
+    await h.settle();
+    await refreshed();
+
+    await h.click(h.byTestId("sheet-undo"));
+    h.expectOp("RetractAssetEntry").flush({
+      data: { retractAssetEntry: result({ outcome: null, error: "UNDO_EXPIRED" }) },
+    });
+    await h.settle();
+    await refreshed();
+
+    expect(textOf(title())).toBe("Sent");
+    expect(textOf(h.byTestId("sheet-sent-text"))).toBe("Undo is only possible for 15 minutes.");
+    expect(
+      h.byTestId("sheet-sent")!.querySelector('[data-testid="operator-contact"]'),
+    ).not.toBeNull();
   });
 
   it("asks an escalator's problem, and moves focus to the choice when it is missing", async () => {

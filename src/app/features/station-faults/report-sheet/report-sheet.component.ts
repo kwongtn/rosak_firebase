@@ -378,13 +378,16 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                   <p role="status" class="text-base" data-testid="sheet-sent-text">
                     {{ sentText(sent.unitKey) }}
                   </p>
-                  <app-operator-contact
-                    mode="tell"
-                    [operators]="sentOperators()"
-                    [station]="stationName()"
-                    [units]="[sent.unitText]"
-                    [at]="actions.now()"
-                  />
+                  <!-- An undone report is nothing to tell the operator about. -->
+                  @if (!undone()) {
+                    <app-operator-contact
+                      mode="tell"
+                      [operators]="sentOperators()"
+                      [station]="stationName()"
+                      [units]="[sent.unitText]"
+                      [at]="actions.now()"
+                    />
+                  }
                   <div class="flex flex-wrap justify-between gap-3">
                     @if (sent.entryId && !undone()) {
                       <button
@@ -503,7 +506,7 @@ export class ReportSheetComponent {
       case "similar":
         return "Is it this one?";
       case "sent":
-        return "Sent";
+        return this.undone() ? "Undone" : "Sent";
     }
   });
 
