@@ -225,6 +225,14 @@ describe("methodology registry drift", () => {
     ).toEqual([]);
   });
 
+  it("states the team mark's repeat and review rules as the backend applies them", () => {
+    const definition = (id: string) => METRIC_DOCS.find((m) => m.id === id)?.definition;
+    // reporting/services/faults.py `_team_claim`: only with no breakdown open.
+    expect(definition("equipment.repeats")).toContain("with no breakdown open");
+    // The review list reads when the mark was set; the expected return date is a separate rule.
+    expect(definition("equipment.review")).toContain("no date is recorded for when it was set");
+  });
+
   it("keeps the station popovers' copy free of backend tokens", () => {
     // `metricTooltip()` resolves the frontend constants only, so the two entries a popover reads on
     // the station and unit pages must not need a backend number.

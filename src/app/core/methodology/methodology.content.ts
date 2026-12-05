@@ -835,7 +835,7 @@ export const METRIC_DOCS: MetricDoc[] = [
     sectionId: "equipment",
     title: "Repeats and undo",
     definition:
-      "A rider's “broken” counts once every {{assetRules.repeatHours}} on a breakdown, and again at once after anyone's “It works now” or for a different problem. A rider's “It works now” counts once since the latest “broken”; on a lift or escalator under the team's mark it counts once every {{assetRules.repeatHours}}. Undo works for {{assetRules.undoMinutes}}, on your own report or vote only.",
+      "A rider's “broken” counts once every {{assetRules.repeatHours}} on a breakdown, and again at once after anyone's “It works now” or for a different problem. A rider's “It works now” counts once since the latest “broken”. A lift or escalator under the team's mark with no breakdown open is different: there it counts once every {{assetRules.repeatHours}}. Undo works for {{assetRules.undoMinutes}}, on your own report or vote only.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
     lastReviewed: REVIEWED_AT_EQUIPMENT,
@@ -875,7 +875,7 @@ export const METRIC_DOCS: MetricDoc[] = [
     sectionId: "equipment",
     title: "What moderators check again",
     definition:
-      "A moderator is asked to check a breakdown that keeps being reported broken after somebody says it works, one that starts within {{assetRules.reviewAfterCloseHours}} of the last one closing, and one that an undo or a removal would have closed. A team mark is listed for review once it is older than {{assetRules.teamMarkReviewDays}}, has no date, or is past its expected return.",
+      "A moderator is asked to check a breakdown that keeps being reported broken after somebody says it works, one that starts within {{assetRules.reviewAfterCloseHours}} of the last one closing, and one that an undo or a removal would have closed. A team mark is listed for review once it is older than {{assetRules.teamMarkReviewDays}}, when no date is recorded for when it was set, or once it is past its expected return date.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
     lastReviewed: REVIEWED_AT_EQUIPMENT,
