@@ -380,6 +380,8 @@ export const UNIT_BOARD_QUERY = gql`
       enabled
       ridersToClose
       quietCloseHours
+      nudgeDaysReported
+      nudgeDaysConfirmed
       undoMinutes
     }
     assetClasses {

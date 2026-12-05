@@ -13,6 +13,7 @@ import {
   createUnitPage,
   fakeAuth,
   issuePage,
+  RULES,
   textOf,
   unitBoardData,
   unitPageData,
@@ -447,7 +448,7 @@ describe("UnitPage: the state, read in the browser", () => {
 
   it("shows the state readable but no buttons while reporting is paused", async () => {
     await open([brokenLift()], [], {
-      assetRules: { enabled: false, ridersToClose: 2, quietCloseHours: 72, undoMinutes: 15 },
+      assetRules: { ...RULES, enabled: false },
     });
 
     expect(textOf(h.byTestId("unit-paused"))).toBe(
@@ -489,6 +490,84 @@ describe("UnitPage: the state, read in the browser", () => {
     h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
     await h.settle();
     expect(textOf(h.byTestId("unit-status-line"))).toBe("Sent. Your report is counted.");
+  });
+
+  it("asks 'Still broken?' over the votes once the backend's quiet days have passed", async () => {
+    h = await createUnitPage();
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+    const read = h.expectOp("UnitBoard");
+    // Without these two the row never knows when to ask.
+    expect(read.request.body.query).toMatch(/nudgeDaysReported\s+nudgeDaysConfirmed/);
+    read.flush({
+      data: unitBoardData([
+        brokenLift({
+          openIssues: [timelineIssue({ lastEntryAt: "2026-11-26T12:00:00" })],
+        }),
+      ]),
+    });
+    await h.settle();
+
+    const prompt = h.byTestId("still-broken-nudge")!;
+    expect(textOf(prompt)).toBe("Still broken?");
+    expect(
+      prompt.compareDocumentPosition(h.byTestId("vote-buttons")!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("does not ask 'Still broken?' before the confirmed issue's days have passed", async () => {
+    await open([brokenLift()]);
+    expect(h.byTestId("still-broken-nudge")).toBeNull();
+  });
+
+  describe("a change of viewer", () => {
+    const mineAt = "2026-12-04T12:05:00";
+    const mine = () =>
+      brokenLift({
+        viewerCanSayBroken: false,
+        openIssues: [
+          timelineIssue({
+            mySide: "BROKEN",
+            myLastEntry: { id: "r:abc", kind: "BROKEN", at: mineAt },
+          }),
+        ],
+        myLastEntry: { id: "r:abc", kind: "BROKEN", at: mineAt },
+      });
+
+    it("drops the previous viewer's side and Undo at sign-out, even if the re-read fails", async () => {
+      await open([mine()], [timelineIssue()]);
+      expect(h.byTestId("vote-broken")!.getAttribute("aria-pressed")).toBe("true");
+      expect(h.byTestId("undo")).not.toBeNull();
+
+      h.auth.isLoggedIn.set(false);
+      h.auth.user.set(null);
+      await h.settle();
+      expect(h.byTestId("vote-broken")!.getAttribute("aria-pressed")).toBe("false");
+      expect(h.byTestId("undo")).toBeNull();
+      expect(h.byTestId("your-vote")).toBeNull();
+      // The timeline is everyone's: it stays.
+      expect(h.allByTestId("timeline-row")).toHaveLength(4);
+
+      h.expectOp("UnitBoard").flush({ message: "boom" }, { status: 500, statusText: "Error" });
+      await h.settle();
+      expect(h.byTestId("undo")).toBeNull();
+      expect(h.byTestId("vote-broken")!.getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("drops the previous account's side and Undo at an account change, until the re-read lands", async () => {
+      await open([mine()]);
+      h.auth.user.set({ uid: "u2" });
+      await h.settle();
+      expect(h.byTestId("vote-broken")!.getAttribute("aria-pressed")).toBe("false");
+      expect(h.byTestId("undo")).toBeNull();
+
+      h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+      await h.settle();
+      expect(h.byTestId("unit-state")).not.toBeNull();
+      expect(h.byTestId("undo")).toBeNull();
+    });
   });
 
   it("reads the unit again when the tab becomes visible", async () => {
@@ -555,7 +634,7 @@ describe("UnitPage: the state, read in the browser", () => {
 
   it("keeps History off this page's row, and the operator block while reporting is paused", async () => {
     await open([brokenLift()], [], {
-      assetRules: { enabled: false, ridersToClose: 2, quietCloseHours: 72, undoMinutes: 15 },
+      assetRules: { ...RULES, enabled: false },
     });
     expect(h.byTestId("unit-history")).toBeNull();
     expect(h.byTestId("operator-contact")).not.toBeNull();

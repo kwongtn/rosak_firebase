@@ -147,7 +147,11 @@ const SUMMARY =
               @if (!actions.reportingOpen()) {
                 <p class="text-base font-medium" data-testid="unit-paused">{{ text.paused }}</p>
               }
-              <app-unit-row [unit]="unit" [onPage]="true" (reportBroken)="openSheet(unit)">
+              <app-unit-row
+                [unit]="rowUnit() ?? unit"
+                [onPage]="true"
+                (reportBroken)="openSheet(unit)"
+              >
                 @if (headline(); as line) {
                   <p class="text-base font-medium" data-testid="unit-headline">{{ line }}</p>
                 }
@@ -329,6 +333,8 @@ export class UnitPage {
     return data && "assetIssues" in data ? data : null;
   });
   protected readonly unit = computed(() => this.board()?.unitBoard[0] ?? null);
+  /** The row's copy: the service drops a previous viewer's side and Undo until the re-read lands. */
+  protected readonly rowUnit = computed(() => this.actions.units()?.[0] ?? null);
   /** Not listed when the page was rendered, or gone (merged or hidden) since. */
   protected readonly notListed = computed(
     () => this.notListedHere() || this.board()?.unitBoard.length === 0,
