@@ -42,8 +42,8 @@ values into each section as `values`. Until they arrive the section lists no def
 projects "Loading the current numbers…", or a retry banner after a failure, into it. A landed section
 (`inProgress: false`) lists every definition in full (`<dl>`), not as popovers.
 
-Metrics `equipment.states` and `equipment.tally` are also read by popovers on the station and unit
-pages, which have no backend values: their `summary` holds no token, and the registry spec checks
+Metrics `equipment.states`, `equipment.tally` and `equipment.closed-shown` are also read by popovers
+on the station, unit and finder pages, which pass no backend values: their `summary` holds no token, and the registry spec checks
 that every `summary` renders from constants alone.
 
 **Loading.** No file in the initial graph imports the registry, so it ships as a shared lazy chunk
@@ -104,7 +104,8 @@ see `z_ideas/completed/METHODOLOGY_DOCS.md`. When a sibling spec's code lands, f
 
 Sections link to a feature route, **except** `reliability` (its `/review` route is created by
 MONTHLY_REVIEW.md, not this work), `limitations` (no owning route) and `equipment` (its pages are
-`/station/:id`, which has no bare route). All carry `ownerRoute: null`. An in-progress one renders
+`/station/:id`, which needs an id, and the finder `/station`, which `/methodology` must not link to
+while `ASSET_FAULTS` is off). All carry `ownerRoute: null`. An in-progress one renders
 its `sourceSpec` filename instead of a link; the landed `equipment` shows neither. Do not invent a
 route to satisfy the link rule.
 

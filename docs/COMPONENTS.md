@@ -397,7 +397,7 @@ buttons use them; other components still use raw palette utilities.
   brotli) and the tracker map chunk from 2.27 MB to 569 kB over brotli (597 kB over gzip).
   `ssrCacheControl()` stamps the edge-cache policy on a 200 GET of a server-rendered route: `/` 20 s
   with 60 s stale; `/methodology`, `/gallery`, `/insiden`, `/spotting` (and any
-  path below the last three), `/station/:id` and `/station/:id/unit/:assetId` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
+  path below the last three), `/station`, `/station/:id` and `/station/:id/unit/:assetId` 30 s with 300 s stale; `/about` and `/gdpr` 600 s. A path with no
   row is never cached: `/profile` and `/console` are client-rendered, and `/tracker` is server-rendered
   but has no row yet (it was not in the audit's list and its render cost is unmeasured; add one if the
   Cloud Run log shows it among the slow renders). On any path, a redirect, an error status, a response
@@ -647,8 +647,8 @@ eager graph.
   `/console/insiden/pending` from 1,171,237 to 1,170,165. No route got larger.
 - The methodology registry (F425) is a lazy chunk of 28.24 kB (`methodology.content.ts` with its
   constants and renderer; measured before the lift and escalator section), imported only by the home
-  route, `/insiden`, the line details page, `/profile`, `/methodology`, `/station/:id` and its unit
-  page. Nothing in the initial set reaches it.
+  route, `/insiden`, the line details page, `/profile`, `/methodology`, `/station`, `/station/:id` and
+  its unit page. Nothing in the initial set reaches it.
 - F555 (2026-11-14, `npx ng build` on the staging tip `46b72d5b`, then on the branch):
   `AnalyticsService` imports `firebase/app` and `firebase/analytics` with `import()` on idle instead of
   at the top of the file. `Initial total | 729.08 kB | 199.29 kB` became `681.67 kB | 185.37 kB`, which is
@@ -828,10 +828,13 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   Each lift and escalator row's **History** opens the lazy, server-rendered unit page
   `/station/:id/unit/:assetId` (the moderator alerts' "Unit page" link): its identity on the server,
   and in the browser its state, What happened as an ordered list, and its earlier issues.
+  `/station` is the lazy station finder (`station-faults/station-index/`): a station picker, the
+  lifts and escalators with problems everywhere and the recent fixes; the front page's card links to
+  it while `ASSET_FAULTS` is on.
   - Deps: `graphqlResource`, `Title`/`Meta`, `RouterLink`, domain-ui `line-status-badge`,
     `NotFoundPage`, home's incident and passenger-status utils, spotting's `humanizeSince`, the
     methodology registry (`incidents.station`, `station.reports`, `equipment.states`,
-    `equipment.tally`). `station-faults` adds `GraphQLClient`, `AuthService`, `core/time` and the
+    `equipment.tally`, `equipment.closed-shown`). `station-faults` adds `GraphQLClient`, `AuthService`, `core/time` and the
     `ui` sheet.
   - Extend: `data/station.queries.ts` (one server read whose only variable is the route's id;
     `stationReportsRequest` for the per-line reports), `data/station-reports.util.ts`

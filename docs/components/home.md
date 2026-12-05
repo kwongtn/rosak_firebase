@@ -549,6 +549,10 @@ ordering rule = one pure function + spec.
   thin: `openReportChooser()`, `refreshNow()` (→ `store.polling.refreshNow()`),
   `onLineStatusSubmitted()` (reload + `store.highlightLine(id)`), `onVoteChanged({ id, value })`
   (records against the **voted card's** id — the root's would file a member's vote under the group).
+- **Station finder card** (`app-station-finder-card`, from `features/station-faults/station-index/`):
+  under the hero, outside the rider/Pro branch, a link to `/station` (`home-station-finder`). It reads
+  the `ASSET_FAULTS` flag itself, on the server too, and renders nothing until the flag is known or
+  while it is off. See [station](station.md), The station finder.
 - **Layout.** Retry banner and footer are full width. Board + feed share `data-testid="home-panels"`
   (`flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start`): 🔴 **board left / feed right** from
   `lg`, board ABOVE feed stacked. That is **DOM order, not a CSS `order` value** — grid fills in
@@ -1763,7 +1767,7 @@ hourly and the header says so).
 A `data-testid` on an `InfoPopover` is its **PANEL**, not the trigger — reach the trigger via
 `row.querySelector("app-info-popover")`.
 
-- **Page:** `home-skip-link`, `home-panels`, `line-board`, `pro-dashboard-slot`,
+- **Page:** `home-skip-link`, `home-station-finder`, `home-panels`, `line-board`, `pro-dashboard-slot`,
   `pro-dashboard-placeholder`, `pro-dashboard-error`, `pro-dashboard-reload`, `pro-dashboard-use-rider`,
   `home-mobile-bar`, `home-mobile-report`, `home-mobile-spot`,
   `home-mobile-refresh`, `home-mobile-map`, `spotting-entry-sheet`, `submit-spotting-entry`.
