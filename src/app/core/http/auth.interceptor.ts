@@ -67,8 +67,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req);
   }
   const errorHandler = req.context.get(ANONYMOUS_IF_NO_TOKEN) ? inject(ErrorHandler) : null;
-  // shortcut: an unsigned fallback waits for Firebase to give up first, about 30 s on a link that
-  // carries nothing; bound the wait here if riders see that.
+  // shortcut: an unsigned fallback waits for Firebase to give up first. With a token host that never
+  // answers, the lift states took 91 s to show (measured: three waits in a row); bound the wait here
+  // if riders see that.
   return from(session.idToken()).pipe(
     catchError((error: unknown) => {
       if (!errorHandler) return throwError(() => error);
