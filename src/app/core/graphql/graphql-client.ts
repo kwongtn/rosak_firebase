@@ -90,6 +90,9 @@ const RETRY_MAX_DELAY_MS = 3 * 60 * 1000;
  * does not refetch on a later sign-in or sign-out, and a signed-out viewer's read goes out unsigned.
  * A `requestFn` that must follow the viewer reads `auth.user()` or `auth.isLoggedIn()` itself.
  *
+ * `timeout` (milliseconds) gives up on an answer that neither comes nor fails, which then counts as
+ * any other failure. Unset, only the browser gives up.
+ *
  * Only for queries (idempotent reads). Mutations should call
  * `inject(GraphQLClient).request(query, variables, headers)` directly from an event handler —
  * httpResource re-issues its request whenever a dependency signal changes, which is the wrong
@@ -97,7 +100,7 @@ const RETRY_MAX_DELAY_MS = 3 * 60 * 1000;
  */
 export function graphqlResource<TData, TVars = Record<string, unknown>>(
   requestFn: () => { query: string; variables?: TVars } | undefined,
-  options?: { retainDataIfEqual?: boolean; authenticated?: boolean },
+  options?: { retainDataIfEqual?: boolean; authenticated?: boolean; timeout?: number },
 ) {
   const retainIfEqual = options?.retainDataIfEqual ?? true;
   const authenticated = options?.authenticated ?? false;
@@ -122,6 +125,7 @@ export function graphqlResource<TData, TVars = Record<string, unknown>>(
       method: "POST",
       body: { query: req.query, variables: req.variables ?? {} } satisfies GraphQLRequestBody,
       context: authenticated ? undefined : new HttpContext().set(ANONYMOUS, true),
+      timeout: options?.timeout,
     };
   }, resourceOptions);
 

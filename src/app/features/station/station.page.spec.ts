@@ -536,6 +536,16 @@ describe("StationPage: while ASSET_FAULTS is off, or not known", () => {
     flags[0].flush(flagAnswer(false));
   });
 
+  // A stalled read must end: the section it holds back has "Trapped in a lift?".
+  it("gives the flag read a time limit, so a stall counts as a failed read", () => {
+    create("1", "browser", "unanswered");
+
+    const [flag] = flagRequests();
+    expect(flag.request.timeout).toBe(8_000);
+    stationRequest();
+    flag.flush(flagAnswer(true));
+  });
+
   it("shows nothing about equipment while the flag is off, loading or loaded", async () => {
     create("1", "browser", false);
     await render();

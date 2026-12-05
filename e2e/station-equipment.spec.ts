@@ -579,3 +579,17 @@ test("a flag that cannot be read shows the section, with its own states", async 
   await expect(row(page, STREET_LIFT.id)).toContainText("No current reports");
   await expect(page.getByTestId("trapped-toggle").first()).toBeVisible();
 });
+
+// A weak signal can leave a request neither answered nor failed.
+test("a flag read that stalls is given up, and the section shows", async ({ page }) => {
+  await routeGraphQLToMock(page, async (body) => {
+    if (body.includes("query AssetFlag")) await new Promise(() => {});
+  });
+  await configureMock(stationStubs([quietLift()]));
+
+  await page.goto("/station/7");
+
+  await expect(page.getByTestId("station-name")).toHaveText("Pasar Seni");
+  await expect(page.getByTestId("trapped-toggle")).toHaveCount(0);
+  await expect(page.getByTestId("trapped-toggle").first()).toBeVisible({ timeout: 15_000 });
+});
