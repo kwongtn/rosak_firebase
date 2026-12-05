@@ -11,6 +11,19 @@
 
 ---
 
+## [2026-12-05] station-faults: the unit page kept a signed-out viewer's vote
+
+**Problem**: After a sign-out or an account change, the unit page's row still showed the previous
+viewer's side (`aria-pressed`) and Undo until the re-read landed, and kept them when the re-read
+failed. The station page did not have this bug.
+**Root Cause**: The page passed `actions.board.data().unitBoard[0]` to the row. The service's
+`units()` passes the board through `withoutViewer` while it belongs to an earlier viewer; the raw
+board does not.
+**Fix**: The row takes `actions.units()[0]`. The timeline, which is the same for everyone, still
+reads the board. (`8b7e6402`)
+**Prevention**: Any page that binds `FaultActionsService` renders rows from `units()`, never from
+`board.data()`. Copy the station page's sign-out and account-change specs with it.
+
 ## [2026-12-05] station-faults: graphqlResource reload() is ignored while a new request loads
 
 **Problem**: After a signed-out rider tapped a vote, signed in and the write was answered, the row

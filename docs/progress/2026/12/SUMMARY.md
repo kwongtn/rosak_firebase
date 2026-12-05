@@ -8,6 +8,7 @@
 - Sheet layout fixes from the visual check: the line status sheet scrolls so every field is reachable on a phone, incident Start and End stack on narrow screens, and the line alert prompt and tracker panel buttons line up.
 - Station equipment fault tracking, phase 1a (station page): lifts and escalators from rider reports with votes, the report sheet, adding a unit, the operator contacts and "Trapped in a lift?". The line page's assets tab no longer shows a status.
 - Station page review fixes: kept "Not sent" taps always stay visible, the trapped link survives a failed load, "Still broken?" from the backend's quiet days, a re-read after sign-in-then-send, no leftover rights from the previous viewer, a client key fallback for old in-app browsers, and the plate-number box.
+- Unit page (`/station/:id/unit/:assetId`): server-rendered identity, state and votes from the browser, a timeline of the issue's phases, earlier issues 20 at a time, and **History** on every station row.
 
 ## Highlights
 

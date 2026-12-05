@@ -40,7 +40,7 @@
 
 ### December: [SUMMARY](./12/SUMMARY.md)
 
-- Station equipment fault tracking, phase 0 on the web: line status reports name the right stations, held photos say so, small station and account fixes. Accessibility foundations for the shared sheet, colour tokens, focus rings and form fields (audit F029, F055, F158, F159, F455). Sheet layout fixes: line status reachable on phones, incident dates stacked, alert prompt and tracker panel buttons aligned. Phase 1a started: the station page shows lifts and escalators from rider reports, with reporting and votes, then review fixes (kept sends, sign-in and account changes, old in-app browsers). Deploy the backend first.
+- Station equipment fault tracking, phase 0 on the web: line status reports name the right stations, held photos say so, small station and account fixes. Accessibility foundations for the shared sheet, colour tokens, focus rings and form fields (audit F029, F055, F158, F159, F455). Sheet layout fixes: line status reachable on phones, incident dates stacked, alert prompt and tracker panel buttons aligned. Phase 1a started: the station page shows lifts and escalators from rider reports, with reporting and votes, then review fixes (kept sends, sign-in and account changes, old in-app browsers) and a page per unit with its timeline and history. Deploy the backend first.
 
 ---
 
