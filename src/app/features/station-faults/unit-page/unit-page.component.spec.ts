@@ -516,6 +516,46 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(region.classList).not.toContain("sr-only");
   });
 
+  // Spec 9.4: the button goes with the last page; focus and a word must not go with it.
+  it.each([
+    [
+      "the first issue it brought",
+      [earlier("i1", "2026-10-01T07:00:00", "2026-10-01T09:30:00", 1)],
+      "1 Oct: out of use 2 hours 30 minutes, 1 report",
+    ],
+    ["the 'Earlier issues' summary when it brought none", [], "Earlier issues (1)"],
+  ])("moves focus to %s as the last page takes the button away", async (_, rows, focused) => {
+    await open(
+      [unitPageStatus({ asset: LIFT })],
+      [earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+      { hasNextPage: true },
+    );
+    const button = h.byTestId("earlier-issues-more")!;
+    button.focus();
+    await h.click(button);
+    h.expectOp("UnitIssues").flush({ data: { assetIssues: issuePage(rows, false) } });
+    await h.settle();
+
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement?.tagName).toBe("SUMMARY");
+    expect(textOf(document.activeElement)).toBe(focused);
+    expect(textOf(h.byTestId("earlier-issues-status"))).toBe("Older issues loaded.");
+  });
+
+  it("leaves focus where the rider moved it while the last page loaded", async () => {
+    await open(
+      [unitPageStatus({ asset: LIFT })],
+      [earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6)],
+      { hasNextPage: true },
+    );
+    await h.click(h.byTestId("earlier-issues-more"));
+    h.byTestId("unit-back")!.focus();
+    h.expectOp("UnitIssues").flush({ data: { assetIssues: issuePage([], false) } });
+    await h.settle();
+
+    expect(document.activeElement).toBe(h.byTestId("unit-back"));
+  });
+
   it("has no earlier issues section when there are none", async () => {
     await open([brokenLift()], [timelineIssue()]);
     expect(h.byTestId("earlier-issues")).toBeNull();

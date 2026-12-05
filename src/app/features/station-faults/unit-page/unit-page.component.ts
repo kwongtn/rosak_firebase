@@ -10,6 +10,7 @@ import {
   input,
   signal,
   viewChild,
+  viewChildren,
 } from "@angular/core";
 import { Meta, Title } from "@angular/platform-browser";
 import { RouterLink } from "@angular/router";
@@ -244,6 +245,7 @@ const SUMMARY =
               @if (earlier().length > 0) {
                 <details class="group/earlier flex flex-col" data-testid="earlier-issues">
                   <summary
+                    #earlierSummary
                     [class]="summary + ' text-lg font-semibold'"
                     data-testid="earlier-issues-summary"
                   >
@@ -262,6 +264,7 @@ const SUMMARY =
                           data-testid="earlier-issue"
                         >
                           <summary
+                            #issueSummary
                             [class]="summary + ' px-3 text-base'"
                             data-testid="earlier-issue-line"
                           >
@@ -283,21 +286,22 @@ const SUMMARY =
                       </li>
                     }
                   </ul>
-                  @if (olderHidden()) {
-                    <div class="flex flex-col items-start gap-2 pt-3">
-                      <!-- Exists before its text changes, like the rows' status lines. -->
-                      <p
-                        role="status"
-                        class="text-base"
-                        [class.sr-only]="olderState() !== 'failed'"
-                        data-testid="earlier-issues-status"
-                      >
-                        @if (olderState() === "failed") {
-                          <span data-testid="earlier-issues-error"
-                            >Couldn't load older issues.</span
-                          >
-                        }
-                      </p>
+                  <div class="flex flex-col items-start gap-2 pt-3">
+                    <!-- Exists before its text changes, like the rows' status lines, and outlives
+                         the button. -->
+                    <p
+                      role="status"
+                      class="text-base"
+                      [class.sr-only]="olderState() !== 'failed'"
+                      data-testid="earlier-issues-status"
+                    >
+                      @if (olderState() === "failed") {
+                        <span data-testid="earlier-issues-error">Couldn't load older issues.</span>
+                      } @else if (olderState() === "loaded") {
+                        Older issues loaded.
+                      }
+                    </p>
+                    @if (olderHidden()) {
                       <button
                         hlmBtn
                         variant="outline"
@@ -318,8 +322,8 @@ const SUMMARY =
                           }
                         }
                       </button>
-                    </div>
-                  }
+                    }
+                  </div>
                 </details>
               }
             }
@@ -393,6 +397,8 @@ export class UnitPage {
     this.actions.notSent().find((pending) => pending.unitKey === this.assetId()),
   );
   private readonly stationLink = viewChild<ElementRef<HTMLElement>>("stationLink");
+  private readonly earlierSummary = viewChild<ElementRef<HTMLElement>>("earlierSummary");
+  private readonly issueSummaries = viewChildren<ElementRef<HTMLElement>>("issueSummary");
 
   protected readonly kind = computed(() => classLabel(this.asset()?.assetType ?? ""));
   protected readonly name = computed(() => {
@@ -536,7 +542,26 @@ export class UnitPage {
       read = { ...asked, state: "failed" };
     }
     // Asked again for another unit meanwhile: that read is the one to keep.
-    if (this.older() === asked) this.older.set(read);
+    if (this.older() !== asked) return;
+    this.older.set(read);
+    if (read.state === "loaded" && !read.pageInfo?.hasNextPage) {
+      this.focusAfterLastPage(new Set(read.issues.slice(asked.issues.length).map((i) => i.id)));
+    }
+  }
+
+  /**
+   * The last page takes **Show older issues** away: focus, if it was left on <body>, goes to the
+   * first issue that page brought, else to the list's own summary (spec 9.4).
+   */
+  private focusAfterLastPage(brought: ReadonlySet<string>): void {
+    afterNextRender(
+      () => {
+        if (document.activeElement !== document.body) return;
+        const at = this.earlier().findIndex((issue) => brought.has(issue.id));
+        (this.issueSummaries()[at] ?? this.earlierSummary())?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected earlierLine(issue: TimelineIssue): string {
