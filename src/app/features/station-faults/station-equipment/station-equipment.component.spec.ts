@@ -935,6 +935,24 @@ describe("StationEquipmentComponent: a unit's row", () => {
       );
     });
 
+    it("says how long ago on a repeat from a page older than the claim", async () => {
+      // Claimed in another tab since this page read its board: only the re-read holds the claim.
+      await open([brokenLift()]);
+      await h.click(inRow("a1", "vote-broken"));
+      h.expectOp("ReportAssetProblem").flush({
+        data: { reportAssetProblem: result({ outcome: "ALREADY_SENT", entryId: null }) },
+      });
+      await answered([
+        brokenLift({
+          myLastEntry: { id: "r:old", kind: "BROKEN", at: "2026-12-04T16:00:00.000000" },
+        }),
+      ]);
+
+      expect(textOf(inRow("a1", "unit-status-line"))).toBe(
+        "You already reported this 3 h ago. Nothing new was sent.",
+      );
+    });
+
     it("says moderators were told when a rider says a team-marked lift works", async () => {
       const marked = unitStatus({
         code: "TEAM_MAINTENANCE",

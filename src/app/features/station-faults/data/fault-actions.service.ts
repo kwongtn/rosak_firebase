@@ -458,9 +458,13 @@ export class FaultActionsService {
       this.setRow(unitKey, { kind: "not-sent", pending });
       return null;
     }
+    // A repeat is worded with the age of the claim it repeats, which a board read before that
+    // claim (a stale page) does not hold: read again first.
+    const repeat = result.outcome === "ALREADY_SENT";
+    if (repeat) await this.refresh();
     const earlierAt = this.unit(unitKey)?.myLastEntry?.at ?? null;
     this.setRow(unitKey, { kind: "message", text: this.resultText(pending, result, earlierAt) });
-    await this.refresh();
+    if (!repeat) await this.refresh();
     return this.destroyed ? null : result;
   }
 
