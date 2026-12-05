@@ -435,6 +435,7 @@ describe("StationIndexPage", () => {
       [...page.root().querySelectorAll("button")].filter((button) =>
         button.textContent?.includes("Try Now"),
       );
+    const liftsHeading = (page: Page) => page.byTestId("finder-lifts")?.querySelector("h2");
 
     /** Presses a Try Now as the keyboard does: focus first. */
     async function press(page: Page, button: HTMLButtonElement) {
@@ -500,6 +501,72 @@ describe("StationIndexPage", () => {
       await page.answerFlag(false);
       expect(status(page)).toBe(line);
       expect(textOf(line)).toBe("This page is not available right now.");
+    });
+
+    it("moves focus to the lists when Try Now brings them", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.failBoard();
+      const button = retryButtons(page)[0];
+
+      await press(page, button);
+      await page.answerBoard(finderBoard([BROKEN]));
+
+      expect(button.isConnected).toBe(false);
+      expect(document.activeElement).toBe(liftsHeading(page));
+    });
+
+    it("moves it there too when the reports come by themselves from under the button", async () => {
+      const page = await showing([BROKEN]);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await page.settle();
+      await page.failBoard();
+
+      retryButtons(page)[0].focus();
+      document.dispatchEvent(new Event("visibilitychange"));
+      await page.settle();
+      await page.answerBoard(finderBoard([BROKEN]));
+
+      expect(document.activeElement).toBe(liftsHeading(page));
+    });
+
+    it("leaves focus on Try Now while it keeps failing, and where the rider moved it", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.failBoard();
+      const button = retryButtons(page)[0];
+
+      await press(page, button);
+      await page.failBoard();
+      expect(document.activeElement).toBe(button);
+
+      await press(page, button);
+      const picker = page.root().querySelector("input")!;
+      picker.focus();
+      await page.answerBoard(finderBoard([BROKEN]));
+      expect(document.activeElement).toBe(picker);
+    });
+
+    it("moves focus to the 'not available' heading when Try Now finds reporting off", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.failBoard();
+
+      await press(page, retryButtons(page)[0]);
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+
+      expect(document.activeElement).toBe(page.byTestId("finder-off"));
+    });
+
+    it("moves focus to the picker when Try Now brings the station list", async () => {
+      const page = await createPage();
+      await page.failStations();
+      await page.answerBoard(finderBoard([BROKEN]));
+
+      await press(page, retryButtons(page)[0]);
+      await page.answerStations();
+
+      expect(document.activeElement).toBe(page.root().querySelector("input"));
     });
   });
 

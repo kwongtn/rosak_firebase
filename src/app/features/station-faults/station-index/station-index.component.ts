@@ -1,12 +1,15 @@
 import {
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
   afterNextRender,
   computed,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from "@angular/core";
 import { Meta, Title } from "@angular/platform-browser";
 import { Router, RouterLink } from "@angular/router";
@@ -26,7 +29,7 @@ import {
 } from "../../../ui/retry-banner/retry-banner.component";
 import { injectAssetFaultsFlag } from "../data/asset-flag";
 import { FaultActionsService } from "../data/fault-actions.service";
-import { STICKY_NAV_SCROLL_PADDING } from "../data/fault-sheet.service";
+import { STICKY_NAV_SCROLL_PADDING, focusIsLost } from "../data/fault-sheet.service";
 import { EQUIPMENT_METHOD_LINK, FAULT_TEXT } from "../data/status-labels.util";
 import { FinderRowComponent } from "./finder-row.component";
 import {
@@ -99,9 +102,10 @@ const DESCRIPTION =
             />
             @if (stations.hasError()) {
               <app-retry-banner
-                [resource]="stations"
+                [resource]="stationsRetry"
                 message="Couldn't load the station list."
                 data-testid="finder-stations-failed"
+                (focusin)="stationsRetry.hold()"
               />
             }
             @if (recent().length > 0) {
@@ -141,7 +145,12 @@ const DESCRIPTION =
         }
         @switch (shown()) {
           @case (false) {
-            <h1 class="text-xl font-semibold" data-testid="finder-off">
+            <h1
+              #offHeading
+              tabindex="-1"
+              class="text-xl font-semibold outline-none"
+              data-testid="finder-off"
+            >
               {{ words.off }}
             </h1>
             <a
@@ -159,7 +168,11 @@ const DESCRIPTION =
             @if (board.data(); as data) {
               <!-- A failed re-read keeps the lists: they must not pass for current ones. -->
               @if (board.hasError()) {
-                <app-retry-banner [resource]="boardRetry" [message]="text.notRefreshed" />
+                <app-retry-banner
+                  [resource]="boardRetry"
+                  [message]="text.notRefreshed"
+                  (focusin)="boardRetry.hold()"
+                />
               }
               <section
                 class="flex flex-col gap-3"
@@ -167,7 +180,12 @@ const DESCRIPTION =
                 data-testid="finder-lifts"
               >
                 <div class="flex items-center gap-2">
-                  <h2 id="finder-lifts-heading" class="text-lg font-semibold">
+                  <h2
+                    #liftsHeading
+                    id="finder-lifts-heading"
+                    tabindex="-1"
+                    class="text-lg font-semibold outline-none"
+                  >
                     Lifts with problems ({{ lists().lifts.length }})
                   </h2>
                   <app-info-popover
@@ -261,7 +279,11 @@ const DESCRIPTION =
                 </section>
               }
             } @else if (board.hasError()) {
-              <app-retry-banner [resource]="boardRetry" [message]="words.failed" />
+              <app-retry-banner
+                [resource]="boardRetry"
+                [message]="words.failed"
+                (focusin)="boardRetry.hold()"
+              />
             }
 
             <p class="text-muted-foreground text-base" data-testid="finder-disclaimer">
@@ -277,6 +299,7 @@ const DESCRIPTION =
 export class StationIndexPage {
   private readonly isBrowser = injectIsBrowser();
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
   protected readonly actions = inject(FaultActionsService);
   protected readonly equipment = injectAssetFaultsFlag();
 
@@ -299,7 +322,16 @@ export class StationIndexPage {
   /** The board has turned the page off under the rider at least once. */
   private readonly switchedOff = signal(false);
 
-  protected readonly boardRetry = this.retryable(this.board);
+  private readonly pickerHost = viewChild("picker", { read: ElementRef<HTMLElement> });
+  private readonly liftsHeading = viewChild<ElementRef<HTMLElement>>("liftsHeading");
+  private readonly offHeading = viewChild<ElementRef<HTMLElement>>("offHeading");
+  protected readonly stationsRetry = this.retryable(this.stations, () =>
+    this.pickerHost()?.nativeElement.querySelector("input"),
+  );
+  protected readonly boardRetry = this.retryable(
+    this.board,
+    () => (this.liftsHeading() ?? this.offHeading())?.nativeElement,
+  );
   /** What the status line says: how the reports read stands. */
   protected readonly status = computed(() => {
     // Off from the start needs no words of its own: the heading says it.
@@ -380,20 +412,40 @@ export class StationIndexPage {
     });
   }
 
-  /** A read as its retry banner sees it: Try Now is remembered until that read answers. */
-  private retryable(read: RetryableResource & { hasError: () => boolean }) {
+  /**
+   * A read as its retry banner sees it. Try Now is remembered until that read answers. And when the
+   * banner goes with the rider on it (they pressed Try Now, or the answer came by itself while its
+   * button had focus), the focus goes to `home`, never left on <body> (spec 9.4).
+   */
+  private retryable(
+    read: RetryableResource & { hasError: () => boolean },
+    home: () => HTMLElement | null | undefined,
+  ) {
     const asked = signal(false);
+    let held = false;
     effect(() => {
+      const failed = read.hasError();
       // Answered: it worked, or the countdown to the next retry has started.
-      if (!read.hasError() || read.retryCountdownSec() !== null) asked.set(false);
+      if (!failed || read.retryCountdownSec() !== null) asked.set(false);
+      if (failed || !held) return;
+      held = false;
+      // Only if nothing else has it: the rider may have moved on while the read was out.
+      afterNextRender(
+        () => {
+          if (focusIsLost()) home()?.focus();
+        },
+        { injector: this.injector },
+      );
     });
     return {
       asked: asked.asReadonly(),
       retryCountdownSec: read.retryCountdownSec,
       retryNow: () => {
+        held = true;
         asked.set(true);
         read.retryNow();
       },
+      hold: () => void (held = true),
     };
   }
 
