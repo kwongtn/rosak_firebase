@@ -12,7 +12,8 @@
  * Feed, SubmitFeedLink, SubmitLineStatusReport, UpvoteSocialMediaLink,
  * LineStatusStations and the three lazy line-card reads LineStatusHistory,
  * LineStatusWeekProfile and LineStatusReports; the operation-agnostic dispatch means adding a new one is
- * a spec-side concern, not a change here.
+ * a spec-side concern, not a change here. The station finder's page reads AssetFlag, FinderStations
+ * and FinderBoard (e2e/station-finder.spec.ts).
  *
  * Dispatch is deliberately variable-agnostic: whatever `variables` the page
  * sends (the Feed read's `currentServiceDayOnly` service-day scoping and its
@@ -21,6 +22,9 @@
  * report's `stations { id displayName }`, the vote fields — are therefore
  * spec-side stub data, not server code; this file only has to not choke on the
  * new variables, which the pass-through already guarantees.
+ *
+ * One operation has a default answer (DEFAULT_STUBS, replaced by a configured one): AssetFlag,
+ * which every visit to the front page reads, answers "off", as in production.
  *
  * Two things fail loudly instead of passing for the wrong reason:
  *   - an operation with no configured stub answers a GraphQL error AND its name is recorded
@@ -39,6 +43,8 @@
 import { createServer } from "node:http";
 
 const PORT = Number(process.env["MOCK_GRAPHQL_PORT"] ?? 4301);
+
+const DEFAULT_STUBS = { AssetFlag: { assetRules: { enabled: false } } };
 
 let stubs = {};
 const calls = [];
@@ -116,7 +122,8 @@ const server = createServer((req, res) => {
         });
         return;
       }
-      if (!(name in stubs)) {
+      const stub = stubs[name] ?? DEFAULT_STUBS[name];
+      if (stub === undefined) {
         if (!unstubbed.includes(name)) {
           unstubbed.push(name);
         }
@@ -126,11 +133,11 @@ const server = createServer((req, res) => {
       // The stub value IS the GraphQL `data` object (keyed by root field name), unless it is the
       // `{ __error: message }` marker (see graphqlError in helpers/mock-graphql.ts): then the
       // operation fails the way a rejected request does, with a top-level `errors` array.
-      if (typeof stubs[name]?.__error === "string") {
-        json(res, 200, { errors: [{ message: stubs[name].__error }] });
+      if (typeof stub?.__error === "string") {
+        json(res, 200, { errors: [{ message: stub.__error }] });
         return;
       }
-      json(res, 200, { data: stubs[name] });
+      json(res, 200, { data: stub });
     });
     return;
   }

@@ -32,6 +32,7 @@ import {
 import { HlmSkeleton } from "../../ui/skeleton/skeleton";
 import { ReportSheetService } from "../spotting/data/report-sheet.service";
 import { ReportFormComponent } from "../spotting/report-form/report-form.component";
+import { StationFinderCardComponent } from "../station-faults/station-index/station-finder-card.component";
 import { canEditLink } from "../insiden/data/can-edit.link.util";
 import { LinkCardItem } from "../insiden/data/link-card-item";
 import { LinkSheetService } from "../insiden/data/link-sheet.service";
@@ -102,6 +103,7 @@ type FeedTab = (typeof FEED_TABS)[number];
     AppNavComponent,
     AppFooterComponent,
     HomeHeroComponent,
+    StationFinderCardComponent,
     LinkSubmitBoxComponent,
     LinkThreadComponent,
     LinkSheetComponent,
@@ -157,6 +159,9 @@ type FeedTab = (typeof FEED_TABS)[number];
            It reads the same two signals the page already had (the lines resource and the feed's own
            totalCount), so it adds no request, and its report CTA opens the chooser hosted below. -->
       <app-home-hero [lines]="store.lines()" [linksToday]="store.feedTotalCount()" />
+
+      <!-- The link to the station finder, in both views; nothing while ASSET_FAULTS is off. -->
+      <app-station-finder-card />
 
       <!-- The one place the page branches on the view, and it branches on ONE signal:
            HomeViewModeService's view() — the URL's ?view= when present, else the reader's stored

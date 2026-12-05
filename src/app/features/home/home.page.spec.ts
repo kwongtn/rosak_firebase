@@ -25,6 +25,7 @@ import { LinkFormComponent } from "../insiden/link-form/link-form.component";
 import { LinkThreadComponent } from "../insiden/link-thread/link-thread.component";
 import { ReportSheetService } from "../spotting/data/report-sheet.service";
 import { SpottingLinesStore } from "../spotting/data/spotting-lines.store";
+import { StationFinderCardComponent } from "../station-faults/station-index/station-finder-card.component";
 import { ReportFormComponent } from "../spotting/report-form/report-form.component";
 import type { LinePulse } from "./data/home-board.queries";
 import type { FeedLink, FeedLinkPageInfo, FeedLinkSublink } from "./data/home-feed-items";
@@ -419,8 +420,16 @@ describe("HomePage", () => {
         // care about, and the Pro dashboard drags in five widgets (a router-link grid to
         // /spotting/:id, a lazy incidents read, the board, the feed surface). Both are stripped so
         // THIS file stays about the page's own composition and the branch it takes; the dashboard's
-        // internals are covered by pro-dashboard.component.spec.ts and each widget's own spec.
-        remove: { imports: [AppNavComponent, AppFooterComponent, ProDashboardComponent] },
+        // internals are covered by pro-dashboard.component.spec.ts and each widget's own spec. The
+        // finder card reads the ASSET_FAULTS flag for itself (station-finder-card.component.spec.ts).
+        remove: {
+          imports: [
+            AppNavComponent,
+            AppFooterComponent,
+            ProDashboardComponent,
+            StationFinderCardComponent,
+          ],
+        },
         add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
       })
       .compileComponents();
@@ -874,6 +883,23 @@ describe("HomePage", () => {
     store.feedTotalCount.set(9);
     fixture.detectChanges();
     expect(heroComponent.componentInstance.linksToday()).toBe(9);
+  });
+
+  it("offers the station finder under the hero, in both views", async () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const isAfterHeroAndBefore = (other: string): void => {
+      const card = root.querySelector("app-station-finder-card")!;
+      const hero = root.querySelector("app-home-hero")!;
+      expect(hero.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        card.compareDocumentPosition(root.querySelector(other)!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    };
+
+    isAfterHeroAndBefore('[data-testid="home-panels"]');
+    await TestBed.inject(Router).navigateByUrl("/?view=pro");
+    fixture.detectChanges();
+    isAfterHeroAndBefore('[data-testid="pro-dashboard-slot"]');
   });
 
   it("opens the report chooser from the hero's Report a delay, not a scroll to the board", () => {
