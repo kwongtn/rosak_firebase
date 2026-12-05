@@ -233,10 +233,19 @@ describe("methodology registry drift", () => {
     expect(definition("equipment.review")).toContain("no date is recorded for when it was set");
   });
 
+  it("says which closes the station finder lists as fixed", () => {
+    // The finder keeps moderator, reporter and rider closes, never the unconfirmed ones.
+    const metric = METRIC_DOCS.find((entry) => entry.id === "equipment.closed-shown")!;
+    for (const text of [metric.definition, metric.summary ?? ""]) {
+      expect(text).toContain("station finder");
+      expect(text).toContain("not confirmed");
+    }
+  });
+
   it("keeps the station popovers' copy free of backend tokens", () => {
-    // `metricTooltip()` resolves the frontend constants only, so the two entries a popover reads on
-    // the station and unit pages must not need a backend number.
-    for (const id of ["equipment.states", "equipment.tally"]) {
+    // `metricTooltip()` resolves the frontend constants only, so the entries a popover reads on the
+    // station, unit and finder pages must not need a backend number.
+    for (const id of ["equipment.states", "equipment.tally", "equipment.closed-shown"]) {
       const metric = METRIC_DOCS.find((entry) => entry.id === id)!;
       expect(metric.summary, id).toBeDefined();
       expect(metric.summary, id).not.toContain("{{assetRules");

@@ -159,11 +159,19 @@ const REVIEWED_AT_WEEK_PROFILE = "2026-10-22";
 const REVIEWED_AT_EQUIPMENT = "2026-12-05";
 
 /**
+ * Bumped when the station finder (`/station`) shipped (2026-12-06). It publishes one rule: which
+ * recent closes its "Fixed" list counts. A constant of its own for the reason every one above has
+ * one.
+ */
+const REVIEWED_AT_FINDER = "2026-12-06";
+
+/**
  * The anchored sections of the page, in render order. Every one but `equipment` is
  * `inProgress: true`: the owning specs' prose has landed but their code has not, so each renders the
  * "in progress" state (naming its spec) rather than any number (METHODOLOGY_DOCS.md lines 31–32,
  * 259–264). `ownerRoute` is `null` where no route exists — `reliability`'s `/review` route is not
- * created by this work, and lifts and escalators live under `/station/:id`.
+ * created by this work. Lifts and escalators have `/station`, not named here: this page must not
+ * link to it while `ASSET_FAULTS` is off.
  */
 export const METHODOLOGY_SECTIONS: MethodologySection[] = [
   {
@@ -231,7 +239,7 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     body: "Riders and moderators of this site, not the operator, report whether station lifts and escalators work. The numbers below are this site's current settings, read from its server. None of them comes from a standard: treat them as starting values.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
-    lastReviewed: REVIEWED_AT_EQUIPMENT,
+    lastReviewed: REVIEWED_AT_FINDER,
     inProgress: false,
     backendValues: true,
   },
@@ -724,7 +732,7 @@ export const METRIC_DOCS: MetricDoc[] = [
     lastReviewed: REVIEWED_AT_INCIDENT_HISTORY,
   },
   /* ---- the station page (`features/station/station.page.ts`). `ownerRoute` is null for both: the page
-     lives at `/station/:id`, and there is no bare `/station` route for the registry to resolve. ---- */
+     lives at `/station/:id`, which needs an id (bare `/station` is the finder, another page). ---- */
   {
     // 🔴 What a rider cannot read off the two lists: WHICH incidents a station gets (approved ones
     // tagged with it; the incident list also holds drafts) and why "Recent" can hold a planned work
@@ -865,10 +873,12 @@ export const METRIC_DOCS: MetricDoc[] = [
     sectionId: "equipment",
     title: "How long a close stays on show",
     definition:
-      "A closed breakdown stays on the lift or escalator for {{assetRules.closedShownHours}}. One that closed because nobody answered an “It works now” stays for {{assetRules.quietCloseShownDays}}, marked as not confirmed. After that it reads “No current reports”.",
+      "A closed breakdown stays on the lift or escalator for {{assetRules.closedShownHours}}. One that closed because nobody answered an “It works now” stays for {{assetRules.quietCloseShownDays}}, marked as not confirmed. After that it reads “No current reports”. The station finder lists as fixed a close by a moderator, by the only rider who reported it, or by {{assetRules.ridersToClose}} saying it works, and leaves out one that is not confirmed.",
+    summary:
+      "The station finder lists as fixed a close by a moderator, by the only rider who reported it, or by enough riders saying it works. One that is not confirmed is left out.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
-    lastReviewed: REVIEWED_AT_EQUIPMENT,
+    lastReviewed: REVIEWED_AT_FINDER,
   },
   {
     id: "equipment.review",
