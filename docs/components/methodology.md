@@ -188,9 +188,10 @@ deliberately not built: there is no `onSnapshot`, no editor, and the page stays
   - The panel is a non-modal `role="dialog"` (`tabindex="-1"`) when it renders a link (`showMethodologyLink()`
     on and `link` set). Otherwise it is `role="tooltip"`.
   - Escape closes and returns focus to the trigger. An outside click closes. Focus moving into the panel does not close it.
-  - Width is clamped (`max-w-[calc(100vw-2rem)]`), and `align` picks the edge. Position is measured on
-    open and clamped to the viewport: shifted horizontally to stay on screen, and flipped above the
-    trigger when there is no room below.
+  - Width is clamped (`max-w-[calc(100vw-2rem)]`; the 14rem minimum gives way to it, so the panel
+    fits a 320px screen at 200% text), and `align` picks the edge. Position is measured on open and
+    clamped to the viewport: shifted horizontally to stay on screen, and flipped above the trigger
+    when there is no room below.
 - **Hover is tracked on the host** (`mouseenter` / `mouseleave` on `app-info-popover`), so the
   absolutely positioned panel counts as hovered while the cursor crosses onto it. Leaving schedules
   a close after `HOVER_CLOSE_DELAY_MS` (300 ms): short enough that moving between pills feels
