@@ -11,6 +11,41 @@
 
 ---
 
+## [2026-12-06] station-faults: A flag read that stalled hid the emergency help
+
+**Problem**: On a weak signal the section, and **Trapped in a lift?** with it, never appeared.
+**Root Cause**: The section waits for the flag, and an HTTP read has no time limit of its own.
+**Fix**: `graphqlResource` takes a `timeout`; the flag read gives up after 8 s and counts as failed (`6dbe55f7`).
+**Prevention**: Anything that holds back safety content on a request needs a time limit and a test that the request carries one.
+
+## [2026-12-06] insiden: Editing dropped a row's other categories
+
+**Problem**: Saving an edit of a link or incident with several categories kept only the first.
+**Root Cause**: The single dropdown holds one id, and the submit sent just that one to a mutation that replaces the list.
+**Fix**: Send the row's list while the shown category is unchanged (`68529764`).
+**Prevention**: A control that shows part of a list must not be what the list is rebuilt from. Test an edit with two entries.
+
+## [2026-12-06] forms: A dropdown showed the first option, not the value it held
+
+**Problem**: Filters and edit forms showed the first option while holding another value, so a submit sent something the screen did not show.
+**Root Cause**: `<select [value]>` with `@for` options: the value is set before the options exist and is not applied again.
+**Fix**: `[selected]` on each option, and a placeholder for an empty or unlisted value (`5215a154`).
+**Prevention**: No `[value]` on a select with `@for` options. Test with a held value that is not the first option.
+
+## [2026-12-06] SSR: A re-read after hydration got the server's old answer
+
+**Problem**: On cached HTML from before a switch-off, the equipment section stayed as "Reporting is paused".
+**Root Cause**: Until the app is first stable, the transfer cache answers a matching request, `reload()` included.
+**Fix**: Reload after `ApplicationRef.whenStable()` (`a13b60a1`).
+**Prevention**: A read that must be fresh waits for stability. Test it through the built SSR server with another read held open.
+
+## [2026-12-06] tests: Server HTML assertions depended on file order
+
+**Problem**: A server spec failed only in some full runs.
+**Root Cause**: `renderOnServer` reused the worker's `<head>`, with other specs' meta tags and CSS.
+**Fix**: The render starts from an empty head (`bab4c4af`).
+**Prevention**: A "does not contain" check on server HTML looks only at what that render produced (the toast styles name `--lift`).
+
 ## [2026-12-06] sentry: Development builds and test runs reported to production
 
 **Problem**: `ng serve` and e2e builds sent envelopes through the production API's `/sentry/` tunnel; Playwright's request blocking missed the ones sent as a page unloads.

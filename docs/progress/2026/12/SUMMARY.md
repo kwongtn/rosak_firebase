@@ -13,7 +13,8 @@
 - Lift and escalator methodology, browser checks and layout (phase 1a): `/methodology` lists every rule with the backend's numbers, fault screens hold at 200% text and 320 px, the sheet respects reduced motion, Playwright covers the rider flows, and no test browser can reach the internet.
 - Station equipment, last fixes before release: old reports say so, answers stay in view, a unit found gone is said, "Yes, it works" is never under the thumb, focus clears the sticky nav, an account switch clears answers, and small layout and console fixes.
 - Dependency update: Angular 22.3, Sentry 11 (set to collect no more than before), Vitest 5, other majors and minors, functions on Node 22 (they could not load before), CI actions.
+- Development builds send nothing to Sentry. Dropdowns show the value they hold, and an edit keeps a row's other categories. Station pages show nothing about equipment while `ASSET_FAULTS` is off.
 
 ## Highlights
 
-[05.md](05.md)
+[05.md](05.md), [06.md](06.md)
