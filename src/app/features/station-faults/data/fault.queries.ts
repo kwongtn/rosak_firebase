@@ -81,6 +81,11 @@ export interface FaultAsset {
   source: AssetSource;
 }
 
+/** `HIDDEN` reads "Note hidden", `REMOVED` "Note removed"; `NONE` is a claim without a note. */
+export type NoteState = "NONE" | "SHOWN" | "HIDDEN" | "REMOVED";
+
+export type NoteFlagReason = "PERSONAL_INFO" | "ABUSE" | "SPAM" | "WRONG";
+
 /** One claim; never names who made it. */
 export interface FaultEntry {
   /** Opaque (`r:<uuid>` or `v:<n>`); passed unchanged to `retractAssetEntry`. */
@@ -89,6 +94,17 @@ export interface FaultEntry {
   at: string;
   /** Whether `addMyAssetNote` would take a note for it now (the board's `myLastEntry`s). */
   viewerCanAddNote?: boolean;
+}
+
+/** A claim as a timeline reads it, with its note as far as this viewer may read it. */
+export interface TimelineEntry extends FaultEntry {
+  byModerator: boolean;
+  /** The viewer's own claim; false signed out. */
+  isMine: boolean;
+  /** Text to show only while `noteState` is `SHOWN`: moderators also get a hidden note's. */
+  note: string | null;
+  noteState: NoteState;
+  flaggedByMe: boolean;
 }
 
 export interface FaultIssue {
@@ -151,6 +167,10 @@ export interface TimelineIssue {
   closedAt: string | null;
   /** Open states only, oldest first; the web draws the **Closed** line from `closedAt`. */
   phases: IssuePhase[];
+  /** The oldest claim's ID alone: tells whether `entries` holds them all. */
+  oldest: Array<Pick<TimelineEntry, "id">>;
+  /** The newest 200 claims, oldest first. */
+  entries: TimelineEntry[];
 }
 
 /** A unit on its own page: the board's fields, with the timeline on its open and last issue. */
@@ -402,6 +422,19 @@ const TIMELINE_FIELDS = gql`
       brokenCount
       worksCount
       riderCount
+    }
+    oldest: entries(first: 1) {
+      id
+    }
+    entries(last: 200) {
+      id
+      kind
+      at
+      byModerator
+      isMine
+      note
+      noteState
+      flaggedByMe
     }
   }
 `;

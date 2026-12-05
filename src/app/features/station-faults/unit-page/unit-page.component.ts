@@ -9,6 +9,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -288,6 +289,7 @@ const SUMMARY =
                     [issue]="issue"
                     [now]="actions.now()"
                     [rules]="actions.rules()"
+                    [showNotes]="actions.notesShown()"
                   />
                 </section>
               }
@@ -330,6 +332,7 @@ const SUMMARY =
                               [issue]="issue"
                               [now]="actions.now()"
                               [rules]="actions.rules()"
+                              [showNotes]="actions.notesShown()"
                             />
                           </div>
                         </details>
@@ -504,8 +507,12 @@ export class UnitPage {
     return top ? reportCountLine(top) : null;
   });
 
-  /** Keyed by unit: the page is reused from unit to unit, and each unit reads its own. */
-  private readonly older = signal<OlderRead | null>(null);
+  /** Keyed by unit: the page is reused from unit to unit, and each unit reads its own. Dropped
+   *  when the viewer changes: its notes say what that viewer wrote and flagged. */
+  private readonly older = linkedSignal({
+    source: () => this.actions.viewerKey(),
+    computation: (): OlderRead | null => null,
+  });
   private readonly olderHere = computed(() => {
     const older = this.older();
     return older?.assetId === this.assetId() ? older : null;
@@ -654,13 +661,13 @@ export class UnitPage {
     this.older.set(asked);
     let read: OlderRead;
     try {
-      // Anonymous: the query has no viewer field, so a rider whose token cannot be got reads it
-      // too. Quiet: the button says it failed. A GraphQL error still reaches Sentry.
+      // The viewer's own notes and flags need their token; without one the rest is public.
+      // Quiet: the button says it failed. A GraphQL error still reaches Sentry.
       const { assetIssues } = await this.client.request<UnitIssuesQueryData, UnitIssuesQueryVars>(
         UNIT_ISSUES_QUERY,
         { assetId: asked.assetId, after },
         undefined,
-        { quiet: true, anonymous: true },
+        { quiet: true, anonymousIfNoToken: true },
       );
       read = {
         ...asked,

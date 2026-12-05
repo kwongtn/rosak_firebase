@@ -3,6 +3,7 @@
 import type {
   FaultAsset,
   FaultIssue,
+  TimelineEntry,
   TimelineIssue,
   UnitPageStatus,
   UnitStatus,
@@ -86,6 +87,23 @@ export function timelineIssue(
       phase("FIX_REPORTED", "2026-12-03T17:50:00", "2026-12-03T18:10:00", 0, 1),
       phase("CONFIRMED", "2026-12-03T18:10:00", null, 1, 0),
     ],
+    oldest: [],
+    entries: [],
+    ...overrides,
+  };
+}
+
+/** One claim of a timeline with a shown note; another rider's unless `isMine` says otherwise. */
+export function noteEntry(overrides: Partial<TimelineEntry> = {}): TimelineEntry {
+  return {
+    id: "r:note-1",
+    kind: "BROKEN",
+    at: "2026-12-02T08:10:00",
+    byModerator: false,
+    isMine: false,
+    note: "The door does not close.",
+    noteState: "SHOWN",
+    flaggedByMe: false,
     ...overrides,
   };
 }

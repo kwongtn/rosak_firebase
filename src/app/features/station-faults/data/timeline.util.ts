@@ -12,6 +12,7 @@ import type {
   IssuePhase,
   IssueResolution,
   IssueState,
+  TimelineEntry,
   TimelineIssue,
   UnitPageStatus,
   UnitStatusCode,
@@ -158,12 +159,22 @@ export interface TimelineRow {
   closed: boolean;
   /** A moderator checked it works (`STAFF`): the only close drawn green. */
   checked: boolean;
+  /** The claims of the phase that have a note, or had one (hidden, removed), oldest first. */
+  notes: TimelineEntry[];
+}
+
+/** The row a claim belongs to: **Closed** from `closedAt` on, else the phase running at its time
+ *  (the first for one from before it). */
+function rowOf(at: string, phases: readonly IssuePhase[], closedAt: string | null): number {
+  const ms = klInstant(at);
+  if (closedAt && ms >= klInstant(closedAt)) return phases.length;
+  return Math.max(0, phases.filter((phase) => klInstant(phase.startedAt) <= ms).length - 1);
 }
 
 /**
  * **What happened**, oldest first: one row per open phase, its start, how long it lasted (the
  * current one "so far") and its counts; a closed issue ends with **Closed**, when and how, and no
- * duration.
+ * duration. Each row holds the notes of its claims; the page decides whether to show them.
  */
 export function timelineRows(
   issue: TimelineIssue,
@@ -185,18 +196,40 @@ export function timelineRows(
       current,
       closed: false,
       checked: false,
+      notes: [],
     };
   });
-  if (!isOpen && issue.closedAt) {
+  const closedAt = isOpen ? null : issue.closedAt;
+  if (closedAt) {
     rows.push({
-      title: `Closed · ${phaseTimeText(issue.closedAt, first, now)}`,
+      title: `Closed · ${phaseTimeText(closedAt, first, now)}`,
       detail: closedHow(issue.resolution, rules),
       current: false,
       closed: true,
       checked: issue.resolution === "STAFF",
+      notes: [],
     });
   }
+  for (const entry of issue.entries) {
+    if (entry.noteState !== "NONE") rows[rowOf(entry.at, phases, closedAt)]?.notes.push(entry);
+  }
   return rows;
+}
+
+/** "A rider says it's broken, 2 h ago": who claimed what, and how long ago (spec 7.7). */
+export function noteClaimText(
+  entry: Pick<TimelineEntry, "kind" | "byModerator" | "at">,
+  now: number,
+): string {
+  const who = entry.byModerator ? "A moderator" : "A rider";
+  const claim = entry.kind === "WORKS" ? "it works" : "it's broken";
+  return `${who} says ${claim}, ${ageText(entry.at, now)}`;
+}
+
+/** `entries` holds the newest claims only: whether the issue's oldest one is not among them. */
+export function olderEntriesHidden(issue: Pick<TimelineIssue, "oldest" | "entries">): boolean {
+  const first = issue.oldest[0];
+  return !!first && !issue.entries.some((entry) => entry.id === first.id);
 }
 
 /** Out of use: the first report to now; once closed, to the first counted "works", else the close. */

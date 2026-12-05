@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   faultAsset,
+  noteEntry,
   phase,
   timelineIssue,
   unitPageStatus,
@@ -21,6 +22,8 @@ import {
   earlierIssueLine,
   earlierIssues,
   headline,
+  noteClaimText,
+  olderEntriesHidden,
   outOfUseMs,
   phaseCountsText,
   phaseLabels,
@@ -155,6 +158,7 @@ describe("timelineRows: What happened", () => {
         current: false,
         closed: false,
         checked: false,
+        notes: [],
       },
       {
         title: "Confirmed · Wed 08:50",
@@ -162,6 +166,7 @@ describe("timelineRows: What happened", () => {
         current: false,
         closed: false,
         checked: false,
+        notes: [],
       },
       {
         title: "May still be broken · Thu 17:50",
@@ -169,6 +174,7 @@ describe("timelineRows: What happened", () => {
         current: false,
         closed: false,
         checked: false,
+        notes: [],
       },
       {
         title: "Confirmed again · Thu 18:10",
@@ -176,6 +182,7 @@ describe("timelineRows: What happened", () => {
         current: true,
         closed: false,
         checked: false,
+        notes: [],
       },
     ]);
   });
@@ -195,6 +202,7 @@ describe("timelineRows: What happened", () => {
       current: false,
       closed: true,
       checked: false,
+      notes: [],
     });
     expect(rows.some((row) => row.current)).toBe(false);
   });
@@ -247,6 +255,92 @@ describe("timelineRows: What happened", () => {
     expect(timelineRows(timelineIssue(), later, RULES)[3].detail).toBe(
       "20 hours so far · 1 said broken",
     );
+  });
+});
+
+describe("timelineRows: riders' notes sit under the phase of their claim", () => {
+  const ids = (rows: ReturnType<typeof timelineRows>) =>
+    rows.map((row) => row.notes.map((entry) => entry.id));
+  const at = (id: string, when: string, over = {}) => noteEntry({ id, at: when, ...over });
+
+  it("puts each note under the phase that was running at its claim's time, oldest first", () => {
+    const issue = timelineIssue({
+      entries: [
+        at("a", "2026-12-02T08:10:00"),
+        at("b", "2026-12-02T08:30:00"),
+        // The instant a phase starts belongs to it.
+        at("c", "2026-12-02T08:50:00"),
+        at("d", "2026-12-03T17:50:00"),
+        at("e", "2026-12-04T09:00:00"),
+      ],
+    });
+    expect(ids(timelineRows(issue, NOW, RULES))).toEqual([["a", "b"], ["c"], ["d"], ["e"]]);
+  });
+
+  it("shows hidden and removed notes in place, and nothing for a claim without one", () => {
+    const issue = timelineIssue({
+      entries: [
+        at("hidden", "2026-12-02T08:10:00", { noteState: "HIDDEN", note: null }),
+        at("none", "2026-12-02T08:20:00", { noteState: "NONE", note: null }),
+        at("removed", "2026-12-02T08:30:00", { noteState: "REMOVED", note: null }),
+      ],
+    });
+    expect(ids(timelineRows(issue, NOW, RULES))[0]).toEqual(["hidden", "removed"]);
+  });
+
+  it("puts the claim that closed the issue, and any after it, under Closed", () => {
+    const issue = closedIssue({
+      entries: [
+        at("works", "2026-12-03T10:10:00", { kind: "WORKS" }),
+        at("closing", "2026-12-03T20:00:00", { kind: "WORKS" }),
+        at("late", "2026-12-03T20:00:01", { kind: "WORKS" }),
+      ],
+    });
+    expect(ids(timelineRows(issue, NOW, RULES))).toEqual([[], [], ["works"], ["closing", "late"]]);
+  });
+
+  it("keeps a note from before the first phase on the first, and drops none", () => {
+    const issue = timelineIssue({ entries: [at("early", "2026-12-02T07:00:00")] });
+    expect(ids(timelineRows(issue, NOW, RULES))[0]).toEqual(["early"]);
+  });
+});
+
+describe("noteClaimText: what the writer claimed and how long ago", () => {
+  it.each<[string, Parameters<typeof noteClaimText>[0], string]>([
+    [
+      "a rider's broken",
+      noteEntry({ at: "2026-12-04T10:10:00" }),
+      "A rider says it's broken, 2 h ago",
+    ],
+    [
+      "a rider's works",
+      noteEntry({ kind: "WORKS", at: "2026-12-04T11:50:00" }),
+      "A rider says it works, 20 min ago",
+    ],
+    [
+      "a moderator's",
+      noteEntry({ byModerator: true, at: "2026-12-04T12:09:30" }),
+      "A moderator says it's broken, just now",
+    ],
+  ])("%s", (_label, entry, text) => {
+    expect(noteClaimText(entry, NOW)).toBe(text);
+  });
+});
+
+describe("olderEntriesHidden: the newest 200 claims only", () => {
+  const e = (id: string) => noteEntry({ id });
+
+  it("is true when the oldest claim is not among those read", () => {
+    expect(
+      olderEntriesHidden(timelineIssue({ oldest: [{ id: "a" }], entries: [e("b"), e("c")] })),
+    ).toBe(true);
+  });
+
+  it("is false when it is, and for an issue with no claims", () => {
+    expect(
+      olderEntriesHidden(timelineIssue({ oldest: [{ id: "a" }], entries: [e("a"), e("c")] })),
+    ).toBe(false);
+    expect(olderEntriesHidden(timelineIssue({ oldest: [], entries: [] }))).toBe(false);
   });
 });
 

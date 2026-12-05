@@ -234,6 +234,9 @@ export class FaultActionsService {
     return rules?.enabled === true && rules.notesEnabled === true;
   });
   readonly noteMax = computed(() => this.rules()?.noteMaxLength ?? 0);
+  /** Riders' notes may be on screen: `ASSET_NOTES` is on, also while reporting is paused, and the
+   *  board was read for this viewer (an older one can hold a note only its viewer may read). */
+  readonly notesShown = computed(() => this.rules()?.notesEnabled === true && !this.isStale());
   /** Whose view it is: what a component showed one account goes when this changes. */
   readonly viewerKey = computed(() => this.auth.user()?.uid ?? null);
   /** Typed notes of this account on this page. */
