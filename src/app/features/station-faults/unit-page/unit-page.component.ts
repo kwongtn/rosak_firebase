@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   RESPONSE_INIT,
@@ -358,6 +359,7 @@ export class UnitPage {
   private readonly responseInit = inject(RESPONSE_INIT);
   private readonly client = inject(GraphQLClient);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly text = FAULT_TEXT;
   protected readonly summary = SUMMARY;
 
@@ -568,6 +570,8 @@ export class UnitPage {
    * first issue that page brought, else to the list's own summary (spec 9.4).
    */
   private focusAfterLastPage(brought: ReadonlySet<string>): void {
+    // The rider may have left while the page was read.
+    if (this.destroyRef.destroyed) return;
     afterNextRender(
       () => {
         if (document.activeElement !== document.body) return;

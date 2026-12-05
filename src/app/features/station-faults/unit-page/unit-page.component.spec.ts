@@ -464,6 +464,18 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(h.byTestId("earlier-issues-more") !== null).toBe(more);
   });
 
+  it("throws nothing when the page is left before the last older page answers", async () => {
+    const i2 = earlier("i2", "2026-11-12T09:00:00", "2026-11-15T09:00:00", 6);
+    await open([unitPageStatus({ asset: LIFT })], [i2], { hasNextPage: true });
+    await h.click(h.byTestId("earlier-issues-more"));
+    const last = h.expectOp("UnitIssues");
+
+    h.fixture.destroy();
+    last.flush({ data: { assetIssues: issuePage([], false) } });
+    // Not `h.settle()`: there is no fixture left to render.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
   it("says so when older issues fail to load, and tries again", async () => {
     await open(
       [unitPageStatus({ asset: LIFT })],
