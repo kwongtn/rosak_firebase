@@ -10,6 +10,7 @@ import {
   isLift,
   isOut,
   mayNotWork,
+  teamMarkText,
   uncheckedLine,
   unitName,
 } from "./status-labels.util";
@@ -36,7 +37,9 @@ export function liftBanner(units: readonly UnitStatus[], now: number): LiftBanne
   if (out.length === 0 && maybe.length === 0) return null;
 
   const evidenceOf = (unit: UnitStatus): string | null => {
-    const text = evidenceText(unit, now);
+    // A team mark shows first (spec 9.1), also over riders' reports still open on the lift.
+    const text =
+      unit.code === "TEAM_MAINTENANCE" ? teamMarkText(unit, now) : evidenceText(unit, now);
     if (!text) return null;
     return uncheckedLine(unit.asset) ? `${text} (not checked yet)` : text;
   };

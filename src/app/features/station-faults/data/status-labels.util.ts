@@ -213,11 +213,13 @@ export function evidenceText(unit: UnitStatus, now: number): string | null {
       ? `${ridersText(issue.stillBrokenCount)} · updated ${age}`
       : `Updated ${age}`;
   }
-  if (unit.code === "TEAM_MAINTENANCE") {
-    const day = unit.teamMarkedAt ? dayText(unit.teamMarkedAt, now) : "";
-    return `Marked by the MLPTF team${day ? `, ${day}` : ""}`;
-  }
-  return null;
+  return unit.code === "TEAM_MAINTENANCE" ? teamMarkText(unit, now) : null;
+}
+
+/** "Marked by the MLPTF team, 1 Dec": a team mark's evidence. */
+export function teamMarkText(unit: Pick<UnitStatus, "teamMarkedAt">, now: number): string {
+  const day = unit.teamMarkedAt ? dayText(unit.teamMarkedAt, now) : "";
+  return `Marked by the MLPTF team${day ? `, ${day}` : ""}`;
 }
 
 /** The two vote buttons. */

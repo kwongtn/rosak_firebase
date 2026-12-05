@@ -104,4 +104,12 @@ describe("liftBanner: the wording of spec 9.1", () => {
     });
     expect(liftBanner([unchecked], NOW)?.evidence).toBe("Updated 18 h ago (not checked yet)");
   });
+
+  it("gives a team-marked lift the team mark as its evidence, also with riders' reports open", () => {
+    const marked = A("TEAM_MAINTENANCE", {
+      teamMarkedAt: "2026-12-01T09:00:00",
+      openIssues: [faultIssue({ stillBrokenCount: 4, lastEntryAt: "2026-12-04T18:00:00" })],
+    });
+    expect(liftBanner([marked], NOW)?.evidence).toBe("Marked by the MLPTF team, 1 Dec");
+  });
 });
