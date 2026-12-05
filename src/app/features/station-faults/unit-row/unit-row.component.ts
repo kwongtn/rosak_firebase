@@ -326,12 +326,12 @@ let nextId = 0;
                     variant="outline"
                     [class]="action + ' max-w-60'"
                     [attr.aria-disabled]="!canSayWorks() || null"
-                    [attr.aria-label]="'It works now, ' + spoken()"
+                    [attr.aria-label]="worksName()"
                     [attr.aria-describedby]="worksDescribedBy()"
                     (click)="onWorks()"
                     data-testid="vote-works"
                   >
-                    It works now
+                    {{ worksText() }}
                   </button>
                 }
               </div>

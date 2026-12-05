@@ -199,6 +199,31 @@ describe("the unit's buttons for a moderator", () => {
     expect(statusLine()).toBe("Marked as fixed, checked.");
     expect(one("undo")!.getAttribute("aria-label")).toBe(`Undo your 'Fixed, checked' on ${SPOKEN}`);
   });
+
+  it("reads Fixed, checked on a team mark with nothing open too, and says the mark stays", async () => {
+    const marked = quietLift({
+      code: "TEAM_MAINTENANCE",
+      teamMarkedAt: "2026-12-01T09:00:00",
+      viewerCanSayWorks: true,
+    });
+    await open([marked]);
+    const works = one("vote-works")!;
+    expect(textOf(works)).toBe("Fixed, checked");
+    expect(works.getAttribute("aria-label")).toBe(`Fixed, checked, ${SPOKEN}`);
+
+    await click("vote-works");
+    expect(textOf(one("works-question"))).toContain("The team mark stays");
+    await click("works-yes");
+    const sent = await answered("ReportAssetWorking", {
+      reportAssetWorking: result({ outcome: "SENT_TO_MODERATORS", entryId: "r:team" }),
+    });
+    expect(sent["input"]).not.toHaveProperty("issueId");
+    await reread([
+      { ...marked, myLastEntry: { id: "r:team", kind: "WORKS", at: "2026-12-04T12:10:00" } },
+    ]);
+
+    expect(one("undo")!.getAttribute("aria-label")).toBe(`Undo your 'Fixed, checked' on ${SPOKEN}`);
+  });
 });
 
 describe("More: dismiss", () => {
