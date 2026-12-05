@@ -20,6 +20,7 @@ import {
   type UnitPageHarness,
 } from "../../../../testing/fault-harness";
 import { mytInstant } from "../../../../testing/naive-myt";
+import { ANONYMOUS } from "../../../core/http/auth.interceptor";
 import type { TimelineIssue, UnitPageStatus } from "../data/fault.queries";
 import { PENDING_SEND_KEY } from "../data/pending-send.util";
 
@@ -250,9 +251,12 @@ describe("UnitPage: the state, read in the browser", () => {
       "Confirmed again · Thu 18:10 18 hours so far · 1 said broken",
     ]);
     expect(rows[3].getAttribute("data-current")).toBe("true");
-    // The dots are decoration.
+    // The dots are decoration: each row hides its dot (and the line to the next), never its words.
     for (const row of rows) {
-      expect(row.querySelector('[aria-hidden="true"]')).not.toBeNull();
+      const hidden = row.querySelectorAll('[aria-hidden="true"]');
+      expect(hidden).toHaveLength(1);
+      expect(hidden[0].querySelector(".rounded-full")).not.toBeNull();
+      expect(textOf(hidden[0])).toBe("");
     }
   });
 
@@ -334,6 +338,11 @@ describe("UnitPage: the state, read in the browser", () => {
     expect([...rows].map(textOf)).toEqual([
       "Reported · Thu 12 Nov 09:00 3 days · 6 said broken",
       "Closed · Sun 09:00 The reporter said it works",
+    ]);
+    const second = h.allByTestId("earlier-issue")[1];
+    expect([...second.querySelectorAll('[data-testid="timeline-row"]')].map(textOf)).toEqual([
+      "Reported · Thu 1 Oct 07:00 2 hours 30 minutes · 1 said broken",
+      "Closed · Thu 09:30 The reporter said it works",
     ]);
     expect(h.byTestId("earlier-issues-more")).toBeNull();
   });
@@ -775,7 +784,10 @@ describe("UnitPage: the state, read in the browser", () => {
     auth.isLoggedIn.set(true);
     auth.user.set({ uid: "u1" });
     await h.settle();
-    h.expectOp("UnitBoard").flush({ data: unitBoardData([brokenLift()]) });
+    const read = h.expectOp("UnitBoard");
+    // With the viewer's token: an anonymous answer holds nothing of their side.
+    expect(read.request.context.get(ANONYMOUS)).toBe(false);
+    read.flush({ data: unitBoardData([brokenLift()]) });
     await h.settle();
   });
 
