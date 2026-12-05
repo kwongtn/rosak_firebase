@@ -1,0 +1,132 @@
+/**
+ * The server-rendered HTML of the station and unit pages (product spec 9.3, acceptance 2). Their
+ * HTML is cached for every visitor, so before the browser has read the board it must say "Checking
+ * rider reports…" and never "No current reports". Runs the built SSR server (`dist/web/server`,
+ * which `ng build --configuration development` writes) with its backend redirected to the mock and
+ * every other connection refused (helpers/ssr-preload.cjs).
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+
+import { SAMPLE_THRESHOLDS } from "../src/testing/asset-thresholds";
+import {
+  configureMock,
+  expect,
+  MOCK_GRAPHQL_URL,
+  recordedCalls,
+  test,
+} from "./helpers/mock-graphql";
+import { brokenLift, STATION, stationStubs, unitPageStatus, unitStubs } from "./helpers/station";
+
+// Playwright compiles specs to CommonJS here, so `__dirname` and not `import.meta`.
+const SERVER = join(__dirname, "../dist/web/server/server.mjs");
+const PRELOAD = join(__dirname, "helpers/ssr-preload.cjs");
+
+/** A free local port, so the run cannot collide with another checkout's servers. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() =>
+        typeof address === "object" && address
+          ? resolve(address.port)
+          : reject(new Error("no port")),
+      );
+    });
+  });
+}
+
+let ssr: ChildProcess;
+let origin: string;
+
+test.describe("the server render says nothing it has not read", () => {
+  // One server and no browser: the second project would only repeat it.
+  test.skip(({ isMobile }) => isMobile, "server HTML does not depend on the device");
+
+  test.beforeAll(async () => {
+    expect(existsSync(SERVER), `${SERVER} is missing: build the development bundle first`).toBe(
+      true,
+    );
+    const port = await freePort();
+    origin = `http://localhost:${port}`;
+    ssr = spawn(process.execPath, ["--require", PRELOAD, SERVER], {
+      env: {
+        ...process.env,
+        PORT: String(port),
+        NG_ALLOWED_HOSTS: "localhost",
+        SSR_MOCK_PORT: new URL(MOCK_GRAPHQL_URL).port,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`SSR server did not start:\n${output}`)),
+        30_000,
+      );
+      const read = (chunk: Buffer): void => {
+        output += chunk.toString();
+        if (output.includes("listening on")) {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      ssr.stdout?.on("data", read);
+      ssr.stderr?.on("data", read);
+      ssr.once("exit", (code) => reject(new Error(`SSR server exited ${code}:\n${output}`)));
+    });
+  });
+
+  test.afterAll(() => {
+    ssr?.kill();
+  });
+
+  async function html(path: string): Promise<string> {
+    const response = await fetch(`${origin}${path}`);
+    expect(response.status, path).toBe(200);
+    return await response.text();
+  }
+
+  const asked = async (): Promise<string[]> =>
+    (await recordedCalls()).map((call) => call.operationName);
+
+  test("the station page's HTML says it is checking, and asks no state", async () => {
+    await configureMock(stationStubs([brokenLift()]));
+
+    const body = await html(`/station/${STATION.id}`);
+
+    expect(body).toContain("Pasar Seni");
+    expect(body).toContain("Checking rider reports…");
+    expect(body).not.toContain("No current reports");
+    expect(body).not.toContain("Broken, confirmed");
+    expect(await asked()).toContain("StationPage");
+    expect(await asked()).not.toContain("StationBoard");
+  });
+
+  test("the unit page's HTML names the lift and says it is checking, with no state", async () => {
+    await configureMock(unitStubs(unitPageStatus({ code: "BROKEN_CONFIRMED" })));
+
+    const body = await html(`/station/${STATION.id}/unit/42`);
+
+    expect(body).toContain("KJ: Ticket level to platform 2");
+    expect(body).toContain("Checking rider reports…");
+    expect(body).not.toContain("No current reports");
+    expect(body).not.toContain("Broken, confirmed");
+    expect(await asked()).not.toContain("UnitBoard");
+  });
+
+  test("/methodology's HTML lists the backend's own numbers", async () => {
+    await configureMock({ AssetRules: { assetRules: SAMPLE_THRESHOLDS } });
+
+    const body = await html("/methodology");
+
+    expect(body).toContain("Lifts and escalators");
+    expect(body).toContain("after reports from 3 riders");
+    expect(body).toContain("17 days");
+    expect(body).not.toContain("{{");
+  });
+});
