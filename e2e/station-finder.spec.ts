@@ -138,7 +138,7 @@ const rows = (page: Page, section: string): Locator =>
 async function openFinder(page: Page): Promise<void> {
   await page.goto("/station");
   await expect(page.getByTestId("finder-title")).toBeVisible();
-  await expect(page.getByTestId("finder-checking")).toHaveCount(0);
+  await expect(page.getByTestId("finder-status")).toHaveText("Rider reports loaded.");
 }
 
 const picker = (page: Page): Locator => page.getByRole("combobox", { name: "Find a station" });
@@ -231,7 +231,9 @@ test("a failed read says so and retries, never 'nothing reported'", async ({ pag
   await configureMock(finderStubs([], { FinderBoard: graphqlError("boom") }));
   await page.goto("/station");
 
-  await expect(page.getByText("Couldn't load reports.")).toBeVisible();
+  // On the status line for a screen reader, and in the banner for the eye.
+  await expect(page.getByTestId("finder-status")).toHaveText("Couldn't load reports.");
+  await expect(page.locator("app-retry-banner")).toContainText("Couldn't load reports.");
   await expect(page.getByTestId("finder-lifts")).toHaveCount(0);
   await expect(page.getByTestId("station-finder")).not.toContainText("No lift problems");
 

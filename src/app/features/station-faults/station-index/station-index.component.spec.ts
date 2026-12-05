@@ -205,6 +205,8 @@ describe("StationIndexPage", () => {
     it("says only that the page is not available while off, with a way home", async () => {
       const page = await createPage({ flag: false });
 
+      // Off from the start: the heading says it, once.
+      expect(textOf(page.byTestId("finder-status"))).toBe("");
       expect(textOf(page.byTestId("finder-off"))).toBe("This page is not available right now.");
       expect(page.byTestId("finder-home")?.getAttribute("href")).toBe("/");
       expect(page.root().querySelector("input")).toBeNull();
@@ -289,9 +291,10 @@ describe("StationIndexPage", () => {
     it("says Checking rider reports… while loading, and nothing about any lift", async () => {
       const page = await createPage();
 
-      const checking = page.byTestId("finder-checking");
+      const checking = page.byTestId("finder-status");
       expect(textOf(checking)).toBe("Checking rider reports…");
       expect(checking?.getAttribute("role")).toBe("status");
+      expect(checking?.classList).not.toContain("sr-only");
       expect(page.byTestId("finder-lifts")).toBeNull();
       expect(page.text()).not.toMatch(/No (lift|escalator) problems|No current reports/);
     });
@@ -301,7 +304,7 @@ describe("StationIndexPage", () => {
 
       page.http.expectNone(isOp("FinderStations"));
       page.http.expectNone(isOp("FinderBoard"));
-      expect(textOf(page.byTestId("finder-checking"))).toBe("Checking rider reports…");
+      expect(textOf(page.byTestId("finder-status"))).toBe("Checking rider reports…");
       expect(page.byTestId("finder-recent")).toBeNull();
     });
 
@@ -312,7 +315,7 @@ describe("StationIndexPage", () => {
 
       expect(page.text()).toContain("Couldn't load reports.");
       expect(page.byTestId("finder-lifts")).toBeNull();
-      expect(page.byTestId("finder-checking")).toBeNull();
+      expect(textOf(page.byTestId("finder-status"))).toBe("Couldn't load reports.");
       expect(page.text()).not.toMatch(/No (lift|escalator) problems|No current reports/);
 
       const retry = [...page.root().querySelectorAll("button")].find((button) =>
@@ -422,6 +425,81 @@ describe("StationIndexPage", () => {
 
       expect(textOf(page.byTestId("finder-lifts"))).toContain("Left lift as you face the doors");
       expect(textOf(page.byTestId("finder-fixed"))).toContain("Beside the ticket machines");
+    });
+  });
+
+  // WCAG 4.1.3 and spec 9.4: the answer is announced, and focus is never left on <body>.
+  describe("with a screen reader or the keyboard", () => {
+    const status = (page: Page) => page.byTestId("finder-status")!;
+    const retryButtons = (page: Page) =>
+      [...page.root().querySelectorAll("button")].filter((button) =>
+        button.textContent?.includes("Try Now"),
+      );
+
+    /** Presses a Try Now as the keyboard does: focus first. */
+    async function press(page: Page, button: HTMLButtonElement) {
+      button.focus();
+      button.click();
+      await page.settle();
+    }
+
+    it("keeps one status line that says the reports are loading, then loaded", async () => {
+      const page = await createPage();
+      const line = status(page);
+      await page.answerStations();
+      await page.answerBoard(finderBoard([BROKEN]));
+
+      // The same node: a screen reader announces a change in it, not a new one.
+      expect(status(page)).toBe(line);
+      expect(textOf(line)).toBe("Rider reports loaded.");
+      expect(line.classList).toContain("sr-only");
+    });
+
+    it("says on that line that the reports could not be read, and what Try Now brought", async () => {
+      const page = await createPage();
+      const line = status(page);
+      await page.answerStations();
+      await page.failBoard();
+      expect(textOf(line)).toBe("Couldn't load reports.");
+      // The banner under it says so to the eye.
+      expect(line.classList).toContain("sr-only");
+
+      await press(page, retryButtons(page)[0]);
+      expect(textOf(line)).toBe("Checking rider reports…");
+      await page.failBoard();
+      expect(textOf(line)).toBe("Couldn't load reports.");
+
+      await press(page, retryButtons(page)[0]);
+      await page.answerBoard(finderBoard([BROKEN]));
+      expect(status(page)).toBe(line);
+      expect(textOf(line)).toBe("Rider reports loaded.");
+    });
+
+    it("says on that line that a re-read failed", async () => {
+      const page = await showing([BROKEN]);
+
+      document.dispatchEvent(new Event("visibilitychange"));
+      await page.settle();
+      await page.failBoard();
+      expect(textOf(status(page))).toBe("Couldn't refresh reports. These may be out of date.");
+
+      await press(page, retryButtons(page)[0]);
+      await page.answerBoard(finderBoard([BROKEN]));
+      expect(textOf(status(page))).toBe("Rider reports loaded.");
+    });
+
+    it("says on that line that the page is not available when the board says so", async () => {
+      const page = await createPage();
+      const line = status(page);
+      await page.answerStations();
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+
+      expect(status(page)).toBe(line);
+      expect(textOf(line)).toBe("This page is not available right now.");
+      expect(line.classList).toContain("sr-only");
+      await page.answerFlag(false);
+      expect(status(page)).toBe(line);
+      expect(textOf(line)).toBe("This page is not available right now.");
     });
   });
 

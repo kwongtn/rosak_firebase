@@ -20,7 +20,10 @@ import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmCombobox, type ComboboxItem } from "../../../ui/combobox/combobox";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
-import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
+import {
+  RetryBannerComponent,
+  type RetryableResource,
+} from "../../../ui/retry-banner/retry-banner.component";
 import { injectAssetFaultsFlag } from "../data/asset-flag";
 import { FaultActionsService } from "../data/fault-actions.service";
 import { STICKY_NAV_SCROLL_PADDING } from "../data/fault-sheet.service";
@@ -40,6 +43,13 @@ import {
 } from "./station-finder.util";
 
 const TITLE = "Find a station | MLPTF";
+/** The words of the page that its status line also says. */
+const WORDS = {
+  off: "This page is not available right now.",
+  checking: "Checking rider reports…",
+  loaded: "Rider reports loaded.",
+  failed: "Couldn't load reports.",
+} as const;
 const DESCRIPTION =
   "Check a station before you travel: lifts and escalators that riders report broken. A lift with no reports may still be broken.";
 
@@ -49,8 +59,9 @@ const DESCRIPTION =
  * fixed lately. Rows link to the station page; there are no vote buttons here.
  *
  * While `ASSET_FAULTS` is off, by the flag or by the board, it says only that the page is not
- * available, and until the flag is known it renders nothing (spec 1.1a). The reports are read in the browser only: the server HTML
- * is cached, so it says "Checking rider reports…" and never what any lift is doing.
+ * available, and until the flag is known it renders nothing (spec 1.1a). The reports are read in
+ * the browser only: the server HTML is cached, so it says "Checking rider reports…" and never what
+ * any lift is doing.
  */
 @Component({
   selector: "app-station-index",
@@ -72,11 +83,66 @@ const DESCRIPTION =
 
     <div class="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 p-4 sm:p-6">
       <main class="flex flex-1 flex-col gap-6" data-testid="station-finder">
+        @if (shown()) {
+          <!-- Moderators' "To review" (spec 9.2) goes here, first on the page. -->
+          <div class="flex flex-col gap-3">
+            <h1 class="text-2xl font-bold" data-testid="finder-title">Find a station</h1>
+            <hlm-combobox
+              #picker
+              class="h-11"
+              [aria-label]="'Find a station'"
+              placeholder="Type a name…"
+              [constrainWidth]="true"
+              [items]="stationItems()"
+              [emptyMessage]="noStation(picker.search())"
+              (valueChange)="open($event)"
+            />
+            @if (stations.hasError()) {
+              <app-retry-banner
+                [resource]="stations"
+                message="Couldn't load the station list."
+                data-testid="finder-stations-failed"
+              />
+            }
+            @if (recent().length > 0) {
+              <div class="flex flex-wrap items-center gap-2" data-testid="finder-recent">
+                <span id="finder-recent-label" class="text-base">Recent:</span>
+                <ul class="flex min-w-0 flex-wrap gap-2" aria-labelledby="finder-recent-label">
+                  @for (station of recent(); track station.id) {
+                    <li class="max-w-full">
+                      <a
+                        hlmBtn
+                        variant="outline"
+                        size="xl"
+                        [routerLink]="['/station', station.id]"
+                        (click)="remember(station.id)"
+                      >
+                        {{ station.displayName }}
+                      </a>
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+          </div>
+        }
+        @if (shown() !== undefined) {
+          <!-- One line that stays, so a screen reader hears how the read ended (WCAG 4.1.3). It
+               is seen while the first answer is out: also in the server HTML, which is cached, so
+               it never says "No current reports". -->
+          <p
+            class="text-base"
+            [class.sr-only]="!shown() || board.data() !== undefined || board.hasError()"
+            role="status"
+            data-testid="finder-status"
+          >
+            {{ status() }}
+          </p>
+        }
         @switch (shown()) {
-          @case (undefined) {}
           @case (false) {
             <h1 class="text-xl font-semibold" data-testid="finder-off">
-              This page is not available right now.
+              {{ words.off }}
             </h1>
             <a
               hlmBtn
@@ -89,53 +155,11 @@ const DESCRIPTION =
               Go to the home page
             </a>
           }
-          @default {
-            <!-- Moderators' "To review" (spec 9.2) goes here, first on the page. -->
-            <div class="flex flex-col gap-3">
-              <h1 class="text-2xl font-bold" data-testid="finder-title">Find a station</h1>
-              <hlm-combobox
-                #picker
-                class="h-11"
-                [aria-label]="'Find a station'"
-                placeholder="Type a name…"
-                [constrainWidth]="true"
-                [items]="stationItems()"
-                [emptyMessage]="noStation(picker.search())"
-                (valueChange)="open($event)"
-              />
-              @if (stations.hasError()) {
-                <app-retry-banner
-                  [resource]="stations"
-                  message="Couldn't load the station list."
-                  data-testid="finder-stations-failed"
-                />
-              }
-              @if (recent().length > 0) {
-                <div class="flex flex-wrap items-center gap-2" data-testid="finder-recent">
-                  <span id="finder-recent-label" class="text-base">Recent:</span>
-                  <ul class="flex min-w-0 flex-wrap gap-2" aria-labelledby="finder-recent-label">
-                    @for (station of recent(); track station.id) {
-                      <li class="max-w-full">
-                        <a
-                          hlmBtn
-                          variant="outline"
-                          size="xl"
-                          [routerLink]="['/station', station.id]"
-                          (click)="remember(station.id)"
-                        >
-                          {{ station.displayName }}
-                        </a>
-                      </li>
-                    }
-                  </ul>
-                </div>
-              }
-            </div>
-
+          @case (true) {
             @if (board.data(); as data) {
               <!-- A failed re-read keeps the lists: they must not pass for current ones. -->
               @if (board.hasError()) {
-                <app-retry-banner [resource]="board" [message]="text.notRefreshed" />
+                <app-retry-banner [resource]="boardRetry" [message]="text.notRefreshed" />
               }
               <section
                 class="flex flex-col gap-3"
@@ -237,12 +261,7 @@ const DESCRIPTION =
                 </section>
               }
             } @else if (board.hasError()) {
-              <app-retry-banner [resource]="board" message="Couldn't load reports." />
-            } @else {
-              <!-- Also the server HTML: it is cached, so it never says "No current reports". -->
-              <p class="text-base" role="status" data-testid="finder-checking">
-                Checking rider reports…
-              </p>
+              <app-retry-banner [resource]="boardRetry" [message]="words.failed" />
             }
 
             <p class="text-muted-foreground text-base" data-testid="finder-disclaimer">
@@ -277,6 +296,20 @@ export class StationIndexPage {
   /** What the page shows: the flag, overruled by the board. The reads stay tied to the flag: tied
    *  to this, dropping the board would start reading it again. */
   protected readonly shown = computed(() => (this.boardSaysOff() ? false : this.equipment.shown()));
+  /** The board has turned the page off under the rider at least once. */
+  private readonly switchedOff = signal(false);
+
+  protected readonly boardRetry = this.retryable(this.board);
+  /** What the status line says: how the reports read stands. */
+  protected readonly status = computed(() => {
+    // Off from the start needs no words of its own: the heading says it.
+    if (this.shown() === false) return this.switchedOff() ? WORDS.off : "";
+    if (!this.boardRetry.asked()) {
+      if (this.board.hasError()) return this.board.data() ? FAULT_TEXT.notRefreshed : WORDS.failed;
+      if (this.board.data()) return WORDS.loaded;
+    }
+    return WORDS.checking;
+  });
 
   protected readonly stationItems = computed<ComboboxItem<string>[]>(() =>
     (this.stations.data()?.stations ?? [])
@@ -294,6 +327,7 @@ export class StationIndexPage {
   protected readonly lists = computed(() => finderLists(this.board.data()?.unitBoard ?? []));
 
   protected readonly text = FAULT_TEXT;
+  protected readonly words = WORDS;
   protected readonly methodologyLink = EQUIPMENT_METHOD_LINK;
   protected readonly statesInfo = metricTooltip("equipment.states");
   protected readonly fixedInfo = metricTooltip("equipment.closed-shown");
@@ -329,7 +363,9 @@ export class StationIndexPage {
       this.recentIds.set(parseRecentStations(readStorageItem("local", RECENT_STATIONS_KEY))),
     );
     effect(() => {
-      if (this.boardSaysOff()) untracked(() => this.equipment.reload());
+      if (!this.boardSaysOff()) return;
+      this.switchedOff.set(true);
+      untracked(() => this.equipment.reload());
     });
     const onVisible = (): void => {
       if (document.visibilityState === "visible") this.board.reload();
@@ -342,6 +378,23 @@ export class StationIndexPage {
       document.removeEventListener("visibilitychange", onVisible);
       root.style.removeProperty("scroll-padding-top");
     });
+  }
+
+  /** A read as its retry banner sees it: Try Now is remembered until that read answers. */
+  private retryable(read: RetryableResource & { hasError: () => boolean }) {
+    const asked = signal(false);
+    effect(() => {
+      // Answered: it worked, or the countdown to the next retry has started.
+      if (!read.hasError() || read.retryCountdownSec() !== null) asked.set(false);
+    });
+    return {
+      asked: asked.asReadonly(),
+      retryCountdownSec: read.retryCountdownSec,
+      retryNow: () => {
+        asked.set(true);
+        read.retryNow();
+      },
+    };
   }
 
   /** A station picked in the box; `undefined` is the box being emptied. */
