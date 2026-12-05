@@ -62,6 +62,16 @@ export const routes: Routes = [
     loadComponent: () => import("./features/insiden/insiden.page").then((m) => m.InsidenPage),
   },
   {
+    // The station finder. Its title says nothing about equipment (ASSET_FAULTS may be off); the
+    // page titles itself once the flag lets it show.
+    path: "station",
+    title: "MLPTF | Station",
+    loadComponent: () =>
+      import("./features/station-faults/station-index/station-index.component").then(
+        (m) => m.StationIndexPage,
+      ),
+  },
+  {
     // One station: its lines, incidents, rider reports and assets. Station names in incident cards,
     // the report station strip, spotting history and the assets tab link here. The page names the
     // tab after the station once it has loaded; this title covers the wait.

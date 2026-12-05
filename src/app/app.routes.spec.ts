@@ -127,6 +127,32 @@ describe("app routes: the lazy home route", () => {
   });
 });
 
+describe("app routes: stations", () => {
+  const matchedPath = async (url: string): Promise<string | undefined> => {
+    const harness = await makeHarness(stubbedRoutes(() => Promise.resolve([])));
+    await harness.navigateByUrl(url);
+    return TestBed.inject(Router).routerState.snapshot.root.firstChild?.routeConfig?.path;
+  };
+
+  // The finder and the two station pages share a first segment: each URL has its own page, and
+  // none of them redirects.
+  it.each([
+    ["/station", "station"],
+    ["/station/17", "station/:id"],
+    ["/station/17/unit/42", "station/:id/unit/:assetId"],
+  ])("opens %s on the %s route", async (url, path) => {
+    expect(await matchedPath(url)).toBe(path);
+    expect(TestBed.inject(Router).url).toBe(url);
+  });
+
+  it("keeps the finder lazy, under a title that says nothing about equipment", () => {
+    const finder = routes.find((route) => route.path === "station");
+    expect(finder?.loadComponent).toBeTypeOf("function");
+    expect(finder?.component).toBeUndefined();
+    expect(finder?.title).toBe("MLPTF | Station");
+  });
+});
+
 /**
  * Node's fs, typed by hand: the runner is Node, but the spec type-check has no Node types.
  * `process.getBuiltinModule` needs Node 22.3+; `engines` and CI pin 24.

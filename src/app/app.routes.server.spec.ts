@@ -13,6 +13,13 @@ describe("serverRoutes", () => {
     );
   });
 
+  // The finder's server HTML holds no report: server-cache-control.ts caches it like a station.
+  it("server-renders the station finder", () => {
+    expect(serverRoutes.find((route) => route.path === "station")?.renderMode).toBe(
+      RenderMode.Server,
+    );
+  });
+
   // A shared or Telegram link to one lift opens here (product spec 7.1): its server HTML carries
   // the unit's name and share tags, and no state (server-cache-control.ts caches it).
   it("server-renders the unit page, a lazy route of its own", () => {

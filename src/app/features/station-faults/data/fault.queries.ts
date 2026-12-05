@@ -193,7 +193,7 @@ export interface FaultClass {
 }
 
 /** One unit's status, everything a row, the banner and the report sheet read. */
-const UNIT_STATUS_FIELDS = gql`
+export const UNIT_STATUS_FIELDS = gql`
   fragment UnitStatusFields on UnitStatus {
     asset {
       id

@@ -12,10 +12,10 @@
  * add one if the Cloud Run request log shows it among the slow renders.
  *
  * shortcut: only the HTTP status tells a failed render from a good one. A page that shows a failed
- * GraphQL read with a 200 (/gallery, /insiden, /methodology, /spotting, /station) is cached like
- * the rest, error state included, for its window. Set `RESPONSE_INIT.status = 503` when a server read fails, as
- * `publicDocResource` does for /about and /gdpr, and the status guard in `ssrCacheControl` keeps
- * the page out of the cache.
+ * GraphQL read with a 200 (/gallery, /insiden, /methodology, /spotting, /station/**) is cached
+ * like the rest, error state included, for its window. Set `RESPONSE_INIT.status = 503` when a
+ * server read fails, as `publicDocResource` does for /about and /gdpr, and the status guard in
+ * `ssrCacheControl` keeps the page out of the cache.
  */
 export const HOME_CACHE_CONTROL = "public, s-maxage=20, stale-while-revalidate=60";
 
@@ -34,8 +34,8 @@ const SSR_CACHE_POLICIES: readonly (readonly [RegExp, string])[] = [
   // It lists the backend's lift and escalator thresholds, so it is live data too.
   [/^\/methodology\/?$/, LIVE_CACHE_CONTROL],
   [/^\/(?:gallery|insiden|spotting)(?:\/.*)?$/, LIVE_CACHE_CONTROL],
-  // A station, and one of its units (whose server HTML holds its identity only, no state).
-  [/^\/station\/[^/]+(?:\/unit\/[^/]+)?\/?$/, LIVE_CACHE_CONTROL],
+  // The finder, a station, and one of its units: the finder and unit HTML hold no live state.
+  [/^\/station(?:\/[^/]+(?:\/unit\/[^/]+)?)?\/?$/, LIVE_CACHE_CONTROL],
   [/^\/(?:about|gdpr)\/?$/, CMS_CACHE_CONTROL],
 ];
 

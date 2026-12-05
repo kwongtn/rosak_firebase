@@ -58,6 +58,12 @@ export const serverRoutes: ServerRoute[] = [
     path: "insiden/**",
     renderMode: RenderMode.Server,
   },
+  // /station, the finder: its server HTML holds the flag's answer only; every report is read in the
+  // browser, so the HTML is the same for everyone and cacheable.
+  {
+    path: "station",
+    renderMode: RenderMode.Server,
+  },
   // /station/:id is public, request-independent GraphQL data (same reasoning as /gallery), and its
   // server HTML carries the station's title and share tags for link previews.
   {
