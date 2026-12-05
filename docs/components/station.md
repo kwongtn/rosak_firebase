@@ -75,21 +75,23 @@ What riders and moderators of this site report about the station's units (it is 
 
 **Components**
 
-| Component (selector)                                | Inputs; outputs                                                    | What it draws                                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| `UnitRowComponent` (`app-unit-row`)                 | `unit`, `showClass`, `showHint`, `inSheet`; `reportBroken`, `sent` | One unit: name, state, the lines under it, buttons, inline questions, status line |
-| `UnitStateComponent` (`app-unit-state`)             | `unit`                                                             | The state in words, icon and colour; green only for `CHECKED_WORKING`             |
-| `SendStatusComponent` (`app-send-status`)           | `unitKey`; `sent` (`{ result, input }`)                            | A send outside a row (an unlisted unit)                                           |
-| `OperatorContactComponent` (`app-operator-contact`) | `operators`, `mode` (`ask`, `tell`), `station`, `units`, `at`      | **Call**, and **WhatsApp** where it exists, with a prefilled message              |
-| `TrappedInLiftComponent` (`app-trapped-in-lift`)    | none                                                               | Disclosure: alarm or intercom, `tel:999`, SaveME 999; the site is not monitored   |
-| `ReportSheetComponent` (`app-fault-report-sheet`)   | none                                                               | The report sheet, behind `@defer (when sheet.isOpen(); prefetch on idle)`         |
-| `AddUnitStepComponent` (`app-add-unit-step`)        | `form` (model), `stationId`, `lines`, `busy`; `submitted`          | The "Not in this list" form; it checks and builds the input, the sheet sends it   |
+| Component (selector)                                   | Inputs; outputs                                                    | What it draws                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `UnitRowComponent` (`app-unit-row`)                    | `unit`, `showClass`, `showHint`, `inSheet`; `reportBroken`, `sent` | One unit: name, state, the lines under it, buttons, inline questions, status line |
+| `UnitStateComponent` (`app-unit-state`)                | `unit`                                                             | The state in words, icon and colour; green only for `CHECKED_WORKING`             |
+| `SendStatusComponent` (`app-send-status`)              | `unitKey`; `sent` (`{ result, input }`)                            | A send outside a row (an unlisted unit)                                           |
+| `OperatorContactComponent` (`app-operator-contact`)    | `operators`, `mode` (`ask`, `tell`), `station`, `units`, `at`      | **Call**, and **WhatsApp** where it exists, with a prefilled message              |
+| `TrappedInLiftComponent` (`app-trapped-in-lift`)       | none                                                               | Disclosure: alarm or intercom, `tel:999`, SaveME 999; the site is not monitored   |
+| `ReportSheetComponent` (`app-fault-report-sheet`)      | none                                                               | The report sheet, behind `@defer (when sheet.isOpen(); prefetch on idle)`         |
+| `AddUnitStepComponent` (`app-add-unit-step`)           | `form` (model), `stationId`, `lines`, `busy`; `submitted`          | The "Not in this list" form; it checks and builds the input, the sheet sends it   |
+| `PlateNumberFieldComponent` (`app-plate-number-field`) | `fieldId`, `value` (model), `error`                                | The optional plate-number box (`labelSeen`), marked "Only moderators see this"    |
 
 - A row with an open issue has **Still broken** and **It works now** with the server's tallies; the viewer's side is `aria-pressed`. Without one it has **Report broken** (not in the sheet), plus **It works now** on a team-marked unit.
 - **It works now** asks first (a moderator's send carries the issue's `lastBrokenAt` as shown), and an escalator's **Still broken** asks which problem.
 - **Still broken?** shows over the vote buttons when the open issue's `lastEntryAt` is at least `assetRules.nudgeDaysReported` days old (`nudgeDaysConfirmed` once the issue was ever confirmed), while the viewer can tap either button (`stillBrokenDue` in `status-labels.util.ts`). The unit page gets it from the same row.
 - **Undo** shows on the viewer's latest "broken" or "works" for `assetRules.undoMinutes`.
 - The add-unit form's platform and entrance chips are the ones already listed at the station (`listedPlaces` in `add-unit.util.ts`), plus "Other" (a short box) and "Not sure"; a station with none listed offers only those two.
+- **More details** holds the plate-number box ("Is there a number on a plate or sticker? Copy it exactly", optional, at most 120 characters, sent as `labelSeen`) on the add-unit form, and on a listed unit's "broken" report while the unit has no `officialid`. A kept "Not sent" keeps it for Retry. `AddUnitStep` emits `submitted` as `{ input, extra }` (`extra`: problem and `labelSeen`).
 - `longDescription` ("how to find it") shows on the page and in the sheet's "Which one?" list only where two units of a class share a name (`twinIds` in `status-labels.util.ts`), and always on the sheet's chosen unit.
 - **Trapped in a lift?** is English only. Its wording needs a safety review before release.
 
@@ -122,7 +124,7 @@ What riders and moderators of this site report about the station's units (it is 
 
 - Every open starts with an empty add-unit form and clears the last unlisted unit's answer ("Sent. …"); a "Not sent" or "not signed in" for it stays.
 - **Report a problem** opens `pick` (`add` at a station with no units), a row's **Report broken** opens `unit`, and **Report a broken one** opens `add`.
-- Sending the add-unit form starts sign-in inside the tap and looks for similar units meanwhile. A failed lookup counts as no match. The server makes the same check on every send that is not marked `isDifferentUnit` and answers `SIMILAR_UNIT`; that answer, to the form, Retry or **Try again** alike, opens `similar` with what was sent (details and problem).
+- Sending the add-unit form starts sign-in inside the tap and looks for similar units meanwhile. A failed lookup counts as no match. The server makes the same check on every send that is not marked `isDifferentUnit` and answers `SIMILAR_UNIT`; that answer, to the form, Retry or **Try again** alike, opens `similar` with what was sent (details, problem and plate number).
 - `sent` follows only `RECORDED` or `SENT_TO_MODERATORS`; any other answer stays on its step, worded. After an unlisted unit is added, `sent` names it by the name the board's re-read lists it under ("lift KJ: Street to ticket level") in the message to the operator and in Undo's name, or "new lift" when the re-read does not list it.
 - **Trapped in a lift?** is on every step except `sent` and an escalator's `unit`.
 
@@ -141,8 +143,8 @@ What riders and moderators of this site report about the station's units (it is 
 - Unit row: `unit-row` (with `data-unit`), `unit-name`, `unit-hint`, `unit-state` (with `data-tone`), `unit-info`, `vote-buttons`, `vote-broken`, `vote-works`, `report-broken`, `your-vote`, `works-not-counted`, `works-needed`, `still-broken-nudge`, `signed-out-hint`, `undo`, `unit-status-line`, `retry`, `discard`, `try-again`, `copy-link`.
 - Row questions: `works-question`, `works-yes`, `works-no`, `problem-question`, `problem-choice`, `problem-back`, `still-broken-question`, `still-broken-yes`, `still-broken-no`.
 - Send status: `send-status`, `send-status-line`, `send-status-question`, `send-status-retry`, `send-status-discard`, `send-status-try-again`, `send-status-copy-link`.
-- Sheet: `fault-sheet`, `fault-sheet-title`, `sheet-pick`, `sheet-pick-unit` (with `data-unit`), `sheet-pick-hint`, `sheet-not-listed`, `sheet-unit`, `sheet-problem`, `sheet-lift-only`, `sheet-send`, `sheet-back`, `sheet-unit-gone`, `sheet-similar`, `sheet-similar-unit`, `sheet-similar-yes`, `sheet-similar-no`, `sheet-similar-back`, `sheet-sent`, `sheet-sent-text`, `sheet-undo`, `sheet-done`.
-- Add unit: `add-unit`, `add-kind`, `add-level`, `add-problem`, `add-lift-only`, `add-line`, `add-platform`, `add-platform-other`, `add-entrance`, `add-entrance-other`, `add-more-toggle`, `add-more`, `add-direction`, `add-gates`, `add-floor-labels`, `add-location-hint`, `add-send`.
+- Sheet: `fault-sheet`, `fault-sheet-title`, `sheet-pick`, `sheet-pick-unit` (with `data-unit`), `sheet-pick-hint`, `sheet-not-listed`, `sheet-unit`, `sheet-problem`, `sheet-lift-only`, `sheet-more-toggle`, `plate-number`, `sheet-send`, `sheet-back`, `sheet-unit-gone`, `sheet-similar`, `sheet-similar-unit`, `sheet-similar-yes`, `sheet-similar-no`, `sheet-similar-back`, `sheet-sent`, `sheet-sent-text`, `sheet-undo`, `sheet-done`.
+- Add unit: `add-unit`, `add-kind`, `add-level`, `add-problem`, `add-lift-only`, `add-line`, `add-platform`, `add-platform-other`, `add-entrance`, `add-entrance-other`, `add-more-toggle`, `add-more`, `add-direction`, `add-gates`, `add-floor-labels`, `add-location-hint`, `plate-number`, `add-send`.
 - Operator and trapped: `operator-contact`, `operator`, `operator-whatsapp`, `operator-call`, `operator-hours`, `trapped-toggle`, `trapped-panel`, `trapped-call`.
 
 **Specs**

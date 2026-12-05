@@ -24,9 +24,10 @@ import {
   type AddUnitField,
   type AddUnitForm,
 } from "../data/add-unit.util";
-import { FaultActionsService } from "../data/fault-actions.service";
+import { FaultActionsService, type ReportExtra } from "../data/fault-actions.service";
 import type { NewUnitInput } from "../data/fault.queries";
 import { FAULT_TEXT } from "../data/status-labels.util";
+import { PlateNumberFieldComponent } from "../plate-number/plate-number-field.component";
 
 /** A native radio or checkbox shown as a 44px chip; its checked state is the control itself, the
  *  border and the tint, never colour alone. */
@@ -53,8 +54,9 @@ const ORDER: readonly AddUnitField[] = [
   "entrance",
   "floorLabels",
   "locationHint",
+  "labelSeen",
 ];
-const IN_MORE: ReadonlySet<AddUnitField> = new Set(["floorLabels", "locationHint"]);
+const IN_MORE: ReadonlySet<AddUnitField> = new Set(["floorLabels", "locationHint", "labelSeen"]);
 
 let nextId = 0;
 
@@ -62,15 +64,15 @@ let nextId = 0;
  * "Not in this list" (spec 7.2, 9.2): a lift or escalator the station page does not list yet. No
  * class is preselected; "Not sure" clears the other choices of its group; "Other" opens a short box
  * checked like the backend model checks it. The line is asked only at stations with more than one.
- * **More details** holds the direction (escalators), the ticket gates, the floor labels and how to
- * find it ("Only moderators see this"). There is no plate-number box, no photo and no note in 1a.
+ * **More details** holds the direction (escalators), the ticket gates, the floor labels, how to
+ * find it and the number on a plate (both "Only moderators see this"). No photo and no note in 1a.
  *
  * The form only checks and builds the input: the sheet signs the rider in, looks for listed units
  * that may be the same one ("Is it this one?") and sends.
  */
 @Component({
   selector: "app-add-unit-step",
-  imports: [NgIcon, HlmButton, HlmInput],
+  imports: [NgIcon, HlmButton, HlmInput, PlateNumberFieldComponent],
   providers: [provideIcons({ lucideChevronDown })],
   template: `
     <form class="flex flex-col gap-5" novalidate (submit)="onSubmit($event)" data-testid="add-unit">
@@ -361,6 +363,12 @@ let nextId = 0;
               data-testid="add-location-hint"
             />
           </div>
+          <app-plate-number-field
+            [fieldId]="ids + '-plate'"
+            [value]="form().labelSeen"
+            (valueChange)="set({ labelSeen: $event })"
+            [error]="errors().labelSeen"
+          />
         </div>
       </div>
 
@@ -387,8 +395,8 @@ export class AddUnitStepComponent {
   readonly lines = input.required<ReadonlyArray<{ id: string; displayName: string }>>();
   /** A send or a check is under way: taps do nothing. */
   readonly busy = input(false);
-  /** The form passed its checks. */
-  readonly submitted = output<{ input: NewUnitInput; problem: string | null }>();
+  /** The form passed its checks: the unit, and the problem and plate number sent beside it. */
+  readonly submitted = output<{ input: NewUnitInput; extra: ReportExtra }>();
 
   private readonly actions = inject(FaultActionsService);
   private readonly injector = inject(Injector);
@@ -465,9 +473,12 @@ export class AddUnitStepComponent {
     event.preventDefault();
     if (this.busy()) return;
     this.tried.set(true);
-    const { input, problem, errors } = this.checked();
+    const { input, problem, labelSeen, errors } = this.checked();
     if (input) {
-      this.submitted.emit({ input, problem });
+      this.submitted.emit({
+        input,
+        extra: { ...(problem ? { problem } : {}), ...(labelSeen ? { labelSeen } : {}) },
+      });
       return;
     }
     const first = ORDER.find((field) => errors[field]);
@@ -495,5 +506,6 @@ function withOtherAndNotSure(values: readonly string[]): Array<{ value: string; 
 function errorIdOf(field: AddUnitField): string {
   if (field === "floorLabels") return "floors";
   if (field === "locationHint") return "hint";
+  if (field === "labelSeen") return "plate";
   return field;
 }

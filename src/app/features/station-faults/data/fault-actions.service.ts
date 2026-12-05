@@ -67,6 +67,12 @@ export interface FaultStation {
   lines: ReadonlyArray<StationLineRef & { displayName: string }>;
 }
 
+/** What a "broken" carries beside the unit: the problem chosen and the plate number copied. */
+export interface ReportExtra {
+  problem?: string;
+  labelSeen?: string;
+}
+
 /** One tap's send, built at the tap (its `clientKey` included) and kept as is for a retry. */
 export type SendDraft = Omit<PendingSend, "stationId" | "tappedAt">;
 
@@ -263,7 +269,7 @@ export class FaultActionsService {
   }
 
   /** "Report broken" or "Still broken" (with the open issue), built at the tap. */
-  brokenDraft(unit: UnitStatus, extra: { problem?: string; labelSeen?: string } = {}): SendDraft {
+  brokenDraft(unit: UnitStatus, extra: ReportExtra = {}): SendDraft {
     const issue = openIssue(unit);
     const input: ReportAssetProblemInput = {
       assetId: unit.asset.id,
@@ -288,7 +294,7 @@ export class FaultActionsService {
   }
 
   /** A unit that is not listed, reported broken. */
-  newUnitDraft(newUnit: NewUnitInput, extra: { problem?: string; labelSeen?: string }): SendDraft {
+  newUnitDraft(newUnit: NewUnitInput, extra: ReportExtra): SendDraft {
     return {
       kind: "BROKEN",
       unitKey: NEW_UNIT_KEY,

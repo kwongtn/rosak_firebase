@@ -25,16 +25,27 @@ export interface AddUnitForm {
   insideGates: boolean | typeof NOT_SURE | null;
   floorLabels: string;
   locationHint: string;
+  /** The number on a plate or sticker, as the rider copied it ("Only moderators see this"). */
+  labelSeen: string;
 }
 
 export type AddUnitField =
-  "kind" | "levels" | "problem" | "platforms" | "entrance" | "floorLabels" | "locationHint";
+  | "kind"
+  | "levels"
+  | "problem"
+  | "platforms"
+  | "entrance"
+  | "floorLabels"
+  | "locationHint"
+  | "labelSeen";
 
 export interface AddUnitCheck {
   /** Null while any error stands. */
   input: NewUnitInput | null;
   /** The problem code to send with it, if the rider chose one. */
   problem: string | null;
+  /** The plate number to send beside the unit (`labelSeen`), trimmed; null when none. */
+  labelSeen: string | null;
   errors: Partial<Record<AddUnitField, string>>;
 }
 
@@ -44,7 +55,8 @@ const MAX_PLATFORMS = 8;
 const FLOOR_LABEL = /^[A-Z0-9]{1,3}$/;
 const MAX_FLOOR_LABELS = 6;
 const ENTRANCE = /^[A-Z]$/;
-const MAX_HINT = 120;
+/** `location_hint` and `label_seen` (the backend's TEXT_MAX_LENGTH). */
+const MAX_TEXT = 120;
 
 export function emptyAddUnit(): AddUnitForm {
   return {
@@ -60,7 +72,18 @@ export function emptyAddUnit(): AddUnitForm {
     insideGates: null,
     floorLabels: "",
     locationHint: "",
+    labelSeen: "",
   };
+}
+
+const tooLong = (text: string): string | null =>
+  text.length > MAX_TEXT ? `Use at most ${MAX_TEXT} characters (${text.length} now).` : null;
+
+/** The plate number box (add-unit form and a listed unit's report): trimmed, at most 120. */
+export function checkLabelSeen(text: string): { value: string | null; error: string | null } {
+  const value = text.trim();
+  const error = tooLong(value);
+  return { value: error || !value ? null : value, error };
 }
 
 /** The platforms and entrance letters already listed at the station (spec 6.3), each once, in
@@ -137,12 +160,17 @@ export function checkAddUnit(
   }
 
   const locationHint = form.locationHint.trim();
-  if (locationHint.length > MAX_HINT) {
-    errors.locationHint = `Use at most ${MAX_HINT} characters (${locationHint.length} now).`;
-  }
+  const hintError = tooLong(locationHint);
+  if (hintError) errors.locationHint = hintError;
+
+  const plate = checkLabelSeen(form.labelSeen);
+  if (plate.error) errors.labelSeen = plate.error;
 
   const problem = form.problem;
-  if (Object.keys(errors).length > 0 || !form.kind) return { input: null, problem, errors };
+  const labelSeen = plate.value;
+  if (Object.keys(errors).length > 0 || !form.kind) {
+    return { input: null, problem, labelSeen, errors };
+  }
 
   const input: NewUnitInput = {
     stationId: context.stationId,
@@ -156,5 +184,5 @@ export function checkAddUnit(
   if (typeof form.insideGates === "boolean") input.insideGates = form.insideGates;
   if (floorLabels.length > 0) input.floorLabels = floorLabels;
   if (locationHint) input.locationHint = locationHint;
-  return { input, problem, errors };
+  return { input, problem, labelSeen, errors };
 }

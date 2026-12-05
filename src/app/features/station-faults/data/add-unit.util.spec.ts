@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   NOT_SURE,
   checkAddUnit,
+  checkLabelSeen,
   emptyAddUnit,
   listedPlaces,
   toggleChoice,
@@ -68,6 +69,7 @@ describe("checkAddUnit", () => {
       errors: {},
       input: { stationId: "7", kind: "LIFT", levels: ["STREET", "CONCOURSE"] },
       problem: null,
+      labelSeen: null,
     });
   });
 
@@ -194,6 +196,11 @@ describe("checkAddUnit", () => {
       over: { locationHint: "x".repeat(121) },
       field: "locationHint",
     },
+    {
+      label: "a 121-character plate number",
+      over: { labelSeen: "x".repeat(121) },
+      field: "labelSeen",
+    },
   ])("refuses $label like the model does", ({ over, field }) => {
     const { input, errors } = check(lift(over));
     expect(input).toBeNull();
@@ -229,5 +236,22 @@ describe("listedPlaces: the platform and entrance choices already at the station
 
   it("is empty for a station with no units", () => {
     expect(listedPlaces([])).toEqual({ platforms: [], entrances: [] });
+  });
+});
+
+describe("the plate number (labelSeen): what a rider copied, sent beside the unit", () => {
+  it("is trimmed and kept out of the unit's details; empty means none", () => {
+    const typed = check(lift({ labelSeen: "  PMA KL 1234 " }));
+    expect(typed.labelSeen).toBe("PMA KL 1234");
+    expect(typed.input).not.toHaveProperty("labelSeen");
+    expect(check(lift({ labelSeen: "   " })).labelSeen).toBeNull();
+  });
+
+  it("accepts 120 characters and refuses 121, as the backend does", () => {
+    expect(checkLabelSeen("x".repeat(120))).toEqual({ value: "x".repeat(120), error: null });
+    expect(checkLabelSeen("x".repeat(121))).toEqual({
+      value: null,
+      error: "Use at most 120 characters (121 now).",
+    });
   });
 });

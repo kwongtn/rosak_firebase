@@ -227,6 +227,76 @@ describe("ReportSheetComponent: a listed unit", () => {
     expect(textOf(h.byTestId("sheet-sent-text"))).toBe("Sent. Your report is counted.");
   });
 
+  describe("the plate number under More details (spec 6.3, 9.2)", () => {
+    const LABEL = "Is there a number on a plate or sticker? Copy it exactly";
+    const HINT =
+      "It may be marked PMA. Look on or near the unit. Never get into a lift that is not working to look for it.";
+
+    function typePlate(text: string): Promise<void> {
+      const box = h.byTestId("plate-number") as HTMLInputElement;
+      box.value = text;
+      box.dispatchEvent(new Event("input"));
+      return h.settle();
+    }
+
+    it("sends what the rider copied with the report, and again on Retry", async () => {
+      await openSheet();
+      await pick("a2");
+      const toggle = h.byTestId("sheet-more-toggle")!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      await h.click(toggle);
+      const box = h.byTestId("plate-number")!;
+      const field = box.closest("div")!;
+      expect(textOf(field.querySelector("label"))).toBe(LABEL);
+      expect(textOf(field)).toContain(HINT);
+      expect(textOf(field)).toContain("Only moderators see this.");
+      expect(box.getAttribute("aria-describedby")?.split(" ")).toHaveLength(2);
+
+      await typePlate(" PMA KL 1234 ");
+      await h.click(h.byTestId("sheet-send"));
+      const first = h.expectOp("ReportAssetProblem");
+      expect(first.request.body.variables.input).toEqual({
+        assetId: "a2",
+        labelSeen: "PMA KL 1234",
+        clientKey: expect.any(String),
+      });
+      first.error(new ProgressEvent("error"));
+      await h.settle();
+
+      await h.click(h.byTestId("sheet-unit")!.querySelector<HTMLElement>('[data-testid="retry"]'));
+      const again = h.expectOp("ReportAssetProblem");
+      expect(again.request.body.variables.input).toEqual(first.request.body.variables.input);
+      again.flush({ data: { reportAssetProblem: result({ assetId: "a2" }) } });
+      await h.settle();
+      await refreshed();
+    });
+
+    it("is not offered for a unit that already shows a number", async () => {
+      const numbered = unitStatus({
+        asset: faultAsset({
+          id: "a8",
+          shortDescription: "Street to ticket level",
+          officialid: "L2",
+        }),
+      });
+      await openSheet([numbered]);
+      await pick("a8");
+      expect(h.byTestId("sheet-more-toggle")).toBeNull();
+      expect(h.byTestId("plate-number")).toBeNull();
+    });
+
+    it("refuses more than 120 characters, naming the count, and focuses the box", async () => {
+      await openSheet();
+      await pick("a2");
+      await h.click(h.byTestId("sheet-more-toggle"));
+      await typePlate("x".repeat(121));
+      await h.click(h.byTestId("sheet-send"));
+      h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+      expect(textOf(h.byTestId("sheet-unit"))).toContain("Use at most 120 characters (121 now).");
+      expect(document.activeElement).toBe(h.byTestId("plate-number"));
+    });
+  });
+
   it("reads 'Sign in and send' for a signed-out rider", async () => {
     await openSheet(UNITS, fakeAuth(false));
     await pick("a2");
@@ -503,6 +573,34 @@ describe("ReportSheetComponent: Not in this list", () => {
       problem: "CLOSED_OFF",
     });
     different.flush({ data: { reportAssetProblem: result({ assetId: "e9" }) } });
+    await h.settle();
+    await refreshed();
+  });
+
+  it("sends the plate number with a new unit, also after 'No, a different one'", async () => {
+    await addStep();
+    await choose("add-kind", "Lift");
+    await choose("add-level", "Street");
+    await h.click(h.byTestId("add-more-toggle"));
+    const more = h.byTestId("add-more")!;
+    expect(textOf(more)).toContain("Is there a number on a plate or sticker? Copy it exactly");
+    const box = more.querySelector<HTMLInputElement>('[data-testid="plate-number"]')!;
+    box.value = "PMA 99";
+    box.dispatchEvent(new Event("input"));
+    await h.settle();
+    await h.click(h.byTestId("add-send"));
+    const similar = h.expectOp("SimilarUnits");
+    expect(similar.request.body.variables.input).not.toHaveProperty("labelSeen");
+    similar.flush({ data: { similarAssets: [quietLift] } });
+    await h.settle();
+
+    await h.click(h.byTestId("sheet-similar-no"));
+    const sent = h.expectOp("ReportAssetProblem");
+    expect(sent.request.body.variables.input).toMatchObject({
+      newUnit: { isDifferentUnit: true },
+      labelSeen: "PMA 99",
+    });
+    sent.flush({ data: { reportAssetProblem: result({ assetId: "a9" }) } });
     await h.settle();
     await refreshed();
   });

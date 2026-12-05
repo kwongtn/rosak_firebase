@@ -11,15 +11,19 @@ import {
   viewChild,
 } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideUndo2 } from "@ng-icons/lucide";
+import { lucideChevronDown, lucideUndo2 } from "@ng-icons/lucide";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../../ui/sheet/sheet";
 import { AddUnitStepComponent } from "../add-unit/add-unit-step.component";
-import { emptyAddUnit, type AddUnitForm } from "../data/add-unit.util";
-import { FaultActionsService, type SendDraft } from "../data/fault-actions.service";
+import { checkLabelSeen, emptyAddUnit, type AddUnitForm } from "../data/add-unit.util";
+import {
+  FaultActionsService,
+  type ReportExtra,
+  type SendDraft,
+} from "../data/fault-actions.service";
 import { FaultSheetService } from "../data/fault-sheet.service";
 import {
   SIMILAR_UNITS_QUERY,
@@ -41,6 +45,7 @@ import {
   unitName,
 } from "../data/status-labels.util";
 import { OperatorContactComponent } from "../operator-contact/operator-contact.component";
+import { PlateNumberFieldComponent } from "../plate-number/plate-number-field.component";
 import { SendStatusComponent } from "../send-status/send-status.component";
 import { TrappedInLiftComponent } from "../trapped/trapped-in-lift.component";
 import { UnitRowComponent } from "../unit-row/unit-row.component";
@@ -50,7 +55,7 @@ type Step =
   | { kind: "pick" }
   | { kind: "unit"; assetId: string }
   | { kind: "add" }
-  | { kind: "similar"; candidates: UnitStatus[]; input: NewUnitInput; problem: string | null }
+  | { kind: "similar"; candidates: UnitStatus[]; input: NewUnitInput; extra: ReportExtra }
   | {
       kind: "sent";
       unitKey: string;
@@ -85,12 +90,13 @@ const SIMILAR_TIMEOUT_MS = 20_000;
     HlmSheetTitle,
     AddUnitStepComponent,
     OperatorContactComponent,
+    PlateNumberFieldComponent,
     SendStatusComponent,
     TrappedInLiftComponent,
     UnitRowComponent,
     UnitStateComponent,
   ],
-  providers: [provideIcons({ lucideUndo2 })],
+  providers: [provideIcons({ lucideChevronDown, lucideUndo2 })],
   template: `
     <hlm-sheet
       data-testid="fault-sheet"
@@ -211,6 +217,36 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                     } @else {
                       <p class="text-base" data-testid="sheet-lift-only">{{ fault.liftOnly }}</p>
                     }
+                    @if (!unit.asset.officialid) {
+                      <div class="flex flex-col gap-4">
+                        <button
+                          type="button"
+                          hlmBtn
+                          variant="ghost"
+                          size="xl"
+                          class="self-start"
+                          [attr.aria-expanded]="moreOpen()"
+                          aria-controls="fault-sheet-more"
+                          (click)="moreOpen.set(!moreOpen())"
+                          data-testid="sheet-more-toggle"
+                        >
+                          More details
+                          <ng-icon
+                            name="lucideChevronDown"
+                            class="size-4 motion-safe:transition-transform"
+                            [class.rotate-180]="moreOpen()"
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <div id="fault-sheet-more" [hidden]="!moreOpen()">
+                          <app-plate-number-field
+                            fieldId="fault-sheet-plate"
+                            [(value)]="plate"
+                            [error]="plateError()"
+                          />
+                        </div>
+                      </div>
+                    }
                     <button
                       hlmBtn
                       size="xl"
@@ -255,7 +291,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                 [stationId]="stationId()"
                 [lines]="lines()"
                 [busy]="newUnitBusy()"
-                (submitted)="submitNewUnit($event.input, $event.problem)"
+                (submitted)="submitNewUnit($event.input, $event.extra)"
               />
               <app-send-status
                 [unitKey]="newUnitKey"
@@ -306,7 +342,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
                     size="xl"
                     class="w-full aria-disabled:opacity-50 sm:w-auto sm:self-start"
                     [attr.aria-disabled]="newUnitBusy() || null"
-                    (click)="sendDifferent(similar.input, similar.problem)"
+                    (click)="sendDifferent(similar.input, similar.extra)"
                     data-testid="sheet-similar-no"
                   >
                     No, a different one: send
@@ -391,6 +427,10 @@ export class ReportSheetComponent {
   protected readonly addForm = signal<AddUnitForm>(emptyAddUnit());
   protected readonly chosenProblem = signal<string | null>(null);
   protected readonly problemError = signal<string | null>(null);
+  /** What the rider copied off the unit's plate (`labelSeen`), under **More details**. */
+  protected readonly plate = signal("");
+  protected readonly plateError = signal<string | null>(null);
+  protected readonly moreOpen = signal(false);
   private readonly checkingSimilar = signal(false);
   protected readonly undoing = signal(false);
   protected readonly undone = signal(false);
@@ -512,6 +552,9 @@ export class ReportSheetComponent {
     this.step.set(step);
     this.chosenProblem.set(null);
     this.problemError.set(null);
+    this.plate.set("");
+    this.plateError.set(null);
+    this.moreOpen.set(false);
     this.undone.set(false);
     if (focus) {
       afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.injector });
@@ -558,7 +601,21 @@ export class ReportSheetComponent {
       );
       return;
     }
-    const draft = this.actions.brokenDraft(unit, problem ? { problem } : {});
+    const plate = unit.asset.officialid
+      ? { value: null, error: null }
+      : checkLabelSeen(this.plate());
+    this.plateError.set(plate.error);
+    if (plate.error) {
+      this.moreOpen.set(true);
+      afterNextRender(() => document.getElementById("fault-sheet-plate")?.focus(), {
+        injector: this.injector,
+      });
+      return;
+    }
+    const draft = this.actions.brokenDraft(unit, {
+      ...(problem ? { problem } : {}),
+      ...(plate.value ? { labelSeen: plate.value } : {}),
+    });
     void this.actions.send(draft).then((result) => {
       if (result) this.afterSend(result, draft.unitKey, unit.asset.lineId, draft.unitText);
     });
@@ -578,31 +635,31 @@ export class ReportSheetComponent {
    * "Send report" on Not in this list. Sign-in starts inside the tap (a popup needs it); listed
    * units that may be the same one are looked up meanwhile and asked about first.
    */
-  protected async submitNewUnit(input: NewUnitInput, problem: string | null): Promise<void> {
+  protected async submitNewUnit(input: NewUnitInput, extra: ReportExtra): Promise<void> {
     if (this.newUnitBusy()) return;
     const signIn = this.actions.ensureSignedIn(NEW_UNIT_KEY);
     this.checkingSimilar.set(true);
     const [signedIn, candidates] = await Promise.all([signIn, this.similar(input)]);
     this.checkingSimilar.set(false);
     if (!signedIn) {
-      this.actions.notSignedIn(this.actions.newUnitDraft(input, problem ? { problem } : {}));
+      this.actions.notSignedIn(this.actions.newUnitDraft(input, extra));
       return;
     }
     if (candidates.length > 0) {
-      this.go({ kind: "similar", candidates, input, problem });
+      this.go({ kind: "similar", candidates, input, extra });
       return;
     }
-    await this.sendNewUnit(input, problem);
+    await this.sendNewUnit(input, extra);
   }
 
   /** "No, a different one": the same details, marked as a different unit, with a new key. */
-  protected sendDifferent(input: NewUnitInput, problem: string | null): void {
+  protected sendDifferent(input: NewUnitInput, extra: ReportExtra): void {
     if (this.newUnitBusy()) return;
-    void this.sendNewUnit({ ...input, isDifferentUnit: true }, problem);
+    void this.sendNewUnit({ ...input, isDifferentUnit: true }, extra);
   }
 
-  private async sendNewUnit(input: NewUnitInput, problem: string | null): Promise<void> {
-    const draft = this.actions.newUnitDraft(input, problem ? { problem } : {});
+  private async sendNewUnit(input: NewUnitInput, extra: ReportExtra): Promise<void> {
+    const draft = this.actions.newUnitDraft(input, extra);
     const result = await this.actions.send(draft);
     if (result) this.afterNewUnit(result, draft.input);
   }
@@ -618,8 +675,11 @@ export class ReportSheetComponent {
       const ids = new Set(result.similarAssetIds);
       const candidates = (this.actions.units() ?? []).filter((unit) => ids.has(unit.asset.id));
       if (candidates.length > 0 && input) {
-        const problem = "problem" in sent ? (sent.problem ?? null) : null;
-        this.go({ kind: "similar", candidates, input, problem });
+        const extra: ReportExtra = {
+          ...("problem" in sent && sent.problem ? { problem: sent.problem } : {}),
+          ...("labelSeen" in sent && sent.labelSeen ? { labelSeen: sent.labelSeen } : {}),
+        };
+        this.go({ kind: "similar", candidates, input, extra });
       }
       return;
     }
