@@ -9,7 +9,7 @@
  *   /main/v1/summarize    -> summarize incident (main partition)
  *   /prod/v1/summarize    -> alias for /main/v1/summarize
  *
- * Auth:  Bearer token verified via admin.auth().verifyIdToken.
+ * Auth:  Bearer token verified via getAuth().verifyIdToken.
  * Rate limit: 20 requests/hour per user, partitioned by env.
  *   - staging -> rate_limits_staging collection
  *   - main/prod -> rate_limits collection
@@ -18,8 +18,10 @@
  * are exported so the legacy Gen1 callables in index.ts can reuse them.
  */
 
-import * as functions from "firebase-functions";
-import * as admin from "firebase-admin";
+import * as functions from "firebase-functions/v1";
+import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import express from "express";
 import cors from "cors";
 import { GoogleGenerativeAI } from "@google/generative-ai";
@@ -84,7 +86,9 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
 // Shared state
 // ---------------------------------------------------------------------------
 
-const db = admin.firestore();
+// Nothing initialises the default app for us, and every deploy's discovery step imports this file.
+initializeApp();
+const db = getFirestore();
 
 let genAIInstance: GoogleGenerativeAI | null = null;
 
@@ -173,7 +177,7 @@ export async function verifyAuth(req: express.Request): Promise<string> {
     throw new AuthError("Missing or malformed Authorization header");
   }
   try {
-    const decoded = await admin.auth().verifyIdToken(match[1]);
+    const decoded = await getAuth().verifyIdToken(match[1]);
     return decoded.uid;
   } catch {
     throw new AuthError("Invalid or expired token");
@@ -192,10 +196,7 @@ export async function rateLimit(uid: string, env: "staging" | "main"): Promise<v
     throw new RateLimitError(`Rate limit: ${RATE_LIMIT_PER_HOUR} requests per hour`);
   }
 
-  await rateLimitDoc.set(
-    { count: admin.firestore.FieldValue.increment(1), uid, hour: hourKey },
-    { merge: true },
-  );
+  await rateLimitDoc.set({ count: FieldValue.increment(1), uid, hour: hourKey }, { merge: true });
 }
 
 function parseRequestBody(req: express.Request): Record<string, unknown> {
