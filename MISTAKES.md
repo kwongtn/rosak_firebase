@@ -11,6 +11,56 @@
 
 ---
 
+## [2026-12-05] e2e: Playwright routing does not stop a request sent as the page unloads
+
+**Problem**: A keepalive fetch or beacon sent on `pagehide` escapes `page.route` and `context.route`.
+The development bundle's Sentry tunnel is the production API.
+**Root Cause**: Routing intercepts a live page's requests; it is not containment.
+**Fix**: Chromium `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost` and `--no-proxy-server`
+(`71ac3d1e`).
+**Prevention**: Block outside DNS in every browser run, standalone scripts and red runs included.
+Write the block before the first test that opens a browser.
+
+## [2026-12-05] ui: A fixed-height button spills its label at 200% text
+
+**Problem**: Wrapped labels left the button (white on white when selected), and "Show older issues"
+ran off a 320 px screen.
+**Root Cause**: `size="xl"` was `h-11` and `whitespace-nowrap`.
+**Fix**: `min-h-11`, padding and wrapping; rows of two buttons `flex-wrap` (`969860f0`).
+**Prevention**: A touch target is a minimum height. `e2e/station-layout.spec.ts` checks boxes at 320
+and 390 px with the root font doubled.
+
+## [2026-12-05] ui: A rem minimum width beats a max-width at 200% text
+
+**Problem**: The info popover ran off 320 and 390 px screens.
+**Root Cause**: `min-w-56` is 448 px at 200% text, and CSS gives `min-width` priority over
+`max-width`.
+**Fix**: `min-w-[min(14rem,calc(100vw-2rem))]` (`5029143e`).
+**Prevention**: Cap a rem minimum width with `min()` against the viewport.
+
+## [2026-12-05] ui: A crowded flex button shrinks its icon first
+
+**Problem**: The WhatsApp icon vanished at 320 px with 200% text.
+**Root Cause**: A flex item shrinks before text wraps; adding `max-w-full` made it shrink.
+**Fix**: `[&_ng-icon]:shrink-0` on the `xl` button (`50b031c0`).
+**Prevention**: The layout spec now flags an icon narrower than it is tall.
+
+## [2026-12-05] e2e: A wrong-type fixture passes, because e2e is not type-checked
+
+**Problem**: A layout test showed "Reported broken undefined times" and passed.
+**Root Cause**: A `FaultIssue` was passed where a `TimelineIssue` is needed. Nothing runs `tsc` over
+`e2e/`.
+**Fix**: The fixture (`01be8de0`).
+**Prevention**: Type-check `e2e/` in the gate (suggested, not done).
+
+## [2026-12-05] e2e: A page clock past the fake token's expiry breaks signed-in reads
+
+**Problem**: A temporary spec saw a signed-in station page stall after a reload with the clock fixed.
+**Root Cause**: Reproduced with the clock more than 24 h ahead: Firebase tries to refresh the fake
+token, the request is blocked, and the authenticated board read fails.
+**Fix**: None needed in the app.
+**Prevention**: Keep a fixed clock at or before now in `loginAs` specs.
+
 ## [2026-12-05] station-faults: Trapped in a lift? was gone when the page could not load
 
 **Problem**: A unit page that was loading, or whose read failed, showed no safety link and no way

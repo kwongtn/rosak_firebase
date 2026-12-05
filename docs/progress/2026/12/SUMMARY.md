@@ -10,6 +10,7 @@
 - Station page review fixes: kept "Not sent" taps always stay visible, the trapped link survives a failed load, "Still broken?" from the backend's quiet days, a re-read after sign-in-then-send, no leftover rights from the previous viewer, a client key fallback for old in-app browsers, and the plate-number box.
 - Unit page (`/station/:id/unit/:assetId`): server-rendered identity, state and votes from the browser, a timeline of the issue's phases, earlier issues 20 at a time, and **History** on every station row.
 - Unit page review fixes: Trapped in a lift? stays when a page cannot load, a send still on its way no longer says "Not sent", focus stays on the unit when a control goes, and older issues, kept sends and class words behave on both lift pages.
+- Lift and escalator methodology, browser checks and layout (phase 1a): `/methodology` lists every rule with the backend's numbers, fault screens hold at 200% text and 320 px, the sheet respects reduced motion, Playwright covers the rider flows, and no test browser can reach the internet.
 
 ## Highlights
 
