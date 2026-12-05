@@ -748,6 +748,32 @@ describe("UnitPage: the state, read in the browser", () => {
     expect(textOf(h.byTestId("unit-gone-status"))).toBe("");
   });
 
+  it("leaves a gone unit to the open sheet, then to the page's message once it closes", async () => {
+    await open([unitPageStatus({ asset: LIFT })]);
+    h.byTestId("report-broken")!.focus();
+    await h.click(h.byTestId("report-broken"));
+    for (let i = 0; i < 20 && !h.byTestId("fault-sheet-title"); i++) await h.settle();
+    h.byTestId("sheet-send")!.focus();
+    await h.click(h.byTestId("sheet-send"));
+    h.expectOp("ReportAssetProblem").flush({
+      data: { reportAssetProblem: result({ outcome: null, error: "UNIT_GONE", entryId: null }) },
+    });
+    await h.settle();
+    h.expectOp("UnitBoard").flush({ data: unitBoardData([]) });
+    await h.settle();
+
+    const inSheet = h.byTestId("sheet-unit-gone")!;
+    expect(inSheet.contains(document.activeElement)).toBe(true);
+    expect(textOf(h.byTestId("unit-gone-status"))).toBe("");
+
+    const close = h.root().querySelector<HTMLElement>('[aria-label="Close"]')!;
+    close.focus();
+    await h.click(close);
+
+    expect(textOf(document.activeElement)).toBe("That unit is no longer listed.");
+    expect(h.byTestId("unit-not-listed")!.contains(document.activeElement)).toBe(true);
+  });
+
   it("announces the gone unit without moving focus the rider took elsewhere", async () => {
     await voteFindsTheUnitGone();
     h.byTestId("unit-back")!.focus();
