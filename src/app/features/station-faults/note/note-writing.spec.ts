@@ -240,6 +240,10 @@ describe("a note with a report (the report sheet)", () => {
     const form = sheetEl("add-note-form")!;
     expect(textOf(form)).toContain("Your note was not saved.");
     expect(form.querySelector("textarea")!.value).toBe("Doors stay shut");
+    // The send's answer comes first, then the note it did not save.
+    expect(
+      sheetEl("unit-status-line")!.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
 

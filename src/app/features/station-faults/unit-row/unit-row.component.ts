@@ -354,7 +354,6 @@ let nextId = 0;
                 Undo
               </button>
             }
-            <app-add-note [unit]="unit()" (done)="afterNote()" />
           }
         }
       }
@@ -420,6 +419,10 @@ let nextId = 0;
             </button>
           </div>
         }
+      }
+      <!-- After the answer: what a send did not save is read below what it came to. -->
+      @if (!question()) {
+        <app-add-note [unit]="unit()" (done)="afterNote()" />
       }
       @if (historyLink(); as link) {
         <a
