@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   NEW_UNIT_KEY,
+  newClientKey,
   pendingAt,
   withPending,
   withoutPending,
@@ -62,6 +63,19 @@ describe("pending sends", () => {
     ["a slot that does not match its entry", JSON.stringify({ u1: { "7/99": send() } })],
   ])("drops %s", (_, raw) => {
     expect(pendingAt(raw, "u1", "7")).toEqual([]);
+  });
+
+  it("builds a version 4 client key when crypto.randomUUID is missing", () => {
+    const v4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      const keys = Array.from({ length: 50 }, () => newClientKey());
+      expect(keys.every((key) => v4.test(key))).toBe(true);
+      expect(new Set(keys).size).toBe(50);
+    } finally {
+      Reflect.deleteProperty(crypto, "randomUUID");
+    }
+    expect(newClientKey()).toMatch(v4);
   });
 
   it("round-trips the input unchanged, so a retry reuses the client key", () => {

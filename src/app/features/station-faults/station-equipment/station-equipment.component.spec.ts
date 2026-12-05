@@ -415,6 +415,25 @@ describe("StationEquipmentComponent: a unit's row", () => {
     expect(textOf(inRow("a1", "unit-status-line"))).toBe("Sent. Your report is counted.");
   });
 
+  it("still sends from an old in-app browser without crypto.randomUUID", async () => {
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      await open([brokenLift()]);
+      await h.click(inRow("a1", "vote-broken"));
+      const sent = h.expectOp("ReportAssetProblem");
+      expect(sent.request.body.variables.input.clientKey).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      sent.flush({ data: { reportAssetProblem: result({ joinedExisting: true }) } });
+      await h.settle();
+      h.expectOp("StationBoard").flush({ data: board([brokenLift()]) });
+      await h.settle();
+    } finally {
+      // The own property hid the prototype's method; removing it brings the method back.
+      Reflect.deleteProperty(crypto, "randomUUID");
+    }
+  });
+
   it("says a new issue started when the shown issue had just closed", async () => {
     await open([brokenLift()]);
     await h.click(inRow("a1", "vote-broken"));

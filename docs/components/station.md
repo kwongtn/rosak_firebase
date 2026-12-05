@@ -102,7 +102,7 @@ What riders and moderators of this site report about the station's units (it is 
 
 **Send flow**
 
-1. The `clientKey` is made at the tap. A signed-out rider's tap calls `login()` inside the click (the popup needs it), then the send waits for the session. Vote and send buttons wait until Firebase knows the session, so a signed-in rider gets no popup.
+1. The `clientKey` is made at the tap (`newClientKey()`: `crypto.randomUUID`, or a v4 UUID from `crypto.getRandomValues` in browsers without it). A signed-out rider's tap calls `login()` inside the click (the popup needs it), then the send waits for the session. Vote and send buttons wait until Firebase knows the session, so a signed-in rider gets no popup.
 2. Before the request, the send is kept in `localStorage` (`rosak:asset-fault-pending:v1`), one per uid per station and unit (unlisted units share the key `new`). A result from the server, success or error code, removes it. Without a uid nothing is kept.
 3. No answer (network failure, 20 s timeout) or a refused GraphQL request: "Not sent: …" with **Retry** and **Discard**, restored after a reload for the same account, on a row that never collapses; a kept send for a unit that has gone keeps its own block with **Discard**. Another account, or a signed-out viewer, never sees or sends it. Nothing is resent automatically. Retry reuses the input and key; "It works now" asks its question again, and a "broken" tapped over an hour ago asks "Is it still broken?".
 4. Sign-in that ends without a user: "Not sent: you are not signed in.", **Try again** and **Copy link** (for in-app browsers).

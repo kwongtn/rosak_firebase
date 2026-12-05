@@ -45,6 +45,7 @@ import type { StationLineRef } from "./operator-contacts";
 import {
   NEW_UNIT_KEY,
   PENDING_SEND_KEY,
+  newClientKey,
   pendingAt,
   withPending,
   withoutPending,
@@ -241,7 +242,7 @@ export class FaultActionsService {
       ...(issue ? { issueId: issue.id } : {}),
       ...(extra.problem ? { problem: extra.problem } : {}),
       ...(extra.labelSeen ? { labelSeen: extra.labelSeen } : {}),
-      clientKey: crypto.randomUUID(),
+      clientKey: newClientKey(),
     };
     return this.draft("BROKEN", unit, input);
   }
@@ -253,7 +254,7 @@ export class FaultActionsService {
       assetId: unit.asset.id,
       ...(issue ? { issueId: issue.id } : {}),
       ...(issue && this.isModerator() ? { seenLastBrokenAt: issue.lastBrokenAt } : {}),
-      clientKey: crypto.randomUUID(),
+      clientKey: newClientKey(),
     };
     return this.draft("WORKS", unit, input);
   }
@@ -269,7 +270,7 @@ export class FaultActionsService {
         newUnit,
         ...(extra.problem ? { problem: extra.problem } : {}),
         ...(extra.labelSeen ? { labelSeen: extra.labelSeen } : {}),
-        clientKey: crypto.randomUUID(),
+        clientKey: newClientKey(),
       },
     };
   }
