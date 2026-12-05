@@ -1169,6 +1169,21 @@ describe("UnitPage: while ASSET_FAULTS is off, or not known", () => {
     expect(TestBed.inject(Title).getTitle()).toBe("MLPTF | Station");
   });
 
+  // The server wrote the unit's description, so there is nothing of the site's to put back.
+  it("leaves no unit in the description when switched off after a server render", async () => {
+    const written =
+      "Lift KJ: Ticket level to platform 2 at Pasar Seni station: what riders report about it, and its history.";
+    document.head.querySelectorAll('meta[name="description"]').forEach((tag) => tag.remove());
+    document.head.insertAdjacentHTML("beforeend", `<meta name="description" content="${written}">`);
+
+    await open([brokenLift()], [], { assetRules: { ...RULES, enabled: false } });
+    h.expectOp("AssetFlag").flush(flagAnswer(false));
+    await h.settle();
+
+    const left = TestBed.inject(Meta).getTag('name="description"')?.content ?? "";
+    expect(left).not.toContain("Lift");
+  });
+
   // Cached HTML, or a flag switched off while the page is open: the board knows first.
   it("reads the flag again when the board says reporting is off", async () => {
     await open([brokenLift()], [], { assetRules: { ...RULES, enabled: false } });

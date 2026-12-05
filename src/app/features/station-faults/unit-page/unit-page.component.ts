@@ -586,7 +586,10 @@ export class UnitPage {
       this.meta.updateTag({ property: "og:description", content: description });
       onCleanup(() => {
         this.title.setTitle(routeTitle);
-        if (siteDescription !== undefined) {
+        // After a server render the tag already named this unit: there is nothing to put back.
+        if (siteDescription === description) {
+          this.meta.removeTag('name="description"');
+        } else if (siteDescription !== undefined) {
           this.meta.updateTag({ name: "description", content: siteDescription });
         }
         this.meta.removeTag('property="og:title"');
