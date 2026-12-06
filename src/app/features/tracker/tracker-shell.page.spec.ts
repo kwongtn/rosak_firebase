@@ -31,10 +31,13 @@ describe("TrackerShellPage map load", () => {
   const handleError = vi.fn();
   /** The applied stops layers, by key. */
   const stopsLayers = signal<Record<string, unknown>>({});
+  /** The applied realtime layers, by key. */
+  const realtimeLayers = signal<Record<string, unknown>>({});
   let fixture: ComponentFixture<TrackerShellPage>;
 
   const skeleton = () => fixture.debugElement.query(By.css("app-tracker-map-skeleton"));
   const errorBox = () => fixture.debugElement.query(By.css("app-error-box"));
+  const dataGovCredit = () => fixture.debugElement.query(By.css('[data-testid="data-gov-credit"]'));
 
   async function renderChunkFailure(): Promise<void> {
     const [block] = await fixture.getDeferBlocks();
@@ -50,11 +53,15 @@ describe("TrackerShellPage map load", () => {
     reloadForNewVersion.mockClear();
     handleError.mockClear();
     stopsLayers.set({});
+    realtimeLayers.set({});
     await TestBed.configureTestingModule({
       imports: [TrackerShellPage],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: GtfsRealtimeService, useValue: { resumeAll: vi.fn(), pauseAll: vi.fn() } },
+        {
+          provide: GtfsRealtimeService,
+          useValue: { resumeAll: vi.fn(), pauseAll: vi.fn(), sources: realtimeLayers },
+        },
         { provide: GtfsStaticService, useValue: { sources: stopsLayers } },
         { provide: NewVersionService, useValue: { reloadForNewVersion } },
         { provide: ErrorHandler, useValue: { handleError } },
@@ -70,17 +77,19 @@ describe("TrackerShellPage map load", () => {
     fixture.detectChanges();
   }, 90_000);
 
-  it("credits data.gov.my over the map while a stops layer is on, and only then", async () => {
-    const credit = () => fixture.debugElement.query(By.css('[data-testid="stops-credit"]'));
-    expect(credit()).toBeNull();
+  it.each([
+    ["stops", stopsLayers],
+    ["realtime", realtimeLayers],
+  ])("credits data.gov.my while a %s layer is on, and only then", async (_, layers) => {
+    expect(dataGovCredit()).toBeNull();
 
-    stopsLayers.set({ "rapid-rail-kl": {} });
+    layers.set({ "rapid-rail-kl": {} });
     await fixture.whenStable();
-    expect(credit().nativeElement.textContent.replace(/\s+/g, " ")).toContain(
-      "Stop positions: data.gov.my",
+    expect(dataGovCredit().nativeElement.textContent.replace(/\s+/g, " ")).toContain(
+      "Transit data: data.gov.my",
     );
     expect(
-      credit()
+      dataGovCredit()
         .queryAll(By.css("a"))
         .map((link) => link.nativeElement.getAttribute("href")),
     ).toEqual([
@@ -88,9 +97,21 @@ describe("TrackerShellPage map load", () => {
       "https://creativecommons.org/licenses/by/4.0/",
     ]);
 
-    stopsLayers.set({});
+    layers.set({});
     await fixture.whenStable();
-    expect(credit()).toBeNull();
+    expect(dataGovCredit()).toBeNull();
+  });
+
+  it("credits data.gov.my once in the credits box while stops and realtime layers are both on", async () => {
+    stopsLayers.set({ ktmb: {} });
+    realtimeLayers.set({ ktmb: {} });
+    await fixture.whenStable();
+
+    // The box is placed twice: in the desktop corner and in the layer sheet's slot.
+    const boxes = fixture.debugElement.queryAll(By.css('[data-testid="map-credits"]'));
+    expect(
+      boxes.map((box) => box.queryAll(By.css('[data-testid="data-gov-credit"]')).length),
+    ).toEqual([1, 1]);
   });
 
   it("credits OpenStreetMap on the map, whose data it draws, and not where the map failed", async () => {

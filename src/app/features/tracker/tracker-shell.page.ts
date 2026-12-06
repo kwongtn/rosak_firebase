@@ -13,13 +13,13 @@ import {
 import { NewVersionService } from "../../core/version/new-version.service";
 import { OsmCredit } from "../../domain-ui/osm-credit/osm-credit";
 import { ErrorBoxComponent } from "../../ui/error-box/error-box";
+import { DataGovCreditComponent } from "./data-gov-credit/data-gov-credit.component";
 import { GtfsRealtimeService } from "./data/gtfs-realtime.service";
 import { GtfsStaticService } from "./data/gtfs-static.service";
 import { TrackerMapComponent } from "./map/tracker-map.component";
 import { TrackerMapSkeletonComponent } from "./map/tracker-map-skeleton.component";
 import { StatusCardComponent } from "./status-card/status-card.component";
 import { MobileLayerSheetComponent } from "./status-card/mobile-layer-sheet.component";
-import { StopsCreditComponent } from "./stops-credit/stops-credit.component";
 import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.component";
 
 /**
@@ -45,7 +45,7 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
     ErrorBoxComponent,
     NgTemplateOutlet,
     OsmCredit,
-    StopsCreditComponent,
+    DataGovCreditComponent,
   ],
   template: `
     <div class="relative h-screen w-screen overflow-hidden">
@@ -85,17 +85,18 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
         </div>
       }
       <!-- Licence duties, shown on the map itself because the map library draws no attribution:
-           the base map and the railway line are OpenStreetMap data, and the stops are
-           data.gov.my's (while any stops layer is on). From sm: up the box sits above the map
-           library's logo; below sm: the layer sheet holds it above its bar, whose height varies. -->
+           the base map and the railway line are OpenStreetMap data, and the stops and the vehicles
+           are data.gov.my's (while any stops or realtime layer is on). From sm: up the box sits
+           above the map library's logo; below sm: the layer sheet holds it above its bar, whose
+           height varies. -->
       <ng-template #mapCredits>
         <div
           class="bg-background/90 pointer-events-auto inline-flex max-w-full flex-col items-start rounded-md px-2 py-1"
           data-testid="map-credits"
         >
           <osm-credit />
-          @if (stopsShown()) {
-            <app-stops-credit />
+          @if (dataGovShown()) {
+            <app-data-gov-credit />
           }
         </div>
       </ng-template>
@@ -129,8 +130,12 @@ export class TrackerShellPage implements OnDestroy {
    * is the one signal a template has for that (a defer block has no error output). */
   protected readonly loadError = viewChild<ElementRef<HTMLElement>>("loadError");
 
-  /** Whether any stops layer is on. */
-  protected readonly stopsShown = computed(() => Object.keys(this.gtfsStatic.sources()).length > 0);
+  /** Whether any data.gov.my layer is on: a stops layer or a realtime vehicle feed. */
+  protected readonly dataGovShown = computed(
+    () =>
+      Object.keys(this.gtfsStatic.sources()).length > 0 ||
+      Object.keys(this.gtfsRealtime.sources()).length > 0,
+  );
 
   /** GtfsRealtimeService is root-provided — it (and its RtSources) outlive this component
    * across navigations. Resuming here (a no-op the very first time, since nothing's applied

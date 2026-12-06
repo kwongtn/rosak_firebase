@@ -319,19 +319,38 @@ describe("TrackerInfoPanelComponent with a large layer", () => {
     vi.unstubAllGlobals();
   });
 
+  const dataGovCredit = () => element().querySelector('[data-testid="data-gov-credit"]');
+
   it("credits data.gov.my for the stop positions in each view of a stops layer", async () => {
     await openStops(range(3));
-    const credit = () => element().querySelector('[data-testid="stops-credit"]');
-    expect(credit()?.textContent?.replace(/\s+/g, " ")).toContain("CC BY 4.0");
+    expect(dataGovCredit()?.textContent?.replace(/\s+/g, " ")).toContain("CC BY 4.0");
 
     await show("table");
-    expect(credit()).not.toBeNull();
+    expect(dataGovCredit()).not.toBeNull();
     await show("json");
-    expect(credit()).not.toBeNull();
+    expect(dataGovCredit()).not.toBeNull();
+  });
+
+  it("credits data.gov.my for the vehicle positions in each view of a realtime layer", async () => {
+    await openStops(range(3));
+    fixture.componentRef.setInput("kind", "realtime");
+    fixture.componentRef.setInput("sourceKey", "ktmb");
+    await fixture.whenStable();
+    expect(dataGovCredit()?.textContent?.replace(/\s+/g, " ")).toContain("CC BY 4.0");
+
+    await show("table");
+    expect(dataGovCredit()).not.toBeNull();
+    await show("json");
+    expect(dataGovCredit()).not.toBeNull();
+  });
+
+  it("does not credit data.gov.my for the railway overlay, which is OpenStreetMap's", async () => {
+    await openStops(range(3));
+    expect(dataGovCredit()).not.toBeNull();
 
     fixture.componentRef.setInput("kind", "railway");
     await fixture.whenStable();
-    expect(credit()).toBeNull();
+    expect(dataGovCredit()).toBeNull();
   });
 
   it("renders the table a page of 100 rows at a time", async () => {

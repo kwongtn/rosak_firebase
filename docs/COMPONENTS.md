@@ -862,7 +862,7 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
     (root), the `@antv/l7-*` packages (never the `@antv/l7` barrel, which bundles MapLibre GL too),
     Firebase Storage, `/api/gtfs-proxy`. Server-rendered, with the map in an `@defer` block. The
     map draws no attribution control, so the page credits OpenStreetMap (the base map and the
-    railway line) and, while a stops layer is on, data.gov.my (CC BY 4.0), over the map.
+    railway line) and, while a stops or realtime layer is on, data.gov.my (CC BY 4.0), over the map.
   - Extend: `layer-config.ts` checkbox catalogs (data-only new-feed addition); the `InfoPanelKind`
     union; the draft/applied/undo signal-triplet contract in `LayerSelectionService`.
 

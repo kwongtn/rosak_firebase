@@ -192,7 +192,7 @@ test("a stops layer credits data.gov.my for its positions, on the map and in its
 }) => {
   await stubStopsAndMap(page);
   await page.goto("/tracker");
-  const credit = page.getByTestId("stops-credit").filter({ visible: true });
+  const credit = page.getByTestId("data-gov-credit").filter({ visible: true });
   await expect(credit).toHaveCount(0);
 
   const card = page.locator("app-status-card");
@@ -204,7 +204,7 @@ test("a stops layer credits data.gov.my for its positions, on the map and in its
     .click();
   await page.getByRole("button", { name: "Apply" }).click();
 
-  await expect(credit).toContainText("Stop positions: data.gov.my");
+  await expect(credit).toContainText("Transit data: data.gov.my");
   await expect(credit.getByRole("link", { name: /^CC BY 4\.0/ })).toHaveAttribute(
     "href",
     "https://creativecommons.org/licenses/by/4.0/",
@@ -216,7 +216,40 @@ test("a stops layer credits data.gov.my for its positions, on the map and in its
   }
   await card.getByRole("button", { name: "KTMB — layer info" }).click();
   await expect(
-    page.getByRole("dialog", { name: "KTMB" }).getByTestId("stops-credit"),
+    page.getByRole("dialog", { name: "KTMB" }).getByTestId("data-gov-credit"),
+  ).toBeVisible();
+});
+
+test("a realtime layer credits data.gov.my for its vehicles, on the map and in its panel", async ({
+  page,
+}) => {
+  await page.route(KTMB_FEED, (route) =>
+    route.fulfill({ contentType: "application/x-protobuf", headers: CORS, body: vehicleFeed() }),
+  );
+  await page.route("https://api.mapbox.com/**", (route) =>
+    route.fulfill({ json: { version: 8, sources: {}, layers: [] }, headers: CORS }),
+  );
+  await page.goto("/tracker");
+  const credit = page.getByTestId("data-gov-credit").filter({ visible: true });
+  await expect(credit).toHaveCount(0);
+
+  const card = page.locator("app-status-card");
+  await card
+    .locator("label")
+    .filter({ hasText: /^KTMB$/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Apply" }).click();
+
+  await expect(credit).toContainText("Transit data: data.gov.my");
+  await expect(credit.getByRole("link", { name: /^CC BY 4\.0/ })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
+
+  await card.getByRole("button", { name: "KTMB — feed info" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "KTMB" }).getByTestId("data-gov-credit"),
   ).toBeVisible();
 });
 
@@ -238,31 +271,45 @@ for (const width of [1280, 390]) {
   });
 }
 
-test("at 320px with 200% text, both map credits stay clear of the layer sheet's bar", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await stubStopsAndMap(page);
-  await page.goto("/tracker");
+for (const layer of ["stops", "realtime"] as const) {
+  test(`at 320px with 200% text, both map credits stay clear of the layer sheet's bar with a ${layer} layer on`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.route(KTMB_FEED, (route) =>
+      route.fulfill({ contentType: "application/x-protobuf", headers: CORS, body: vehicleFeed() }),
+    );
+    await stubStopsAndMap(page);
+    await page.goto("/tracker");
 
-  await page.getByRole("button", { name: /^Layers/ }).click();
-  const stops = page.locator("app-mobile-layer-sheet details").filter({ hasText: "Stops layer" });
-  await stops.locator("summary").click();
-  await stops
-    .locator("label")
-    .filter({ hasText: /^KTMB$/ })
-    .click();
-  await page.getByRole("button", { name: "Apply" }).click();
-  const bar = page.locator("app-mobile-layer-sheet button[aria-expanded]");
-  await bar.click();
-  // Two chips (route and stops) on a bar this narrow wrap onto two rows at this text size.
-  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+    await page.getByRole("button", { name: /^Layers/ }).click();
+    const sheet = page.locator("app-mobile-layer-sheet");
+    if (layer === "stops") {
+      const stops = sheet.locator("details").filter({ hasText: "Stops layer" });
+      await stops.locator("summary").click();
+      await stops
+        .locator("label")
+        .filter({ hasText: /^KTMB$/ })
+        .click();
+    } else {
+      await sheet
+        .locator("label")
+        .filter({ hasText: /^KTMB$/ })
+        .first()
+        .click();
+    }
+    await page.getByRole("button", { name: "Apply" }).click();
+    const bar = sheet.locator("button[aria-expanded]");
+    await bar.click();
+    // Two chips (route and the layer) on a bar this narrow wrap onto two rows at this text size.
+    await page.addStyleTag({ content: "html { font-size: 200% !important }" });
 
-  const credits = page.getByTestId("map-credits").filter({ visible: true });
-  await expect(credits.getByTestId("stops-credit")).toBeVisible();
-  const box = (await credits.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
-});
+    const credits = page.getByTestId("map-credits").filter({ visible: true });
+    await expect(credits.getByTestId("data-gov-credit")).toBeVisible();
+    const box = (await credits.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+  });
+}
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 412, height: 839 } });

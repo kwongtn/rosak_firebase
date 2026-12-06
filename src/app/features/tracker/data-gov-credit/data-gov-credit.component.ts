@@ -1,14 +1,15 @@
 import { Component } from "@angular/core";
 
 /**
- * Stop positions, rail stations among them, are data.gov.my's GTFS static feeds (CC BY 4.0): the
- * credit shows wherever they do.
+ * Stop positions, rail stations among them, are data.gov.my's GTFS static feeds and vehicle
+ * positions its GTFS Realtime feeds, all licensed CC BY 4.0: the credit shows wherever a layer of
+ * either does.
  */
 @Component({
-  selector: "app-stops-credit",
+  selector: "app-data-gov-credit",
   template: `
-    <p class="text-muted-foreground text-xs" data-testid="stops-credit">
-      Stop positions:
+    <p class="text-muted-foreground text-xs" data-testid="data-gov-credit">
+      Transit data:
       <a
         href="https://developer.data.gov.my/realtime-api/gtfs-static"
         target="_blank"
@@ -26,4 +27,4 @@ import { Component } from "@angular/core";
     </p>
   `,
 })
-export class StopsCreditComponent {}
+export class DataGovCreditComponent {}

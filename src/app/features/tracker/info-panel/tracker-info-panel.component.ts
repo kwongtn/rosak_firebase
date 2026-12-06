@@ -21,11 +21,11 @@ import { HlmIconButton } from "../../../ui/icon-button/icon-button";
 import { HlmInput } from "../../../ui/input/input";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../../ui/sheet/sheet";
 import { ToastService } from "../../../ui/toast/toast.service";
+import { DataGovCreditComponent } from "../data-gov-credit/data-gov-credit.component";
 import { GtfsRealtimeService } from "../data/gtfs-realtime.service";
 import { GtfsStaticService } from "../data/gtfs-static.service";
 import { LayerSelectionService } from "../data/layer-selection.service";
 import { IFeedEntity } from "../data/types";
-import { StopsCreditComponent } from "../stops-credit/stops-credit.component";
 
 export type InfoPanelKind = "realtime" | "stops" | "railway";
 
@@ -110,7 +110,7 @@ function highlightJson(json: string): string {
     HlmButton,
     HlmIconButton,
     HlmInput,
-    StopsCreditComponent,
+    DataGovCreditComponent,
   ],
   template: `
     <hlm-sheet
@@ -283,8 +283,8 @@ function highlightJson(json: string): string {
           }
         </div>
 
-        @if (kind() === "stops") {
-          <app-stops-credit class="mb-3 block" />
+        @if (kind() === "stops" || kind() === "realtime") {
+          <app-data-gov-credit class="mb-3 block" />
         }
 
         @if (view() === "overview") {
