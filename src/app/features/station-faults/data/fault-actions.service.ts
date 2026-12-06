@@ -410,14 +410,15 @@ export class FaultActionsService {
   }
 
   /** "It works now", built at the tap. A moderator's carries `seen`, the `lastBrokenAt` on screen
-   *  when the question was asked (spec 7.10), else the unit's own. `note` is for a team-marked
-   *  unit's box, which moderators alone read. */
+   *  when the question was asked (spec 7.10), and nothing in its place: with no `seen` the server
+   *  answers `CHANGED`, so an issue the question was not about is never closed. `note` is for a
+   *  team-marked unit's box, which moderators alone read. */
   worksDraft(unit: UnitStatus, note?: string, seen?: string): SendDraft {
     const issue = openIssue(unit);
     const input: ReportAssetWorkingInput = {
       assetId: unit.asset.id,
       ...(issue ? { issueId: issue.id } : {}),
-      ...(issue && this.isModerator() ? { seenLastBrokenAt: seen ?? issue.lastBrokenAt } : {}),
+      ...(issue && seen && this.isModerator() ? { seenLastBrokenAt: seen } : {}),
       ...(note ? { note } : {}),
       clientKey: newClientKey(),
     };

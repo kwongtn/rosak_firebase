@@ -707,6 +707,34 @@ describe("StationEquipmentComponent: a unit's row", () => {
     await h.settle();
   });
 
+  it("a moderator's 'It works now' carries no lastBrokenAt for an issue it was not asked about", async () => {
+    const marked = { code: "TEAM_MAINTENANCE", teamMarkedAt: "2026-12-01T10:00:00" } as const;
+    const markedLift = brokenLift({ ...marked, openIssues: [] });
+    await open([markedLift], { canModerateAssets: true });
+    await h.click(inRow("a1", "vote-works"));
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    h.expectOp("StationBoard").flush({
+      data: board([brokenLift(marked)], { canModerateAssets: true }),
+    });
+    await h.settle();
+    await h.click(inRow("a1", "works-yes"));
+
+    const sent = h.expectOp("ReportAssetWorking");
+    expect(sent.request.body.variables.input).toMatchObject({ assetId: "a1", issueId: "i1" });
+    expect(sent.request.body.variables.input).not.toHaveProperty("seenLastBrokenAt");
+    sent.flush({
+      data: { reportAssetWorking: result({ outcome: null, error: "CHANGED", entryId: null }) },
+    });
+    await h.settle();
+    h.expectOp("StationBoard").flush({
+      data: board([brokenLift(marked)], { canModerateAssets: true }),
+    });
+    await h.settle();
+    expect(textOf(inRow("a1", "unit-status-line"))).toBe("This changed. Check again.");
+  });
+
   it("keeps a send that got no answer as 'Not sent', and Retry reuses its key", async () => {
     await open([brokenLift()]);
     await h.click(inRow("a1", "vote-broken"));

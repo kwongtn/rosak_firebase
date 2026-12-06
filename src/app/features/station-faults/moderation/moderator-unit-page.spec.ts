@@ -182,6 +182,26 @@ describe("the unit's buttons for a moderator", () => {
     expect(statusLine()).toBe("This changed. Check again.");
   });
 
+  it("closes nothing it did not ask about: an issue that arrives under the question gets no lastBrokenAt", async () => {
+    const marked = { code: "TEAM_MAINTENANCE", teamMarkedAt: "2026-12-01T10:00:00" } as const;
+    await open([quietLift({ ...marked, viewerCanSayWorks: true })]);
+    await click("vote-works");
+
+    // A "broken" lands while the question is open: the moderator was never asked about it.
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    await reread([brokenLift(marked)]);
+    await click("works-yes");
+
+    const sent = await answered("ReportAssetWorking", {
+      reportAssetWorking: result({ outcome: null, error: "CHANGED", entryId: null }),
+    });
+    expect(sent["input"]).toMatchObject({ assetId: "42", issueId: "i1" });
+    expect(sent["input"]).not.toHaveProperty("seenLastBrokenAt");
+    await reread([brokenLift(marked)]);
+    expect(statusLine()).toBe("This changed. Check again.");
+  });
+
   it("says a checked fix is recorded, and its Undo names it", async () => {
     await open([brokenLift()]);
     await click("vote-works");

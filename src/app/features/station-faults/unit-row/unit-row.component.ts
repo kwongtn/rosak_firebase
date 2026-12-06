@@ -675,9 +675,12 @@ export class UnitRowComponent {
   }
 
   protected onWorks(): void {
-    if (this.canSayWorks()) {
-      this.ask({ kind: "works", retry: null, seen: this.issue()?.lastBrokenAt });
-    }
+    if (this.canSayWorks()) this.ask(this.worksNow());
+  }
+
+  /** A showing of the "works" question: what it is about is captured as it appears. */
+  private worksNow(): Question {
+    return { kind: "works", retry: null, seen: this.issue()?.lastBrokenAt };
   }
 
   protected confirmWorks(withNote = true): void {
@@ -762,7 +765,7 @@ export class UnitRowComponent {
       // A team mark's note was refused: ask again, with the text still in its box.
       const refused = result?.error === "NOTE_REJECTED" || result?.error === "NOTE_HELD";
       if (refused && kind === "WORKS" && this.teamMarked()) {
-        this.question.set({ kind: "works", retry: null });
+        this.question.set(this.worksNow());
       }
       this.afterNote();
     });
