@@ -465,6 +465,11 @@ export class UnitRowComponent {
   protected readonly text = FAULT_TEXT;
   protected readonly action = ACTION;
 
+  constructor() {
+    // A question left unanswered (the sheet moved on) keeps its text, as "No, go back" does.
+    this.destroyRef.onDestroy(() => this.keepLostNote());
+  }
+
   private readonly n = nextId++;
   protected readonly ids = {
     name: `unit-${this.n}-name`,

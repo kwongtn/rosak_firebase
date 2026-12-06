@@ -525,6 +525,19 @@ describe("a note for moderators that the claim can no longer take", () => {
     h.http.expectNone(() => true);
   });
 
+  it("is still shown on the unit's row when the sheet leaves the question unanswered", async () => {
+    await open();
+    await openSheetOn("a3");
+    const inSheet = (testId: string): HTMLElement | null =>
+      sheetEl("sheet-unit")!.querySelector(`[data-testid="unit-row"] [data-testid="${testId}"]`);
+    await h.click(inSheet("vote-works"));
+    await type(inSheet("note-input"), "Saw it running");
+    await reread(markedAndBroken);
+    await h.click(sheetEl("sheet-back"));
+
+    expectKept();
+  });
+
   it("does not hold back a claim with nothing typed", async () => {
     await open();
     await h.click(inRow("a3", "vote-works"));
