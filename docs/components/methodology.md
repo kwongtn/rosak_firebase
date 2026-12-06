@@ -12,7 +12,7 @@
   (after `gdpr`, title `"MLPTF | Methodology"`) with `RenderMode.Server` in
   `src/app/app.routes.server.ts`, so the whole method is in the initial HTML for crawlers and link
   previews. The copy is code, not Firestore. The one backend read is the lift and escalator
-  thresholds (below).
+  thresholds and flag (below).
 
 ### The registry (one registry, two readers)
 
@@ -30,8 +30,9 @@ Under `src/app/core/methodology/`:
 - `methodology-render.util.ts`: `renderMethodologyCopy()`, `methodologyTokenValues()`, `metricDoc(id)`,
   `metricTooltip(id)`, `section(id)`, `isReviewStale(lastReviewed, now?)`.
 - `asset-rules.queries.ts` and `asset-rule-tokens.util.ts`: `ASSET_RULES_QUERY` (`assetRules`, the
-  16 lift and escalator thresholds riders see) and `assetRuleTokens(rules)`, which turns one answer
-  into `{{assetRules.<field>}}` values with their units ("1 day", "2 riders").
+  lift and escalator thresholds riders see, plus `enabled`, which is no threshold) and
+  `assetRuleTokens(rules)`, which turns one answer into `{{assetRules.<field>}}` values with their
+  units ("1 day", "2 riders").
 
 ### Backend-owned numbers: the `equipment` section
 
@@ -41,6 +42,11 @@ A section with `backendValues: true` takes its numbers from the backend, never f
 values into each section as `values`. Until they arrive the section lists no definition, and the page
 projects "Loading the current numbers…", or a retry banner after a failure, into it. A landed section
 (`inProgress: false`) lists every definition in full (`<dl>`), not as popovers.
+
+While `assetRules.enabled` is true the `equipment` section also ends with the open-data download
+(`<open-data-download />`, projected by the page: link, ODbL line and OpenStreetMap credit; see
+`station.md`). Its metric `equipment.open-data` says what the file holds and carries no licence or
+attribution text.
 
 Metrics `equipment.states`, `equipment.tally` and `equipment.closed-shown` are also read by popovers
 on the station, unit and finder pages, which pass no backend values: their `summary` holds no token, and the registry spec checks
@@ -134,7 +140,7 @@ deliberately not built: there is no `onSnapshot`, no editor, and the page stays
 
 - **`MethodologyPage`** (`features/methodology/methodology.page.ts`): no inputs or outputs. Exposes
   `sections = METHODOLOGY_SECTIONS` to its template, reads `ASSET_RULES_QUERY` (`rules`,
-  `assetValues`) and sets `<meta name="description">` in the
+  `assetValues`, `openData`) and sets `<meta name="description">` in the
   constructor (`inject(Meta).updateTag(...)`). Renders `<app-nav>`, `<h1>How this is counted</h1>`, an
   inline `<app-disclaimer-note>`, one `<app-methodology-section>` per section, a footer
   `<app-disclaimer-note>`, and `<app-footer>`.
@@ -177,7 +183,8 @@ deliberately not built: there is no `onSnapshot`, no editor, and the page stays
 - **Specs:** `methodology.page.spec.ts` and `methodology-section.component.spec.ts`;
   `methodology.content.spec.ts` (the registry, and that no `equipment` copy types a number);
   `asset-rule-tokens.util.spec.ts`; `testing/asset-thresholds.ts` is a sample whose numbers differ
-  from the backend's on purpose; `e2e/station-ssr.spec.ts` checks the server HTML holds them.
+  from the backend's on purpose; `e2e/station-ssr.spec.ts` checks the server HTML holds them, and
+  the download only while reporting is on.
 
 ## ⚙️ Internal State & Logic
 
@@ -226,8 +233,10 @@ deliberately not built: there is no `onSnapshot`, no editor, and the page stays
   `MetricDoc`.
 - **Wire the `sources` section to the backend:** when DATA_PROVENANCE.md's public `dataSources` query
   lands, read it via `graphqlResource()` and render provider, license, sourceUrl and coverage from it.
-  The section then drops its in-progress state. Never hardcode a license string. Not wired yet; only
-  a comment in `methodology.page.ts` mentions it.
+  The section then drops its in-progress state. Never hardcode a license string: the one exception is
+  the site's own download licence in `open-data-download`, which a spec keeps out of the registry
+  and out of every other part of this page. Not wired yet; only a comment in `methodology.page.ts`
+  mentions it.
 - **New `InfoPopover` consumer:** compose `app-info-popover`; don't re-implement hover, tap, Escape or
   outside-click handling. Projected trigger content sits inside a `<button>`, so keep it to a short
   label: a heading goes beside an icon-only popover (the home hero's `h1` does), and panel extras go

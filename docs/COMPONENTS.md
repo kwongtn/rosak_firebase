@@ -43,10 +43,16 @@ integrations — most features use one; several straddle two:
 └────────────────────────────────┘   no GraphQL equivalent exists yet)
 ```
 
+The backend also serves `operation/equipment.csv`, the open-data download of the lifts and
+escalators (public, off while `ASSET_FAULTS` is off, no CORS headers). The web only links to it, from
+`/station` and `/methodology` (`domain-ui/open-data-download`, built on `environment.backendUrl` like
+the other REST calls), and never `fetch()`es it.
+
 **Cross-cutting UI layers** used by nearly every feature: `src/app/ui/*` (Spartan/Helm primitives —
 button, badge, skeleton, sheet, table, toast…, plus `app-avatar` and `app-external-link-icon`),
 `src/app/domain-ui/*` (status badges, activity heatmap — thin wrappers over the shared enums in
-`core/graphql/types.ts`), and `src/app/shell/*` (page chrome: `AppNavComponent`,
+`core/graphql/types.ts` — and the licence pieces: `osm-credit`, "© OpenStreetMap contributors", and
+`open-data-download`, the equipment CSV link with its licence), and `src/app/shell/*` (page chrome: `AppNavComponent`,
 `AppFooterComponent`, account panel, compact nav, offline strip). `shell/nav-config.ts` holds the
 one `NAV_LINKS` module list (the compact nav renders it minus the active module) and the one
 `CONSOLE_LINKS` list; the logo (`<svg app-brand-logo>`), the "Report a bug" button
@@ -840,7 +846,8 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
     `NotFoundPage`, home's incident and passenger-status utils, spotting's `humanizeSince`, the
     methodology registry (`incidents.station`, `station.reports`, `equipment.states`,
     `equipment.tally`, `equipment.closed-shown`). `station-faults` adds `GraphQLClient`, `AuthService`, `core/time` and the
-    `ui` sheet.
+    `ui` sheet, and the domain-ui `osm-credit` (shown wherever a unit from OpenStreetMap is) and
+    `open-data-download`.
   - Extend: `data/station.queries.ts` (one server read whose only variable is the route's id;
     `stationReportsRequest` for the per-line reports), `data/station-reports.util.ts`
     (`stationTaggedReports`, the swap point for a backend station filter on reports);
@@ -851,7 +858,9 @@ dependencies; "Extend" is the primary extension point. Full detail is in each li
   GTFS-static stops + railway overlay, with opt-in layers via a draft/Apply flow.
   - Deps: `GtfsRealtimeService`/`GtfsStaticService`/`LayerSelectionService`/`GeojsonStorageService`
     (root), the `@antv/l7-*` packages (never the `@antv/l7` barrel, which bundles MapLibre GL too),
-    Firebase Storage, `/api/gtfs-proxy`. Server-rendered, with the map in an `@defer` block.
+    Firebase Storage, `/api/gtfs-proxy`. Server-rendered, with the map in an `@defer` block. The
+    map draws no attribution control, so the page credits OpenStreetMap (the base map and the
+    railway line) and, while a stops layer is on, data.gov.my (CC BY 4.0), over the map.
   - Extend: `layer-config.ts` checkbox catalogs (data-only new-feed addition); the `InfoPanelKind`
     union; the draft/applied/undo signal-triplet contract in `LayerSelectionService`.
 
