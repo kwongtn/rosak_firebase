@@ -180,6 +180,17 @@ describe("Flag", () => {
     expect(variables("FlagAssetNote")).toEqual({ entryId: "r:theirs", reason: "SPAM" });
   });
 
+  it("sends one flag for a second tap while the first is on its way", async () => {
+    await open([theirs]);
+    await h.click(inNote(0, "flag-note"));
+    await choose(0, "Spam");
+    await h.click(inNote(0, "send-flag"));
+    await h.click(inNote(0, "send-flag"));
+
+    // `expectOp` fails on a second request.
+    expect(variables("FlagAssetNote")).toEqual({ entryId: "r:theirs", reason: "SPAM" });
+  });
+
   it("words the answer, takes its button away and reads the board again", async () => {
     await open([theirs]);
     await h.click(inNote(0, "flag-note"));
@@ -311,6 +322,15 @@ describe("Remove my note", () => {
 
     await h.click(inNote(0, "remove-note"));
     await h.click(inNote(0, "confirm-remove"));
+    expect(variables("RemoveMyAssetNote")).toEqual({ entryId: "r:mine" });
+  });
+
+  it("sends one removal for a second tap on 'Yes, remove it'", async () => {
+    await open([mine]);
+    await h.click(inNote(0, "remove-note"));
+    await h.click(inNote(0, "confirm-remove"));
+    await h.click(inNote(0, "confirm-remove"));
+
     expect(variables("RemoveMyAssetNote")).toEqual({ entryId: "r:mine" });
   });
 

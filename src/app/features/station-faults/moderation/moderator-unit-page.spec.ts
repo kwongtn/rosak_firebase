@@ -571,6 +571,29 @@ describe("More: Same as…", () => {
   });
 });
 
+describe("More, while an action is on its way", () => {
+  it("sends it once for a second tap, and opens no other question", async () => {
+    await open([
+      brokenLift({ asset: RIDER_LIFT, openIssues: [timelineIssue({ needsReview: true })] }),
+    ]);
+    await click("mod-more");
+    await click("mod-verify");
+
+    await click("mod-verify");
+    await click("mod-review");
+    await click("mod-dismiss");
+    expect(one("mod-question")).toBeNull();
+    await click("mod-merge");
+    expect(one("mod-question")).toBeNull();
+
+    // `expectOp` fails on a second request, and `verify` after each test on any other.
+    expect(h.expectOp("ModerateUnit").request.body.variables.input).toEqual({
+      assetId: "42",
+      verify: true,
+    });
+  });
+});
+
 describe("refusals: said plainly, and the controls go", () => {
   async function dismiss(): Promise<void> {
     await open([brokenLift()]);
@@ -658,6 +681,18 @@ describe("a note on the timeline", () => {
     // The words already on screen, which the buttons act on.
     expect(describedBy("mod-hide-note")).toBe("The door does not close.");
     expect(describedBy("mod-keep-note")).toBe("The door does not close.");
+  });
+
+  it("sends one decision for a second tap while the first is on its way", async () => {
+    await openNoted();
+    await click("mod-hide-note");
+    await click("mod-hide-note");
+
+    // `expectOp` fails on a second request.
+    expect(h.expectOp("ModerateEntry").request.body.variables.input).toEqual({
+      entryId: "r:n1",
+      hideNote: true,
+    });
   });
 
   it("hides a note", async () => {
