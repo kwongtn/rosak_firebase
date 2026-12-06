@@ -196,15 +196,25 @@ let nextId = 0;
                   [attr.aria-labelledby]="id + '-question'"
                   class="flex flex-col gap-3"
                 >
+                  <!-- With the picked row's own lines: names alike are common. -->
                   <p
                     #questionLine
                     [id]="id + '-question'"
                     tabindex="-1"
-                    class="text-base font-medium outline-none"
+                    class="text-base font-medium wrap-anywhere outline-none"
                     data-testid="mod-question"
                   >
                     Keep {{ name(target()!) }} and remove this entry? Its reports move there. This
-                    cannot be undone.
+                    cannot be undone. &ngsp;
+                    @if (target()!.longDescription) {
+                      <span class="text-muted-foreground block font-normal">
+                        {{ target()!.longDescription }}
+                      </span>
+                      &ngsp;
+                    }
+                    @if (unchecked(target()!); as line) {
+                      <span class="text-muted-foreground block font-normal">{{ line }}</span>
+                    }
                   </p>
                   <div class="flex flex-wrap gap-3">
                     <button
@@ -237,10 +247,11 @@ let nextId = 0;
                     #questionLine
                     [id]="id + '-question'"
                     tabindex="-1"
-                    class="text-base font-medium outline-none"
+                    class="text-base font-medium wrap-anywhere outline-none"
                     data-testid="mod-question"
                   >
-                    Are you sure? Merging cannot be undone.
+                    Are you sure you want to merge into {{ name(target()!) }}? Merging cannot be
+                    undone.
                   </p>
                   <!-- "Yes" is not where "Merge" was, so a double tap does not merge. -->
                   <div class="flex flex-wrap gap-3">

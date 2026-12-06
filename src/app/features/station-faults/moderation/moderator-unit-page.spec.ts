@@ -485,6 +485,8 @@ describe("More: Same as…", () => {
           id: "43",
           shortDescription: "Concourse to platform 1",
           longDescription: "Beside the ticket machines",
+          isVerified: false,
+          source: "RIDER",
         }),
       },
     ],
@@ -503,7 +505,7 @@ describe("More: Same as…", () => {
 
     const targets = h.allByTestId("mod-merge-target");
     expect(targets.map((target) => textOf(target))).toEqual([
-      "Lift Concourse to platform 1 Beside the ticket machines",
+      "Lift Concourse to platform 1 Beside the ticket machines Added by a rider, not checked yet",
     ]);
   });
 
@@ -511,10 +513,14 @@ describe("More: Same as…", () => {
     await pick();
     await h.click(h.allByTestId("mod-merge-target")[0]);
 
-    expect(textOf(one("mod-question"))).toContain("This cannot be undone.");
-    expect(textOf(one("mod-question"))).toContain("Lift Concourse to platform 1");
+    // Names alike are common: both questions say which unit is kept.
+    expect(textOf(one("mod-question"))).toBe(
+      "Keep Lift Concourse to platform 1 and remove this entry? Its reports move there. This cannot be undone. Beside the ticket machines Added by a rider, not checked yet",
+    );
     await click("mod-merge-continue");
-    expect(textOf(one("mod-question"))).toBe("Are you sure? Merging cannot be undone.");
+    expect(textOf(one("mod-question"))).toBe(
+      "Are you sure you want to merge into Lift Concourse to platform 1? Merging cannot be undone.",
+    );
     const answers = [...one("mod-question")!.parentElement!.querySelectorAll("button")];
     // "Yes" is not where "Merge" was.
     expect(answers.map((button) => textOf(button))).toEqual(["Go back", "Yes, merge them"]);

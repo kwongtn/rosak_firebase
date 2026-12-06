@@ -300,10 +300,16 @@ test.describe("at 320px with 200% text", () => {
     await check("which unit");
     await tools.getByTestId("mod-merge-target").click();
     await expect(tools.getByTestId("mod-question")).toBeFocused();
+    await expect(tools.getByTestId("mod-question")).toContainText(
+      "Beside the ticket machines near the Interchange",
+    );
+    await expect(tools.getByTestId("mod-question")).toContainText(
+      "From OpenStreetMap, not checked yet",
+    );
     await check("the first question");
     await tools.getByTestId("mod-merge-continue").click();
     await expect(tools.getByTestId("mod-question")).toHaveText(
-      "Are you sure? Merging cannot be undone.",
+      "Are you sure you want to merge into Lift Concourse to platform 1? Merging cannot be undone.",
     );
     await check("the second question");
     await expectNoNewAxeViolations(page, "the second merge question", KNOWN_AXE, ACCOUNT_TRAY);
