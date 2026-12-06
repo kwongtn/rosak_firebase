@@ -11,12 +11,19 @@
 
 ---
 
+## [2026-12-06] station: A moderator's check value was read at send, not when asked
+
+**Problem**: A board re-read under the open **It works now** question moved the last "broken" time the send carried, so a newer report the moderator had not seen did not answer "This changed" and the issue closed.
+**Root Cause**: `worksDraft` read the unit's `lastBrokenAt` at send time.
+**Fix**: The question keeps the value from when it opens and the send carries it; Dismiss does the same (`9fcddf05`, `d7b25ec1`).
+**Prevention**: Capture an optimistic-check value when its question or form is shown, and spec a re-read while it is open.
+
 ## [2026-12-06] station: A question's chips left the screen at large text
 
 **Problem**: At 320px and 390px with 200% text, the flag reasons, "Choose why first." and "Remove my note" ran off the screen.
 **Root Cause**: A `fieldset` is never narrower than its widest content, the `lg` button does not wrap, and the timeline's dots and the note's indent narrowed the text further.
 **Fix**: `min-w-0` on the fieldset, wrapping `xl` buttons, and a `@container` timeline that drops dots and indent under 16rem (`features/station-faults/note/timeline-note.component.ts`; `9769dceb`).
-**Prevention**: Add each new question or chip group to `e2e/station-layout.spec.ts` and check it with `spills()` at 200% text.
+**Prevention**: Add each new question or chip group to `e2e/station-layout.spec.ts` and check it with `spills()` at 200% text. Recurred 2026-12-06: a **Same as…** choice's long word ran out of its button at 320px with 200% text, because the new check measured element boxes, not text (`1dc83e59`); add new screens to `e2e/station-layout.spec.ts` from the start.
 
 ## [2026-12-06] station: A read made anonymous gained viewer fields on another branch
 
