@@ -107,7 +107,8 @@ export class SendStatusComponent {
   protected readonly actions = inject(FaultActionsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
-  private readonly line = viewChild<ElementRef<HTMLElement>>("line");
+  /** The status line, which a host can focus when a form of its own goes. */
+  readonly line = viewChild<ElementRef<HTMLElement>>("line");
   protected readonly fault = FAULT_TEXT;
   protected readonly retrying = signal(false);
 

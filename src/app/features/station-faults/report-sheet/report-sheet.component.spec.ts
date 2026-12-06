@@ -553,11 +553,15 @@ describe("ReportSheetComponent: focus when a button goes (spec 9.4)", () => {
         h.allByTestId(testId).find((input) => textOf(input.closest("label")) === label)!,
       );
     }
-    await h.click(h.byTestId("add-send"));
+    await press(h.byTestId("add-send"));
     h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
     await h.settle();
     h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
     await h.settle();
+
+    // The form goes while its report waits: Retry sends what was typed, and nothing else on screen.
+    expect(h.byTestId("add-unit")).toBeNull();
+    expect(document.activeElement).toBe(h.byTestId("send-status-line"));
 
     await press(h.byTestId("send-status-retry"));
     expect(document.activeElement).toBe(h.byTestId("send-status-line"));
@@ -565,6 +569,10 @@ describe("ReportSheetComponent: focus when a button goes (spec 9.4)", () => {
     await h.settle();
     await press(h.byTestId("send-status-discard"));
     expect(document.activeElement).toBe(title());
+    // Discarded: the form is back, with the choices still made.
+    expect(
+      (h.allByTestId("add-level") as HTMLInputElement[]).filter((i) => i.checked),
+    ).toHaveLength(1);
   });
 });
 
@@ -778,6 +786,7 @@ describe("ReportSheetComponent: Not in this list", () => {
     await choose("add-kind", "Lift");
     await choose("add-level", "Street");
 
+    h.byTestId("add-send")!.focus();
     h.byTestId("add-send")!.click();
     expect(auth.login).toHaveBeenCalledTimes(1);
     await h.settle();
@@ -788,6 +797,9 @@ describe("ReportSheetComponent: Not in this list", () => {
     expect(h.byTestId("send-status-try-again")).not.toBeNull();
     expect(h.byTestId("send-status-copy-link")).not.toBeNull();
     h.http.expectNone((r) => r.body?.query?.includes("mutation"));
+    // Try again sends what was typed, so there is no form to change meanwhile.
+    expect(h.byTestId("add-unit")).toBeNull();
+    expect(document.activeElement).toBe(h.byTestId("send-status-line"));
   });
 
   it("sends the typed unit once a signed-out rider's sign-in succeeds", async () => {

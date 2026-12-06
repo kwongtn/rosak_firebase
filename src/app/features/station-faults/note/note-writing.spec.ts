@@ -582,4 +582,17 @@ describe("a note on the add-unit step", () => {
     await h.click(sheetEl("sheet-similar-yes"));
     expect((sheetEl("note-input") as HTMLTextAreaElement).value).toBe("By the surau");
   });
+
+  // Retry sends the kept report, so a box edited meanwhile would show words that are not sent.
+  it("has no note box while the report waits for Retry, and gives it back on Discard", async () => {
+    await filled("By the surau");
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [] } });
+    await h.settle();
+    h.expectOp("ReportAssetProblem").error(new ProgressEvent("error"));
+    await h.settle();
+    expect(sheetEl("note-input")).toBeNull();
+
+    await h.click(sheetEl("send-status-discard"));
+    expect((sheetEl("note-input") as HTMLTextAreaElement).value).toBe("By the surau");
+  });
 });

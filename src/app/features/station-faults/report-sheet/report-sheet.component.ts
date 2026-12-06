@@ -324,13 +324,15 @@ const SIMILAR_TIMEOUT_MS = 20_000;
             }
 
             @case ("add") {
-              <app-add-unit-step
-                [(form)]="addForm"
-                [stationId]="stationId()"
-                [lines]="lines()"
-                [busy]="newUnitBusy()"
-                (submitted)="submitNewUnit($event.input, $event.extra)"
-              />
+              @if (showAddForm()) {
+                <app-add-unit-step
+                  [(form)]="addForm"
+                  [stationId]="stationId()"
+                  [lines]="lines()"
+                  [busy]="newUnitBusy()"
+                  (submitted)="submitNewUnit($event.input, $event.extra)"
+                />
+              }
               <app-send-status
                 [unitKey]="newUnitKey"
                 (sent)="afterNewUnit($event.result, $event.input)"
@@ -504,6 +506,10 @@ export class ReportSheetComponent {
   private readonly goneText = viewChild<ElementRef<HTMLElement>>("goneText");
   private readonly doneButton = viewChild<ElementRef<HTMLElement>>("doneButton");
   private readonly unitRow = viewChild(UnitRowComponent);
+  private readonly sendStatus = viewChild(SendStatusComponent);
+  /** Where focus goes when the add-unit form goes: the line that says why. */
+  private readonly statusLine = (): ElementRef<HTMLElement> | undefined =>
+    this.sendStatus()?.line();
 
   protected readonly stationId = computed(() => this.actions.station()?.id ?? "");
   protected readonly stationName = computed(() => this.actions.station()?.displayName ?? "");
@@ -549,9 +555,10 @@ export class ReportSheetComponent {
   protected readonly showReportForm = computed(() => {
     const unit = this.chosen();
     if (!unit || openIssue(unit) || !this.actions.reportingOpen()) return false;
-    const state = this.actions.rowState(unit.asset.id)?.kind;
-    return state !== "not-sent" && state !== "not-signed-in";
+    return !this.waiting(unit.asset.id);
   });
+  /** The same for the add-unit form. */
+  protected readonly showAddForm = computed(() => !this.waiting(NEW_UNIT_KEY));
 
   protected readonly title = computed(() => {
     const step = this.step();
@@ -624,6 +631,13 @@ export class ReportSheetComponent {
         );
       });
     });
+  }
+
+  /** A report waits on **Retry** or **Try again**, which send it as it was typed: its form is not
+   *  offered meanwhile, as an edit there would not be sent. */
+  private waiting(unitKey: string): boolean {
+    const state = this.actions.rowState(unitKey)?.kind;
+    return state === "not-sent" || state === "not-signed-in";
   }
 
   protected focusHeading(): void {
@@ -771,6 +785,7 @@ export class ReportSheetComponent {
     this.checkingSimilar.set(false);
     if (!signedIn) {
       this.actions.notSignedIn(this.actions.newUnitDraft(input, extra));
+      this.settled(this.statusLine);
       return;
     }
     if (candidates.length > 0) {
@@ -805,7 +820,7 @@ export class ReportSheetComponent {
     const draft = this.actions.newUnitDraft(input, extra);
     const result = await this.actions.send(draft);
     if (result) this.afterNewUnit(result, draft.input);
-    this.settled();
+    this.settled(this.statusLine);
   }
 
   /**
