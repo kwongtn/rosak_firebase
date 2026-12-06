@@ -146,6 +146,28 @@ describe("UnitPage: the server render", () => {
     expect(meta.getTag('property="og:description"')?.content).toBe(description);
   });
 
+  it("credits OpenStreetMap in the server's HTML for a unit from OpenStreetMap", async () => {
+    h = await createUnitPage({ platform: "server" });
+    await h.settle();
+    h.expectOp("UnitPage").flush({
+      data: unitPageData({ assets: [{ ...unitPageData().assets[0], source: "OSM" }] }),
+    });
+    await h.settle();
+
+    expect(h.byTestId("osm-credit")?.getAttribute("href")).toBe(
+      "https://www.openstreetmap.org/copyright",
+    );
+  });
+
+  it("credits nobody for a unit that is not from OpenStreetMap", async () => {
+    h = await createUnitPage({ platform: "server" });
+    await h.settle();
+    h.expectOp("UnitPage").flush({ data: unitPageData() });
+    await h.settle();
+
+    expect(h.byTestId("osm-credit")).toBeNull();
+  });
+
   it("does not say 'Lift' twice for a unit the backend named after its class", async () => {
     h = await createUnitPage();
     await h.settle();

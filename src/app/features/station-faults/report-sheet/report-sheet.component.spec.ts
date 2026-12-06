@@ -999,3 +999,77 @@ describe("ReportSheetComponent: leaving while it looks for listed units", () => 
     await expect(done).resolves.toBeUndefined();
   });
 });
+
+describe("ReportSheetComponent: the OpenStreetMap credit", () => {
+  /** A unit from OpenStreetMap, with the platform a moderator's edit left on it. */
+  const mapped = (platforms: string[] = []): UnitStatus =>
+    unitStatus({
+      asset: faultAsset({ id: "o1", source: "OSM", isVerified: false, platforms, entrance: "" }),
+    });
+  /** The sheet's own credit: the station page behind it has one of its own. */
+  const credit = () =>
+    h.root().querySelector('[data-testid="fault-sheet"] [data-testid="osm-credit"]');
+
+  const choose = (testId: string, label: string): Promise<void> =>
+    h.click(h.allByTestId(testId).find((input) => textOf(input.closest("label")) === label)!);
+
+  async function similarTo(candidate: UnitStatus): Promise<void> {
+    await openSheet([quietLift]);
+    await h.click(h.byTestId("sheet-not-listed"));
+    await choose("add-kind", "Lift");
+    await choose("add-level", "Street");
+    await choose("add-line", "LRT Kelana Jaya Line");
+    await h.click(h.byTestId("add-send"));
+    h.expectOp("SimilarUnits").flush({ data: { similarAssets: [candidate] } });
+    await h.settle();
+    expect(textOf(title())).toBe("Is it this one?");
+  }
+
+  it("is under the list of units when one of them is from OpenStreetMap", async () => {
+    await openSheet([quietLift, mapped()]);
+
+    expect(credit()).not.toBeNull();
+  });
+
+  it("is not in a sheet that lists no unit from OpenStreetMap", async () => {
+    await openSheet();
+
+    expect(credit()).toBeNull();
+  });
+
+  it("follows the chosen unit: there for OpenStreetMap's, not for another", async () => {
+    await openSheet([quietLift, mapped()]);
+    await pick("o1");
+    expect(credit()).not.toBeNull();
+
+    await h.click(h.byTestId("sheet-back"));
+    await pick("a2");
+    expect(credit()).toBeNull();
+  });
+
+  it("is with the add form while it offers a platform taken from an OpenStreetMap unit", async () => {
+    await openSheet([quietLift, mapped(["3"])]);
+    await h.click(h.byTestId("sheet-not-listed"));
+
+    expect(credit()).not.toBeNull();
+  });
+
+  it("is not with the add form when no choice there came from an OpenStreetMap unit", async () => {
+    await openSheet([quietLift, mapped()]);
+    await h.click(h.byTestId("sheet-not-listed"));
+
+    expect(credit()).toBeNull();
+  });
+
+  it("is with 'Is it this one?' when a match is from OpenStreetMap", async () => {
+    await similarTo(mapped());
+
+    expect(credit()).not.toBeNull();
+  });
+
+  it("is not with 'Is it this one?' when no match is from OpenStreetMap", async () => {
+    await similarTo(quietLift);
+
+    expect(credit()).toBeNull();
+  });
+});

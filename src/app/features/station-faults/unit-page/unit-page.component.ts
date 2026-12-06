@@ -23,6 +23,7 @@ import { lucideChevronDown, lucideChevronLeft } from "@ng-icons/lucide";
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { GraphQLClient, graphqlResource } from "../../../core/graphql/graphql-client";
 import { metricTooltip } from "../../../core/methodology/methodology-render.util";
+import { OsmCredit, fromOsm } from "../../../domain-ui/osm-credit/osm-credit";
 import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
 import { HlmButton } from "../../../ui/button/button";
@@ -129,6 +130,7 @@ const SUMMARY =
     UnitRowComponent,
     InfoPopover,
     ModeratorToolsComponent,
+    OsmCredit,
   ],
   providers: [
     FaultActionsService,
@@ -404,6 +406,9 @@ const SUMMARY =
                 </details>
               }
             }
+            @if (fromMap()) {
+              <osm-credit />
+            }
           } @else {
             <div class="flex flex-col gap-4" data-testid="unit-loading">
               <div hlmSkeleton class="h-8 w-full max-w-md"></div>
@@ -458,6 +463,11 @@ export class UnitPage {
   );
   protected readonly station = computed(() => this.identity.data()?.stations[0]);
   protected readonly asset = computed(() => this.identity.data()?.assets[0]);
+  /** OpenStreetMap is credited where its units show, from the server's HTML on. */
+  protected readonly fromMap = computed(() => {
+    const asset = this.asset();
+    return !!asset && fromOsm(asset);
+  });
   protected readonly stationNotFound = computed(
     () => !this.hasNumericIds() || this.identity.data()?.stations.length === 0,
   );

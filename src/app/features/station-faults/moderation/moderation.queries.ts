@@ -32,6 +32,8 @@ export interface ModerationItem {
     assetType: string;
     shortDescription: string;
     officialid: string | null;
+    /** Where the details came from: OpenStreetMap is credited where its units show. */
+    source: AssetSource;
     station: { id: string; displayName: string };
   };
   /** `null` also on a flagged note whose issue is dismissed or whose unit is hidden. */
@@ -67,6 +69,7 @@ export const TO_REVIEW_QUERY = gql`
         assetType
         shortDescription
         officialid
+        source
         station {
           id
           displayName

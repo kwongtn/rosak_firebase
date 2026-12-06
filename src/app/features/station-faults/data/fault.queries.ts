@@ -382,6 +382,7 @@ export const UNIT_PAGE_QUERY = gql`
       officialid
       lineId
       insideGates
+      source
     }
   }
 `;
@@ -400,6 +401,7 @@ export type UnitIdentity = Pick<
   | "officialid"
   | "lineId"
   | "insideGates"
+  | "source"
 >;
 
 export interface UnitPageQueryData {

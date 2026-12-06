@@ -70,13 +70,16 @@ function busyStation() {
       }),
     }),
   );
-  const quietKj = unitStatus({ asset: lift("46", "Street to platform 3") });
+  // Verified, and still credited: the credit is in these axe and target-size checks.
+  const quietKj = unitStatus({
+    asset: { ...lift("46", "Street to platform 3"), source: "OSM" },
+  });
   return [brokenLift(), reportedLift(), teamLift, maybeLift, quietKj, stopped, ...idle];
 }
 
 const brokenUnit = () =>
   unitPageStatus({
-    asset: KJ_LIFT,
+    asset: { ...KJ_LIFT, source: "OSM" },
     code: "BROKEN_CONFIRMED",
     openIssues: [openTimeline()],
     viewerCanSayWorks: true,

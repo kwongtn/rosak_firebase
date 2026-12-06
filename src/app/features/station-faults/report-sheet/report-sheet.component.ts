@@ -16,10 +16,16 @@ import { lucideChevronDown, lucideUndo2 } from "@ng-icons/lucide";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { GraphQLClient } from "../../../core/graphql/graphql-client";
+import { OsmCredit, fromOsm } from "../../../domain-ui/osm-credit/osm-credit";
 import { HlmButton } from "../../../ui/button/button";
 import { HlmSheet, HlmSheetBody, HlmSheetHeader, HlmSheetTitle } from "../../../ui/sheet/sheet";
 import { AddUnitStepComponent } from "../add-unit/add-unit-step.component";
-import { checkLabelSeen, emptyAddUnit, type AddUnitForm } from "../data/add-unit.util";
+import {
+  checkLabelSeen,
+  emptyAddUnit,
+  listedPlaces,
+  type AddUnitForm,
+} from "../data/add-unit.util";
 import {
   FaultActionsService,
   type ReportExtra,
@@ -103,6 +109,7 @@ const SIMILAR_TIMEOUT_MS = 20_000;
     TrappedInLiftComponent,
     UnitRowComponent,
     UnitStateComponent,
+    OsmCredit,
   ],
   providers: [provideIcons({ lucideChevronDown, lucideUndo2 })],
   template: `
@@ -472,6 +479,9 @@ const SIMILAR_TIMEOUT_MS = 20_000;
               }
             }
           }
+          @if (credited()) {
+            <osm-credit />
+          }
         </div>
       </div>
     </hlm-sheet>
@@ -559,6 +569,28 @@ export class ReportSheetComponent {
   });
   /** The same for the add-unit form. */
   protected readonly showAddForm = computed(() => !this.waiting(NEW_UNIT_KEY));
+
+  /** Whether this step shows something of a unit from OpenStreetMap, then credited under it. */
+  protected readonly credited = computed(() => {
+    switch (this.step().kind) {
+      case "pick":
+        return this.pickList().some((unit) => fromOsm(unit.asset));
+      case "unit": {
+        const unit = this.chosen();
+        return !!unit && fromOsm(unit.asset);
+      }
+      case "add": {
+        // The platform and entrance choices are the listed units' own.
+        const mapped = (this.actions.units() ?? []).map((unit) => unit.asset).filter(fromOsm);
+        const { platforms, entrances } = listedPlaces(mapped);
+        return this.showAddForm() && platforms.length + entrances.length > 0;
+      }
+      case "similar":
+        return !!this.similarStep()?.candidates.some((unit) => fromOsm(unit.asset));
+      default:
+        return false;
+    }
+  });
 
   protected readonly title = computed(() => {
     const step = this.step();

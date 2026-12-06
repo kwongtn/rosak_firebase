@@ -20,6 +20,7 @@ import { lucideOctagonX, lucideTriangleAlert } from "@ng-icons/lucide";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { metricTooltip } from "../../../core/methodology/methodology-render.util";
+import { OsmCredit, fromOsm } from "../../../domain-ui/osm-credit/osm-credit";
 import { HlmButton } from "../../../ui/button/button";
 import { InfoPopover } from "../../../ui/info-popover/info-popover";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
@@ -100,6 +101,7 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
     SendStatusComponent,
     TrappedInLiftComponent,
     UnitRowComponent,
+    OsmCredit,
   ],
   providers: [
     FaultActionsService,
@@ -298,6 +300,9 @@ function layoutFor(stationId: string, units: readonly UnitStatus[], base: Layout
           <p class="text-muted-foreground text-sm" data-testid="equipment-incomplete">
             This list may be incomplete.
           </p>
+          @if (credited()) {
+            <osm-credit />
+          }
         }
 
         @if (actions.reportingOpen()) {
@@ -354,6 +359,10 @@ export class StationEquipmentComponent {
   protected readonly showAll = signal(false);
 
   protected readonly units = this.actions.units;
+  /** OpenStreetMap is credited under a list that holds its units, folded away or not. */
+  protected readonly credited = computed(() =>
+    (this.units() ?? []).some((unit) => fromOsm(unit.asset)),
+  );
   /** "That unit is no longer listed.", once the board no longer has the unit a vote or Undo found
    *  gone. */
   protected readonly goneNote = computed(() => {

@@ -25,6 +25,10 @@ describe("UNIT_PAGE_QUERY: the unit page's server-rendered read", () => {
     expect(UNIT_PAGE_QUERY).toContain("stations(filters: { id: $stationId })");
   });
 
+  it("reads where the unit's details came from, which says whether OpenStreetMap is credited", () => {
+    expect(selection(UNIT_PAGE_QUERY, "assets")).toMatch(/\bsource\b/);
+  });
+
   it("holds the unit's identity only: no state, no issue, nothing per viewer", () => {
     // The HTML it renders is cached for every visitor (server-cache-control.ts).
     for (const field of [

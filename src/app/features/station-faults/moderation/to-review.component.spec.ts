@@ -29,6 +29,7 @@ function item(reason: ModerationReason, over: Partial<ModerationItem> = {}): Mod
       assetType: "LIFT",
       shortDescription: "Concourse to platform 1",
       officialid: null,
+      source: "RIDER",
       station: { id: "7", displayName: "Pasar Seni" },
     },
     issue: reason === "NEEDS_REVIEW" || reason === "STATUS_UNKNOWN" ? { id: "i1" } : null,
@@ -166,6 +167,33 @@ describe("the list", () => {
     expect(link.getAttribute("href")).toBe("/station/7/unit/42");
     expect(textOf(added)).toContain("Added by a rider 2 days ago, not checked yet.");
     expect(one("review-cut")).toBeNull();
+  });
+
+  it("credits OpenStreetMap once under a list naming its units, and asks where each came from", async () => {
+    const asset = item("NEW_UNIT").asset;
+    fixture = TestBed.createComponent(ToReviewComponent);
+    fixture.detectChanges();
+    await settle();
+    await answered("ModeratorGate", GATE);
+    const request = op("ToReview");
+    expect((request.request.body as { query: string }).query).toMatch(/asset \{[^{}]*\bsource\b/);
+    request.flush({
+      data: {
+        assetModerationQueue: [
+          item("NEW_UNIT", { asset: { ...asset, id: "1", source: "OSM" } }),
+          item("STATUS_UNKNOWN", { asset: { ...asset, id: "2", source: "OSM" } }),
+        ],
+      },
+    });
+    await settle();
+
+    expect(all("osm-credit")).toHaveLength(1);
+  });
+
+  it("credits nobody where no listed unit is from OpenStreetMap", async () => {
+    await open([item("NEW_UNIT"), item("STATUS_UNKNOWN")]);
+
+    expect(one("osm-credit")).toBeNull();
   });
 
   it("says a group is cut short at the backend's most per reason", async () => {

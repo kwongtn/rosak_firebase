@@ -18,6 +18,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideChevronDown } from "@ng-icons/lucide";
 
 import { graphqlResource } from "../../../core/graphql/graphql-client";
+import { OsmCredit, fromOsm } from "../../../domain-ui/osm-credit/osm-credit";
 import { HlmButton } from "../../../ui/button/button";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { FaultActionsService } from "../data/fault-actions.service";
@@ -69,7 +70,7 @@ let nextId = 0;
  */
 @Component({
   selector: "app-moderator-tools",
-  imports: [RouterLink, NgIcon, HlmButton, RetryBannerComponent, ModeratorNoteComponent],
+  imports: [RouterLink, NgIcon, HlmButton, RetryBannerComponent, ModeratorNoteComponent, OsmCredit],
   providers: [provideIcons({ lucideChevronDown })],
   host: { class: "contents", "data-testid": "moderator-tools" },
   template: `
@@ -437,6 +438,10 @@ let nextId = 0;
         }
       </div>
     }
+
+    @if (credited()) {
+      <osm-credit />
+    }
   `,
 })
 export class ModeratorToolsComponent {
@@ -469,7 +474,11 @@ export class ModeratorToolsComponent {
   private readonly dismissal = signal<{ entryId: string; at: number } | null>(null);
   /** A dismissal or an unverify here may have hidden the unit. */
   private readonly hid = signal(false);
-  protected readonly merged = signal<{ id: string; name: string } | null>(null);
+  protected readonly merged = signal<{
+    id: string;
+    name: string;
+    source: MergeTarget["source"];
+  } | null>(null);
   /** Reviewed here: an older page's copy of the issue is not read again. */
   private readonly reviewed = signal<ReadonlySet<TimelineIssue>>(new Set());
 
@@ -542,6 +551,12 @@ export class ModeratorToolsComponent {
     return units
       .map(({ asset }) => asset)
       .filter((asset) => asset.id !== this.assetId() && asset.assetType === type);
+  });
+
+  /** A unit named here is from OpenStreetMap: one to pick, the one picked or the one kept. */
+  protected readonly credited = computed(() => {
+    const listed = this.step() === "pick" ? (this.targets() ?? []) : [];
+    return [...listed, this.target(), this.merged()].some((unit) => !!unit && fromOsm(unit));
   });
 
   /** The unit board lists no claim waiting on a team mark: they come from To review's list. */
@@ -661,7 +676,7 @@ export class ModeratorToolsComponent {
           { assetId: this.assetId(), mergeIntoAssetId: target.id },
           `Merged into ${name}.`,
         ),
-      ({ assetId }) => this.merged.set({ id: assetId ?? target.id, name }),
+      ({ assetId }) => this.merged.set({ id: assetId ?? target.id, name, source: target.source }),
     );
   }
 

@@ -15,6 +15,7 @@ import { RouterLink } from "@angular/router";
 
 import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
+import { OsmCredit, fromOsm } from "../../../domain-ui/osm-credit/osm-credit";
 import { RetryBannerComponent } from "../../../ui/retry-banner/retry-banner.component";
 import { FaultActionsService } from "../data/fault-actions.service";
 import { focusIsLost } from "../data/fault-sheet.service";
@@ -42,7 +43,7 @@ import { ModeratorNoteComponent } from "./moderator-note.component";
  */
 @Component({
   selector: "app-to-review",
-  imports: [RouterLink, RetryBannerComponent, ModeratorNoteComponent],
+  imports: [RouterLink, RetryBannerComponent, ModeratorNoteComponent, OsmCredit],
   host: { class: "contents" },
   template: `
     @if (allowed()) {
@@ -109,6 +110,9 @@ import { ModeratorNoteComponent } from "./moderator-note.component";
           } @empty {
             <p class="text-base">Nothing to review.</p>
           }
+          @if (credited()) {
+            <osm-credit />
+          }
         } @else if (!queue.hasError()) {
           <p class="text-muted-foreground text-base">Loading To review…</p>
         }
@@ -153,6 +157,10 @@ export class ToReviewComponent {
     const items = this.queue.data()?.assetModerationQueue;
     return items ? queueGroups(items, this.notesShown()) : null;
   });
+  /** OpenStreetMap is credited under a list that names its units. */
+  protected readonly credited = computed(
+    () => !!this.groups()?.some((group) => group.items.some((item) => fromOsm(item.asset))),
+  );
   protected readonly status = signal("");
   private readonly statusLine = viewChild<ElementRef<HTMLElement>>("statusLine");
 

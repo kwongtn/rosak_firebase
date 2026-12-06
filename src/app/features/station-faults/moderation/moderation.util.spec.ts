@@ -17,6 +17,7 @@ function item(reason: ModerationReason, over: Partial<ModerationItem> = {}): Mod
       assetType: "LIFT",
       shortDescription: "Concourse to platform 1",
       officialid: null,
+      source: "RIDER",
       station: { id: "7", displayName: "Pasar Seni" },
     },
     issue: null,

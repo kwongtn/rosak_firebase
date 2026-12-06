@@ -569,6 +569,50 @@ describe("More: Same as…", () => {
 
     expect(one("mod-merge")).toBeNull();
   });
+
+  describe("the OpenStreetMap credit", () => {
+    const credits = () => h.allByTestId("osm-credit").length;
+
+    async function pickAmong(source: FaultAsset["source"]): Promise<void> {
+      const target = faultAsset({ id: "43", shortDescription: "Concourse to platform 1", source });
+      await open([brokenLift({ asset: RIDER_LIFT })]);
+      await click("mod-more");
+      await click("mod-merge");
+      await answered("MergeTargets", {
+        unitBoard: [
+          { code: "NO_CURRENT_REPORTS", asset: RIDER_LIFT },
+          { code: "NO_CURRENT_REPORTS", asset: target },
+        ],
+      });
+    }
+
+    it("stays with an OpenStreetMap unit from the pick list to the link after merging", async () => {
+      await pickAmong("OSM");
+      expect(credits()).toBe(1);
+      await h.click(h.allByTestId("mod-merge-target")[0]);
+      expect(credits()).toBe(1);
+      await click("mod-merge-continue");
+      expect(credits()).toBe(1);
+      await click("mod-merge-yes");
+      await answered("ModerateUnit", { moderateAssetUnit: answer({ assetId: "43" }) });
+      await reread([]);
+
+      expect(one("mod-merged-link")).not.toBeNull();
+      expect(credits()).toBe(1);
+    });
+
+    it("is not shown where no unit named there is from OpenStreetMap", async () => {
+      await pickAmong("TEAM");
+      expect(credits()).toBe(0);
+      await h.click(h.allByTestId("mod-merge-target")[0]);
+      await click("mod-merge-continue");
+      await click("mod-merge-yes");
+      await answered("ModerateUnit", { moderateAssetUnit: answer({ assetId: "43" }) });
+      await reread([]);
+
+      expect(credits()).toBe(0);
+    });
+  });
 });
 
 describe("More, while an action is on its way", () => {

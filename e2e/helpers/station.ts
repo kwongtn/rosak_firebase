@@ -250,6 +250,7 @@ export function unitStubs(
           officialid: null,
           lineId: "4",
           insideGates: true,
+          source: unit.asset.source,
         },
       ],
     },

@@ -217,6 +217,38 @@ describe("StationEquipmentComponent: the board", () => {
     expect(textOf(h.byTestId("equipment-incomplete"))).toBe("This list may be incomplete.");
   });
 
+  it("credits OpenStreetMap once under a list that shows its units, verified ones too", async () => {
+    const mapped = (id: string, over: Partial<UnitStatus["asset"]>): UnitStatus =>
+      unitStatus({ asset: faultAsset({ id, source: "OSM", ...over }) });
+    await open([
+      quietLift,
+      mapped("o1", { isVerified: false }),
+      mapped("o2", { isVerified: true }),
+    ]);
+
+    expect(h.root().querySelectorAll('[data-testid="osm-credit"]')).toHaveLength(1);
+  });
+
+  it("credits OpenStreetMap for a unit folded away among the quiet escalators", async () => {
+    await open([
+      quietLift,
+      unitStatus({
+        asset: faultAsset({ id: "o1", assetType: "ESCALATOR", source: "OSM" }),
+      }),
+    ]);
+
+    expect(h.byTestId("escalators-toggle")).not.toBeNull();
+    expect(h.byTestId("osm-credit")?.getAttribute("href")).toBe(
+      "https://www.openstreetmap.org/copyright",
+    );
+  });
+
+  it("credits nobody where every unit is the team's or a rider's", async () => {
+    await open([quietLift, unitStatus({ asset: faultAsset({ id: "r1", source: "RIDER" }) })]);
+
+    expect(h.byTestId("osm-credit")).toBeNull();
+  });
+
   it("collapses only escalators with no current reports, not recently closed ones", async () => {
     const closed = (id: string, code: UnitStatus["code"]): UnitStatus =>
       unitStatus({

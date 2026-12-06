@@ -202,6 +202,7 @@ export function unitPageData(over: Partial<UnitPageQueryData> = {}): UnitPageQue
         officialid: null,
         lineId: "4",
         insideGates: true,
+        source: "TEAM",
       },
     ],
     ...over,

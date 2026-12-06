@@ -132,6 +132,16 @@ test.describe("the server render says nothing it has not read", () => {
     expect(body).not.toContain("No current reports");
     expect(body).not.toContain("Broken, confirmed");
     expect(await asked()).not.toContain("UnitBoard");
+    expect(body).not.toContain("openstreetmap.org/copyright");
+  });
+
+  test("the HTML of a unit from OpenStreetMap carries the credit", async () => {
+    const unit = unitPageStatus();
+    await configureMock(unitStubs({ ...unit, asset: { ...unit.asset, source: "OSM" } }));
+
+    const body = await html(`/station/${STATION.id}/unit/42`);
+
+    expect(body).toContain('href="https://www.openstreetmap.org/copyright"');
   });
 
   test("the finder's HTML says it is checking, and lists no unit", async () => {

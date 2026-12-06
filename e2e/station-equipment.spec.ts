@@ -7,6 +7,7 @@
 import type { Page, Route } from "@playwright/test";
 
 import { loginAs, signInNow } from "./helpers/auth";
+import { expectNoNewAxeViolations } from "./helpers/axe";
 import {
   configureMock,
   expect,
@@ -486,6 +487,32 @@ test.describe("what a rider reads", () => {
 
     release();
     await expect(row(page, STREET_LIFT.id)).toContainText("No current reports");
+  });
+
+  test("a unit from OpenStreetMap is credited under the list and in the report sheet", async ({
+    page,
+  }) => {
+    const mapped = quietLift({
+      asset: { ...STREET_LIFT, source: "OSM" as const, isVerified: false },
+    });
+    await configureMock(stationStubs([brokenLift(), mapped]));
+    await openStation(page);
+
+    const credit = page.getByTestId("station-equipment").getByTestId("osm-credit");
+    await expect(credit).toHaveText("© OpenStreetMap contributors (opens in new tab)");
+    await expect(credit).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+
+    await page.getByTestId("report-problem").click();
+    await expect(page.getByRole("dialog").getByTestId("osm-credit")).toBeVisible();
+    await expectNoNewAxeViolations(page, "report sheet with the OpenStreetMap credit", ["region"]);
+  });
+
+  test("with no unit from OpenStreetMap there is no credit", async ({ page }) => {
+    await configureMock(stationStubs([brokenLift(), quietLift()]));
+    await openStation(page);
+
+    await expect(row(page, STREET_LIFT.id)).toBeVisible();
+    await expect(page.getByTestId("osm-credit")).toHaveCount(0);
   });
 
   test("a board that cannot be read says so, claims no state, and keeps the trapped help", async ({
