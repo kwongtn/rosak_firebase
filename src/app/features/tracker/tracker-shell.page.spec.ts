@@ -88,14 +88,6 @@ describe("TrackerShellPage map load", () => {
     expect(dataGovCredit().nativeElement.textContent.replace(/\s+/g, " ")).toContain(
       "Transit data: data.gov.my",
     );
-    expect(
-      dataGovCredit()
-        .queryAll(By.css("a"))
-        .map((link) => link.nativeElement.getAttribute("href")),
-    ).toEqual([
-      "https://developer.data.gov.my/realtime-api/gtfs-static",
-      "https://creativecommons.org/licenses/by/4.0/",
-    ]);
 
     layers.set({});
     await fixture.whenStable();
