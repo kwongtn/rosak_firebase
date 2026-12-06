@@ -11,6 +11,27 @@
 
 ---
 
+## [2026-12-06] tracker: The map showed no attribution, and a comment said it did
+
+**Problem**: The tracker map draws OpenStreetMap-derived data (base map, railway line) and showed no credit; a comment in `tracker-map.component.ts` said the map library drew one.
+**Root Cause**: Nobody checked it in a browser. The Mapbox and L7 setup here adds no attribution control.
+**Fix**: The tracker shell shows the OpenStreetMap credit, and a data.gov.my credit while a stops layer is on (`f0965e55`). Mapbox's own credit is still open.
+**Prevention**: Check a licence credit in a browser, with a style that names an attribution, before trusting a comment about library UI.
+
+## [2026-12-06] tracker: A credit at a fixed offset was covered by the layer sheet bar at large text
+
+**Problem**: A credit placed a fixed distance above the phone layer sheet sat under the bar at 320px with 200% text (the bar's top was at 512 where at most 440 was allowed).
+**Root Cause**: The bar's height follows its content (its chips wrap), and a constant offset cannot follow it.
+**Fix**: The sheet takes the credits through `<ng-content />` and places them above its own bar, hidden while it is expanded (`f0965e55`).
+**Prevention**: Anything that must clear a content-sized bar belongs inside it. Test it at 320px with 200% text.
+
+## [2026-12-06] station-faults: Widening a shared type broke a spec nobody had run
+
+**Problem**: Adding `source` to `ModerationItem.asset` failed `npm run test:ci` at compile (TS2741 in `moderation.util.spec.ts`), because only the specs expected to change had been run.
+**Root Cause**: A subset run does not compile the other specs that build the same type.
+**Fix**: The fixture gets `source` (`e83bfd32`).
+**Prevention**: After widening a shared type, run the whole `npm run test:ci` before the gate.
+
 ## [2026-12-06] station-faults: A note typed as moderators-only could become public
 
 **Problem**: A re-read removed the "Only moderators see this note." box and **Yes** sent the claim without the typed note; a retried claim could carry that note to a unit with an open issue, where notes are public.
