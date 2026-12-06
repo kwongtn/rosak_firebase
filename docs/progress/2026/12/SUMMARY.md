@@ -19,6 +19,7 @@
 - Finder review fixes: how to find each unit, an off page when the board says off, an announced read result and kept focus; older issues and sign-in error handling fixed.
 - Rider notes and flags (phase 1b): write a note with a report or after a vote, read notes on the unit timeline, flag or remove one. All of it is hidden while `ASSET_NOTES` is off.
 - Moderator screens (phase 1b): To review on `/station`, and Confirm, Fixed checked, Dismiss, Verify, merge, and hide or keep a note on the unit page.
+- Review fixes: a moderator's checked fix cannot close an issue they were not asked about, and a note typed for moderators is never sent where riders would read it.
 
 ## Highlights
 

@@ -11,12 +11,26 @@
 
 ---
 
+## [2026-12-06] station-faults: A note typed as moderators-only could become public
+
+**Problem**: A re-read removed the "Only moderators see this note." box and **Yes** sent the claim without the typed note; a retried claim could carry that note to a unit with an open issue, where notes are public.
+**Root Cause**: Who could read the note followed live state, and nothing checked it again at send.
+**Fix**: The question remembers it showed the box, sends nothing when the claim can no longer take the note, and keeps the text as not sent; the server answers `CHANGED` to a note without `issueId` on an open issue (`3c0828e4`, `eb71377e`).
+**Prevention**: When text is typed for a limited audience, check the audience again at send on both sides, and never drop typed text because a re-read removed its box.
+
+## [2026-12-06] station-faults: An editable form stood beside a kept send
+
+**Problem**: The add-unit form stayed editable while its report waited on **Retry** or **Try again**, which send the original input, so an edited note was ignored.
+**Root Cause**: The listed-unit form hid itself in those states; the add-unit form did not get the same rule.
+**Fix**: One rule for both (`4571acc6`).
+**Prevention**: Where a button resends a stored input, show no editable copy of it.
+
 ## [2026-12-06] station: A moderator's check value was read at send, not when asked
 
 **Problem**: A board re-read under the open **It works now** question moved the last "broken" time the send carried, so a newer report the moderator had not seen did not answer "This changed" and the issue closed.
 **Root Cause**: `worksDraft` read the unit's `lastBrokenAt` at send time.
 **Fix**: The question keeps the value from when it opens and the send carries it; Dismiss does the same (`9fcddf05`, `d7b25ec1`).
-**Prevention**: Capture an optimistic-check value when its question or form is shown, and spec a re-read while it is open.
+**Prevention**: Capture an optimistic-check value when its question or form is shown, and spec a re-read while it is open. Recurred 2026-12-06: that fix kept a fallback (`seen ?? issue.lastBrokenAt`), so a question asked with nothing open still closed an issue that arrived under it. The send now carries the captured value or none (`7852660f`); never fall back to the current value for an optimistic check.
 
 ## [2026-12-06] station: A question's chips left the screen at large text
 
