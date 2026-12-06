@@ -232,6 +232,21 @@ describe("a flagged note's row", () => {
     expect(textOf(one("mod-keep-note"))).toBe("Keep note");
   });
 
+  it("tells alike rows apart by the note each button is about", async () => {
+    await open([flagged(), flagged({ id: "r:n2", note: "Call this number." }, "i2")]);
+
+    const hides = all("mod-hide-note");
+    expect(new Set(hides.map((button) => button.getAttribute("aria-label"))).size).toBe(1);
+    expect(
+      hides.map((button) =>
+        textOf(root().querySelector(`#${button.getAttribute("aria-describedby")}`)),
+      ),
+    ).toEqual([
+      "Riders cannot see this note: Ask for the man in red.",
+      "Riders cannot see this note: Call this number.",
+    ]);
+  });
+
   it("works without an issue, and links nowhere: the unit may be hidden", async () => {
     await open([flagged({}, "")]);
 

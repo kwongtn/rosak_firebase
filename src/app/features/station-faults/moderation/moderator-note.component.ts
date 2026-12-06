@@ -14,6 +14,8 @@ import type { ModeratedEntry } from "./moderation.queries";
 import { ModerationService, type ModerationAnswer } from "./moderation.service";
 import { MOD_TEXT, flagsText } from "./moderation.util";
 
+let nextId = 0;
+
 /**
  * A moderator's view of one note (spec 7.10, 8.4): the text riders cannot see, the flag counts, and
  * **Hide note** / **Keep note**; for a team claim, **Mark seen** and **Hide note**. A withdrawn
@@ -29,6 +31,7 @@ import { MOD_TEXT, flagsText } from "./moderation.util";
         <p class="text-base" data-testid="mod-withdrawn">{{ text.withdrawn }}</p>
       } @else if (hiddenText(); as shown) {
         <p
+          [id]="textId"
           class="border-border border-l-2 pl-3 text-base wrap-anywhere"
           data-testid="mod-hidden-text"
         >
@@ -49,6 +52,7 @@ import { MOD_TEXT, flagsText } from "./moderation.util";
               class="aria-disabled:opacity-50"
               [attr.aria-disabled]="busy() || null"
               [attr.aria-label]="'Mark seen: ' + about()"
+              [attr.aria-describedby]="describedBy()"
               (click)="decide()"
               data-testid="mod-mark-seen"
             >
@@ -63,6 +67,7 @@ import { MOD_TEXT, flagsText } from "./moderation.util";
               class="aria-disabled:opacity-50"
               [attr.aria-disabled]="busy() || null"
               [attr.aria-label]="'Hide note: ' + about()"
+              [attr.aria-describedby]="describedBy()"
               (click)="decide(true)"
               data-testid="mod-hide-note"
             >
@@ -77,6 +82,7 @@ import { MOD_TEXT, flagsText } from "./moderation.util";
               class="aria-disabled:opacity-50"
               [attr.aria-disabled]="busy() || null"
               [attr.aria-label]="'Keep note: ' + about()"
+              [attr.aria-describedby]="describedBy()"
               (click)="decide(false)"
               data-testid="mod-keep-note"
             >
@@ -96,11 +102,14 @@ export class ModeratorNoteComponent {
   /** Under To review the note is not on screen already, and may have been withdrawn. */
   readonly inQueue = input(false);
   readonly notesShown = input(true);
+  /** The host's element with the note's text, when it is on screen already. */
+  readonly shownTextId = input<string | null>(null);
   readonly answered = output<ModerationAnswer>();
 
   private readonly moderation = inject(ModerationService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly text = MOD_TEXT;
+  protected readonly textId = `moderator-note-${nextId++}`;
   protected readonly busy = signal(false);
   /** Decided here: the buttons go until the entry is read again. */
   protected readonly decided = linkedSignal({ source: this.entry, computation: () => false });
@@ -120,6 +129,10 @@ export class ModeratorNoteComponent {
   });
   protected readonly flags = computed(() =>
     this.notesShown() ? flagsText(this.entry().flags) : null,
+  );
+  /** The note's words, read with each button: two notes can share a claim and an age. */
+  protected readonly describedBy = computed(() =>
+    this.hiddenText() ? this.textId : this.shownTextId(),
   );
   protected readonly canMarkSeen = computed(() => this.teamClaim());
   protected readonly canHide = computed(() => {

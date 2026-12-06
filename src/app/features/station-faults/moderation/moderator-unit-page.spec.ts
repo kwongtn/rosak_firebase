@@ -98,6 +98,9 @@ const one = (id: string) => h.byTestId(id);
 const click = (id: string) => h.click(one(id));
 const statusLine = () => textOf(one("unit-status-line"));
 const said = () => textOf(one("mod-answer"));
+/** What a screen reader adds to the button's name: it tells alike buttons apart. */
+const describedBy = (id: string) =>
+  textOf(h.root().querySelector(`#${one(id)?.getAttribute("aria-describedby")}`));
 
 /** The variables of the one request out for `name`, answered with `data`. */
 async function answered(name: string, data: unknown): Promise<Record<string, unknown>> {
@@ -652,6 +655,9 @@ describe("a note on the timeline", () => {
     expect(one("mod-keep-note")!.getAttribute("aria-label")).toBe(
       "Keep note: A rider says it's broken, 2 days ago",
     );
+    // The words already on screen, which the buttons act on.
+    expect(describedBy("mod-hide-note")).toBe("The door does not close.");
+    expect(describedBy("mod-keep-note")).toBe("The door does not close.");
   });
 
   it("hides a note", async () => {
@@ -673,6 +679,9 @@ describe("a note on the timeline", () => {
       "Riders cannot see this note: The door does not close.",
     );
     expect(one("mod-hide-note")).toBeNull();
+    expect(describedBy("mod-keep-note")).toBe(
+      "Riders cannot see this note: The door does not close.",
+    );
     await click("mod-keep-note");
     const sent = await answered("ModerateEntry", { moderateAssetEntry: answer() });
     expect(sent["input"]).toEqual({ entryId: "r:n1", hideNote: false });
@@ -744,6 +753,8 @@ describe("a team claim, in More on a team-marked unit", () => {
     expect(claims).toHaveLength(1);
     expect(textOf(claims[0])).toContain("A rider says it works, 3 h ago");
     expect(textOf(claims[0])).toContain("Only moderators see this note: I rode it just now.");
+    expect(describedBy("mod-mark-seen")).toBe("Only moderators see this note: I rode it just now.");
+    expect(describedBy("mod-hide-note")).toBe("Only moderators see this note: I rode it just now.");
     await click("mod-mark-seen");
     const sent = await answered("ModerateEntry", { moderateAssetEntry: answer() });
     expect(sent["input"]).toEqual({ entryId: "r:claim" });

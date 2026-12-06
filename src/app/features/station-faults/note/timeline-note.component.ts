@@ -186,7 +186,12 @@ let nextId = 0;
       }
       @if (actions.isModerator() && state() !== "REMOVED") {
         @defer (on immediate) {
-          <app-moderator-note [entry]="entry()" [about]="claim()" (answered)="moderated($event)" />
+          <app-moderator-note
+            [entry]="entry()"
+            [about]="claim()"
+            [shownTextId]="state() === 'SHOWN' ? id + '-text' : null"
+            (answered)="moderated($event)"
+          />
         }
       }
       <!-- Exists before its text changes, so the answer is read out (spec 9.4). -->
