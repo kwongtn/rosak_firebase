@@ -224,7 +224,7 @@ What riders and moderators of this site report about the station's units (it is 
   - `station-moderation.spec.ts`: To review, a note kept from its row, Dismiss and its Undo, nothing for a rider, with axe; To review, **More** and both merge questions at 320px with 200% text.
   - `unit-page.spec.ts`: What happened, earlier issues, a vote each way, the tally's ⓘ through to `/methodology#equipment`, a unit no longer listed.
   - `station-a11y.spec.ts`: axe (without `color-contrast`), the keyboard alone, the sticky bar never over the focused element at 100% and 200% text, 44px and 24px targets, 16px text boxes, reduced motion, and the contrast of the state colours in both themes, measured from what the browser paints.
-  - `station-layout.spec.ts`: nothing spills at 320px and 390px with 200% text, rider notes, their questions and the note boxes included.
+  - `station-layout.spec.ts`: nothing spills at 320px and 390px with 200% text, rider notes, their questions, the note boxes and the moderator screens included.
   - `station-ssr.spec.ts` (desktop): the server HTML of the station, unit and methodology pages, the first two with the flag off or unreadable too. It needs `dist/web/server`, which the development build writes.
 
 ## 🔎 The station finder (`/station`)
