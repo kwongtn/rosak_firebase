@@ -11,11 +11,32 @@
 
 ---
 
+## [2026-12-06] station-faults: A comment said the backend sends no CORS headers for the download
+
+**Problem**: A comment in `open-data-download.ts`, one in its spec and two component docs said the equipment download carries no CORS headers, so a script cannot read it. The backend does allow this site's origin (a script could read the body) and exposes none of the `X-Export-*` headers.
+**Root Cause**: "CORS exposes none of its headers" was shortened to "no CORS headers" and written down without reading `CORS_ALLOWED_ORIGINS` and the missing `CORS_EXPOSE_HEADERS` in `rosak_backend/rosak/settings.py`.
+**Fix**: Reworded in all four places (`23b46624`).
+**Prevention**: State a CORS fact in two halves, read from the settings: which origins may read the body, and which response headers are exposed. A navigation to the file needs neither.
+
+## [2026-12-06] tracker: The credit covered stop positions only, and the docs recorded that as a decision
+
+**Problem**: A rider who switched on only a realtime layer (RapidBus KL, myBAS) saw vehicles from data.gov.my under a credits box that named only OpenStreetMap. `docs/components/tracker.md` said the realtime feeds "carry no credit here".
+**Root Cause**: The credit was written for the one data set the task named (station positions) and keyed to the stops layers. Nobody checked the licence of the other feeds the page draws; data.gov.my licenses its GTFS Realtime feeds CC BY 4.0 like the static ones (taken from a reviewer's reading of its page, not re-read).
+**Fix**: One credit, "Transit data: data.gov.my (CC BY 4.0)", for any stops or realtime layer, in the map box and in each such layer's info panel (`570b58fc`).
+**Prevention**: Credit by data source, not by feature: for every layer a page draws, find its feed's licence. Treat "carries no credit" in a doc as a claim to verify.
+
+## [2026-12-06] tests: Two specs passed when the behaviour broke
+
+**Problem**: With `http://localhost:8000/operation/equipment.csv` written into `open-data-download.ts`, its spec and the finder and methodology specs still passed. With `target` and `rel` removed from both links of the data.gov.my credit, nothing failed.
+**Root Cause**: The specs compared the link with `environment.backendUrl`, the same local address as the hard-coded one in the test build, so config and literal could not be told apart. No spec read the attributes that make an external link safe.
+**Fix**: The download spec sets its own `environment.backendUrl` before creating the component and restores it after (`09a49745`). The credit component has a spec asserting address, `target` and `rel` of each link (`42fc65a3`).
+**Prevention**: Compare a config-derived value with one the config does not hold, and put the build's value back after. Assert the attributes a link exists for. Break the code on purpose once and see the spec fail. The e2e specs cannot do the first: they build with the development configuration, whose backend URL is that same literal.
+
 ## [2026-12-06] tracker: The map showed no attribution, and a comment said it did
 
 **Problem**: The tracker map draws OpenStreetMap-derived data (base map, railway line) and showed no credit; a comment in `tracker-map.component.ts` said the map library drew one.
 **Root Cause**: Nobody checked it in a browser. The Mapbox and L7 setup here adds no attribution control.
-**Fix**: The tracker shell shows the OpenStreetMap credit, and a data.gov.my credit while a stops layer is on (`f0965e55`). Mapbox's own credit is still open.
+**Fix**: The tracker shell shows the OpenStreetMap credit, and a data.gov.my credit while a stops layer is on (`f0965e55`; for realtime layers too from `570b58fc`). Mapbox's own credit is still open.
 **Prevention**: Check a licence credit in a browser, with a style that names an attribution, before trusting a comment about library UI.
 
 ## [2026-12-06] tracker: A credit at a fixed offset was covered by the layer sheet bar at large text
