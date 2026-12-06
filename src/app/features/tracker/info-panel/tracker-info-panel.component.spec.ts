@@ -319,6 +319,21 @@ describe("TrackerInfoPanelComponent with a large layer", () => {
     vi.unstubAllGlobals();
   });
 
+  it("credits data.gov.my for the stop positions in each view of a stops layer", async () => {
+    await openStops(range(3));
+    const credit = () => element().querySelector('[data-testid="stops-credit"]');
+    expect(credit()?.textContent?.replace(/\s+/g, " ")).toContain("CC BY 4.0");
+
+    await show("table");
+    expect(credit()).not.toBeNull();
+    await show("json");
+    expect(credit()).not.toBeNull();
+
+    fixture.componentRef.setInput("kind", "railway");
+    await fixture.whenStable();
+    expect(credit()).toBeNull();
+  });
+
   it("renders the table a page of 100 rows at a time", async () => {
     await openStops(range(250));
     await show("table");

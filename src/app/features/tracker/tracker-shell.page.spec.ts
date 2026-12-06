@@ -2,6 +2,7 @@ import {
   CUSTOM_ELEMENTS_SCHEMA,
   ErrorHandler,
   provideZonelessChangeDetection,
+  signal,
 } from "@angular/core";
 import {
   ComponentFixture,
@@ -15,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NewVersionService } from "../../core/version/new-version.service";
 import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.component";
 import { GtfsRealtimeService } from "./data/gtfs-realtime.service";
+import { GtfsStaticService } from "./data/gtfs-static.service";
 import { MobileLayerSheetComponent } from "./status-card/mobile-layer-sheet.component";
 import { StatusCardComponent } from "./status-card/status-card.component";
 import { TrackerShellPage } from "./tracker-shell.page";
@@ -27,6 +29,8 @@ import { TrackerShellPage } from "./tracker-shell.page";
 describe("TrackerShellPage map load", () => {
   const reloadForNewVersion = vi.fn();
   const handleError = vi.fn();
+  /** The applied stops layers, by key. */
+  const stopsLayers = signal<Record<string, unknown>>({});
   let fixture: ComponentFixture<TrackerShellPage>;
 
   const skeleton = () => fixture.debugElement.query(By.css("app-tracker-map-skeleton"));
@@ -45,11 +49,13 @@ describe("TrackerShellPage map load", () => {
   beforeEach(async () => {
     reloadForNewVersion.mockClear();
     handleError.mockClear();
+    stopsLayers.set({});
     await TestBed.configureTestingModule({
       imports: [TrackerShellPage],
       providers: [
         provideZonelessChangeDetection(),
         { provide: GtfsRealtimeService, useValue: { resumeAll: vi.fn(), pauseAll: vi.fn() } },
+        { provide: GtfsStaticService, useValue: { sources: stopsLayers } },
         { provide: NewVersionService, useValue: { reloadForNewVersion } },
         { provide: ErrorHandler, useValue: { handleError } },
       ],
@@ -63,6 +69,39 @@ describe("TrackerShellPage map load", () => {
     fixture = TestBed.createComponent(TrackerShellPage);
     fixture.detectChanges();
   }, 90_000);
+
+  it("credits data.gov.my over the map while a stops layer is on, and only then", async () => {
+    const credit = () => fixture.debugElement.query(By.css('[data-testid="stops-credit"]'));
+    expect(credit()).toBeNull();
+
+    stopsLayers.set({ "rapid-rail-kl": {} });
+    await fixture.whenStable();
+    expect(credit().nativeElement.textContent.replace(/\s+/g, " ")).toContain(
+      "Stop positions: data.gov.my",
+    );
+    expect(
+      credit()
+        .queryAll(By.css("a"))
+        .map((link) => link.nativeElement.getAttribute("href")),
+    ).toEqual([
+      "https://developer.data.gov.my/realtime-api/gtfs-static",
+      "https://creativecommons.org/licenses/by/4.0/",
+    ]);
+
+    stopsLayers.set({});
+    await fixture.whenStable();
+    expect(credit()).toBeNull();
+  });
+
+  it("credits OpenStreetMap on the map, whose data it draws, and not where the map failed", async () => {
+    const credit = () => fixture.debugElement.query(By.css('[data-testid="osm-credit"]'));
+    expect(credit().nativeElement.getAttribute("href")).toBe(
+      "https://www.openstreetmap.org/copyright",
+    );
+
+    await renderChunkFailure();
+    expect(credit()).toBeNull();
+  });
 
   it("shows the skeleton, and no error, while the map chunk loads", () => {
     fixture.detectChanges();

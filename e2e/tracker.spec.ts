@@ -1,4 +1,6 @@
+import type { Page } from "@playwright/test";
 import { transit_realtime } from "gtfs-realtime-bindings";
+import JSZip from "jszip";
 
 import { expect, test } from "./helpers/mock-graphql";
 
@@ -38,6 +40,20 @@ function vehicleFeed(first: { label?: string; longitude?: number } = {}): Buffer
     })),
   });
   return Buffer.from(transit_realtime.FeedMessage.encode(message).finish());
+}
+
+/** A one-station GTFS-static zip behind the app's proxy (which the static server has not got), and a
+ * blank map style. */
+async function stubStopsAndMap(page: Page): Promise<void> {
+  const zip = new JSZip();
+  zip.file("stops.txt", "stop_id,stop_name,stop_lat,stop_lon\n1,KL Sentral,3.134,101.686\n");
+  const body = await zip.generateAsync({ type: "nodebuffer" });
+  await page.route("**/api/gtfs-proxy?*", (route) =>
+    route.fulfill({ contentType: "application/zip", body }),
+  );
+  await page.route("https://api.mapbox.com/**", (route) =>
+    route.fulfill({ json: { version: 8, sources: {}, layers: [] }, headers: CORS }),
+  );
 }
 
 test("a selected realtime feed draws its vehicles on the map", async ({ page }) => {
@@ -169,6 +185,83 @@ test("the feed info panel's Full screen button sits on the line of the sheet's C
   await expect
     .poll(async () => Math.abs((await middle("Exit full screen")) - (await middle("Close"))))
     .toBeLessThan(0.5);
+});
+
+test("a stops layer credits data.gov.my for its positions, on the map and in its panel", async ({
+  page,
+}) => {
+  await stubStopsAndMap(page);
+  await page.goto("/tracker");
+  const credit = page.getByTestId("stops-credit").filter({ visible: true });
+  await expect(credit).toHaveCount(0);
+
+  const card = page.locator("app-status-card");
+  const stops = card.locator("details").filter({ hasText: "Stops layer" });
+  await stops.locator("summary").click();
+  await stops
+    .locator("label")
+    .filter({ hasText: /^KTMB$/ })
+    .click();
+  await page.getByRole("button", { name: "Apply" }).click();
+
+  await expect(credit).toContainText("Stop positions: data.gov.my");
+  await expect(credit.getByRole("link", { name: /^CC BY 4\.0/ })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by/4.0/",
+  );
+
+  // The first load swaps the card for its skeleton, and the category comes back closed.
+  if (!(await stops.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await stops.locator("summary").click();
+  }
+  await card.getByRole("button", { name: "KTMB — layer info" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "KTMB" }).getByTestId("stops-credit"),
+  ).toBeVisible();
+});
+
+for (const width of [1280, 390]) {
+  test(`the map credits OpenStreetMap at ${width}px, clear of everything over it`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.route("https://api.mapbox.com/**", (route) =>
+      route.fulfill({ json: { version: 8, sources: {}, layers: [] }, headers: CORS }),
+    );
+    await page.goto("/tracker");
+    await expect(page.locator("app-tracker-map-skeleton")).toHaveCount(0);
+
+    const credit = page.getByTestId("osm-credit").filter({ visible: true });
+    await expect(credit).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+    // A trial click fails if the layer card, the sheet's bar or the map library's logo covers it.
+    await credit.click({ trial: true });
+  });
+}
+
+test("at 320px with 200% text, both map credits stay clear of the layer sheet's bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await stubStopsAndMap(page);
+  await page.goto("/tracker");
+
+  await page.getByRole("button", { name: /^Layers/ }).click();
+  const stops = page.locator("app-mobile-layer-sheet details").filter({ hasText: "Stops layer" });
+  await stops.locator("summary").click();
+  await stops
+    .locator("label")
+    .filter({ hasText: /^KTMB$/ })
+    .click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  const bar = page.locator("app-mobile-layer-sheet button[aria-expanded]");
+  await bar.click();
+  // Two chips (route and stops) on a bar this narrow wrap onto two rows at this text size.
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+
+  const credits = page.getByTestId("map-credits").filter({ visible: true });
+  await expect(credits.getByTestId("stops-credit")).toBeVisible();
+  const box = (await credits.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
 });
 
 test.describe("on a phone", () => {

@@ -27,6 +27,14 @@ import { injectIsDesktopLayout } from "./desktop-layout";
           ></button>
         }
         <div class="bg-background fixed inset-x-0 bottom-0 z-30 rounded-t-2xl border-t shadow-lg">
+          @if (!expanded()) {
+            <!-- What the page projects (the map credits) sits just above the bar, however tall
+                 the bar grows: its chips wrap at large text sizes. Open, the sheet covers the map
+                 and a tall credit would run off the top. -->
+            <div class="pointer-events-none absolute inset-x-2 bottom-full mb-2">
+              <ng-content />
+            </div>
+          }
           <button
             type="button"
             class="flex w-full items-center justify-between gap-2 px-4 py-3"

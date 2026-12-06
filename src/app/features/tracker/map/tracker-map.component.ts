@@ -85,9 +85,9 @@ const RAIL_LINE_FILE = "malaysia_railway.geo.json";
 
     /* AntV L7's own vanity logo (.l7-control-logo, inside .l7-control-container's bottom-left
        quadrant) — a raw DOM node the library injects itself (not something Angular templates here),
-       by default parked bottom-left at z-index 999. This is NOT map-tile attribution: Mapbox's own
-       required "© Mapbox © OpenStreetMap" control (.l7-control-attribution) is a separate element
-       this rule never touches, so hiding this one carries no tile-license implication.
+       by default parked bottom-left at z-index 999. This is NOT map-tile attribution, so hiding it
+       carries no tile-license implication. The map draws no attribution control of its own: the
+       shell credits OpenStreetMap over the map (TrackerShellPage).
        On /tracker's mobile layout, the logo's default corner is the exact one
        MobileLayerSheetComponent's bottom sheet lives in, and 999 comfortably outranks the sheet's own
        z-30 — so it sat on top of, and blocked taps on, the sheet's header bar. An earlier revision

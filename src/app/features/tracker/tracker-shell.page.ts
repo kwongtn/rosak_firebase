@@ -1,20 +1,25 @@
+import { NgTemplateOutlet } from "@angular/common";
 import {
   Component,
   ElementRef,
   ErrorHandler,
   OnDestroy,
+  computed,
   effect,
   inject,
   signal,
   viewChild,
 } from "@angular/core";
 import { NewVersionService } from "../../core/version/new-version.service";
+import { OsmCredit } from "../../domain-ui/osm-credit/osm-credit";
 import { ErrorBoxComponent } from "../../ui/error-box/error-box";
 import { GtfsRealtimeService } from "./data/gtfs-realtime.service";
+import { GtfsStaticService } from "./data/gtfs-static.service";
 import { TrackerMapComponent } from "./map/tracker-map.component";
 import { TrackerMapSkeletonComponent } from "./map/tracker-map-skeleton.component";
 import { StatusCardComponent } from "./status-card/status-card.component";
 import { MobileLayerSheetComponent } from "./status-card/mobile-layer-sheet.component";
+import { StopsCreditComponent } from "./stops-credit/stops-credit.component";
 import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.component";
 
 /**
@@ -38,6 +43,9 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
     MobileLayerSheetComponent,
     CompactNavComponent,
     ErrorBoxComponent,
+    NgTemplateOutlet,
+    OsmCredit,
+    StopsCreditComponent,
   ],
   template: `
     <div class="relative h-screen w-screen overflow-hidden">
@@ -76,15 +84,40 @@ import { CompactNavComponent } from "../../shell/compact-nav/compact-nav.compone
           <app-tracker-map-skeleton class="absolute inset-0" />
         </div>
       }
+      <!-- Licence duties, shown on the map itself because the map library draws no attribution:
+           the base map and the railway line are OpenStreetMap data, and the stops are
+           data.gov.my's (while any stops layer is on). From sm: up the box sits above the map
+           library's logo; below sm: the layer sheet holds it above its bar, whose height varies. -->
+      <ng-template #mapCredits>
+        <div
+          class="bg-background/90 pointer-events-auto inline-flex max-w-full flex-col items-start rounded-md px-2 py-1"
+          data-testid="map-credits"
+        >
+          <osm-credit />
+          @if (stopsShown()) {
+            <app-stops-credit />
+          }
+        </div>
+      </ng-template>
+      @if (!loadError()) {
+        <div class="pointer-events-none absolute right-2 bottom-10 left-2 z-10 hidden sm:block">
+          <ng-container [ngTemplateOutlet]="mapCredits" />
+        </div>
+      }
       <div class="absolute top-3 right-3 z-10">
         <app-status-card />
       </div>
-      <app-mobile-layer-sheet />
+      <app-mobile-layer-sheet>
+        @if (!loadError()) {
+          <ng-container [ngTemplateOutlet]="mapCredits" />
+        }
+      </app-mobile-layer-sheet>
     </div>
   `,
 })
 export class TrackerShellPage implements OnDestroy {
   private readonly gtfsRealtime = inject(GtfsRealtimeService);
+  private readonly gtfsStatic = inject(GtfsStaticService);
   private readonly newVersion = inject(NewVersionService);
   private readonly errorHandler = inject(ErrorHandler);
 
@@ -95,6 +128,9 @@ export class TrackerShellPage implements OnDestroy {
   /** The error block's element: it exists only once the deferred map chunk failed to load, which
    * is the one signal a template has for that (a defer block has no error output). */
   protected readonly loadError = viewChild<ElementRef<HTMLElement>>("loadError");
+
+  /** Whether any stops layer is on. */
+  protected readonly stopsShown = computed(() => Object.keys(this.gtfsStatic.sources()).length > 0);
 
   /** GtfsRealtimeService is root-provided — it (and its RtSources) outlive this component
    * across navigations. Resuming here (a no-op the very first time, since nothing's applied

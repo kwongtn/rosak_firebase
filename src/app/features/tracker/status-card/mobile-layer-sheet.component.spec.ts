@@ -108,6 +108,29 @@ describe("MobileLayerSheetComponent", () => {
     expect(fixture.nativeElement.querySelector("app-layer-checklist")).not.toBeNull();
   });
 
+  it("holds what the page projects above its bar, until the sheet opens", async () => {
+    stubMatchMedia(false);
+    @Component({
+      imports: [MobileLayerSheetComponent],
+      template: `<app-mobile-layer-sheet><p id="projected">credit</p></app-mobile-layer-sheet>`,
+    })
+    class Host {}
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const projected = fixture.nativeElement.querySelector("#projected");
+    expect(projected.parentElement.className).toContain("bottom-full");
+    expect(
+      projected.parentElement.parentElement.querySelector("button[aria-expanded]"),
+    ).not.toBeNull();
+
+    fixture.nativeElement.querySelector("button[aria-expanded]").click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#projected")).toBeNull();
+  });
+
   it("builds and drops the sheet as the viewport crosses the breakpoint", async () => {
     const media = stubMatchMedia(false);
     const fixture = create();
