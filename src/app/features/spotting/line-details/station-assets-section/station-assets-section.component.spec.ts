@@ -22,12 +22,14 @@ const STATIONS: Station[] = [
         assetType: "LIFT",
         officialid: "KJ15-L1",
         shortDescription: "Lift to Platform 1",
+        source: "TEAM",
       },
       {
         id: "a2",
         assetType: "ESCALATOR",
         officialid: "KJ15-E4",
         shortDescription: null,
+        source: "TEAM",
       },
     ],
   },
@@ -103,6 +105,33 @@ describe("StationAssetsSectionComponent", () => {
     expect(assetFields).not.toContain("stations");
     req.flush({ data: { lines: [{ id: "4", stations: [] }] } });
     await fixture.whenStable();
+  });
+
+  it("asks where each asset's details came from", async () => {
+    const req = httpMock.expectOne(
+      (r) => r.method === "POST" && r.body.query.includes("LineStationAssets"),
+    );
+    expect(assetFieldsOf(req.request.body.query)).toContain("source");
+    req.flush({ data: { lines: [{ id: "4", stations: [] }] } });
+    await fixture.whenStable();
+  });
+
+  it("credits OpenStreetMap once under the stations when units from it are listed", async () => {
+    const mapped = (id: string) => ({ ...STATIONS[0].assets[0], id, source: "OSM" as const });
+    await answerWith([
+      { ...STATIONS[0], assets: [mapped("o1")] },
+      { ...STATIONS[1], assets: [mapped("o2")] },
+    ]);
+
+    const credits = root().querySelectorAll('[data-testid="osm-credit"]');
+    expect(credits).toHaveLength(1);
+    expect(credits[0].getAttribute("href")).toBe("https://www.openstreetmap.org/copyright");
+  });
+
+  it("credits nobody where no listed unit is from OpenStreetMap", async () => {
+    await answerWith(STATIONS);
+
+    expect(root().querySelector('[data-testid="osm-credit"]')).toBeNull();
   });
 
   it("labels each asset by kind and name, with no state", async () => {

@@ -7,6 +7,7 @@ import {
   VehicleStatus,
   WheelStatus,
 } from "../../../core/graphql/types";
+import type { AssetSource } from "../../station-faults/data/fault.queries";
 
 /* ---------------------------------------------------------------------- *
  * lines — line tabs / redirect target for bare /spotting
@@ -438,6 +439,7 @@ export const LINE_STATION_ASSETS_QUERY = gql`
           assetType
           officialid
           shortDescription
+          source
         }
       }
     }
@@ -461,6 +463,8 @@ interface StationAsset {
   assetType: AssetType;
   officialid: string | null;
   shortDescription: string | null;
+  /** Where the details came from: OpenStreetMap is credited where its units show. */
+  source: AssetSource;
 }
 
 export interface LineStationAssetsQueryData {

@@ -320,7 +320,13 @@ for (const [width, percent] of [
                   id: "7",
                   displayName: "Pasar Seni",
                   assets: [
-                    { id: "a1", assetType: "ESCALATOR", officialid: null, shortDescription: name },
+                    {
+                      id: "a1",
+                      assetType: "ESCALATOR",
+                      officialid: null,
+                      shortDescription: name,
+                      source: "OSM",
+                    },
                   ],
                 },
               ],
@@ -340,6 +346,13 @@ for (const [width, percent] of [
       const inner = (await label.boundingBox())!;
       expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
       expect(await splitWords(label)).toEqual([]);
+
+      // The listed unit is OpenStreetMap's, so the list credits it, whole and on the screen.
+      const credit = page.getByTestId("osm-credit");
+      await expect(credit).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+      const box = (await credit.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(box.height).toBeGreaterThanOrEqual(44);
     });
   });
 }

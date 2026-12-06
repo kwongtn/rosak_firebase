@@ -3,6 +3,7 @@ import { RouterLink } from "@angular/router";
 import { injectIsBrowser } from "../../../../core/composables/is-browser";
 import { graphqlResource } from "../../../../core/graphql/graphql-client";
 import { revalidateOnReturn } from "../../../../core/routing/revalidate-on-return";
+import { OsmCredit, fromOsm } from "../../../../domain-ui/osm-credit/osm-credit";
 import { detailsRouteOf } from "../../data/spotting-route-patterns";
 import { HlmBadge } from "../../../../ui/badge/badge";
 import { HlmSkeleton } from "../../../../ui/skeleton/skeleton";
@@ -23,7 +24,7 @@ import {
  */
 @Component({
   selector: "app-station-assets-section",
-  imports: [RouterLink, HlmBadge, HlmSkeleton, RetryBannerComponent],
+  imports: [RouterLink, HlmBadge, HlmSkeleton, RetryBannerComponent, OsmCredit],
   template: `
     <div class="flex flex-col gap-3">
       <!-- bg-background sticky, matching every other section header on this page (the title
@@ -109,6 +110,9 @@ import {
             </div>
           }
         </div>
+        @if (credited()) {
+          <osm-credit />
+        }
       }
     </div>
   `,
@@ -147,6 +151,11 @@ export class StationAssetsSectionComponent {
   }));
 
   protected readonly stations = computed(() => this.resource.data()?.lines[0]?.stations ?? []);
+  /** OpenStreetMap is credited under the list when it holds its units. These units show also while
+   *  `ASSET_FAULTS` is off. */
+  protected readonly credited = computed(() =>
+    this.stations().some((station) => station.assets.some(fromOsm)),
+  );
 
   constructor() {
     // Keep-alive retains stale data, so silently revalidate when the details route is re-entered.
