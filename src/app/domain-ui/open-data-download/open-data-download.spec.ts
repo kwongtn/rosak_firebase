@@ -30,7 +30,7 @@ describe("OpenDataDownload", () => {
     const host = await render();
 
     const link = host.querySelector('[data-testid="open-data-link"]')!;
-    // A plain link: the API answers no CORS headers a script could read, so nothing fetches it.
+    // A plain link on purpose: a script could read the body but none of the X-Export-* headers.
     expect(link.getAttribute("href")).toBe("https://backend.example.test/operation/equipment.csv");
     expect(textOf(link)).toBe("Download the equipment list (CSV)");
   });

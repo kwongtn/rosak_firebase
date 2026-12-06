@@ -7,8 +7,10 @@ import { OsmCredit } from "../osm-credit/osm-credit";
  * The equipment list as open data (ODbL): the download, its licence and the OpenStreetMap credit.
  * Show it only while reporting is on: the backend answers 404 otherwise.
  *
- * A plain link on purpose: the backend lets no script of this origin read the file (no CORS
- * headers), so nothing fetches it.
+ * A plain link on purpose: a navigation needs no CORS, and `Content-Disposition: attachment` saves
+ * the file under the name the backend gives it. A script could read the body but none of the
+ * `X-Export-*` headers (source, licence, time, row count, whether the list was cut off), so keep it
+ * a link.
  */
 @Component({
   selector: "open-data-download",

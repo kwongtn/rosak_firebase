@@ -44,9 +44,11 @@ integrations — most features use one; several straddle two:
 ```
 
 The backend also serves `operation/equipment.csv`, the open-data download of the lifts and
-escalators (public, off while `ASSET_FAULTS` is off, no CORS headers). The web only links to it, from
-`/station` and `/methodology` (`domain-ui/open-data-download`, built on `environment.backendUrl` like
-the other REST calls), and never `fetch()`es it.
+escalators (public, off while `ASSET_FAULTS` is off). Its CORS settings let this site's origin read
+the body but expose none of the `X-Export-*` headers (source, licence, time, row count, truncated).
+The web only links to it, from `/station` and `/methodology` (`domain-ui/open-data-download`, built
+on `environment.backendUrl` like the other REST calls), and never `fetch()`es it: a navigation needs
+no CORS, and `Content-Disposition: attachment` saves the file under the name the backend gives it.
 
 **Cross-cutting UI layers** used by nearly every feature: `src/app/ui/*` (Spartan/Helm primitives —
 button, badge, skeleton, sheet, table, toast…, plus `app-avatar` and `app-external-link-icon`),
