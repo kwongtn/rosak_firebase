@@ -1,0 +1,40 @@
+import { provideZonelessChangeDetection } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { describe, expect, it } from "vitest";
+
+import { environment } from "../../../environments/environment";
+import { OpenDataDownload } from "./open-data-download";
+
+async function render(): Promise<HTMLElement> {
+  TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+  const fixture = TestBed.createComponent(OpenDataDownload);
+  await fixture.whenStable();
+  return fixture.nativeElement as HTMLElement;
+}
+
+const textOf = (el: Element) => el.textContent?.replace(/\s+/g, " ").trim();
+
+describe("OpenDataDownload", () => {
+  it("links the equipment list on the backend the build points at", async () => {
+    const host = await render();
+
+    const link = host.querySelector('[data-testid="open-data-link"]')!;
+    // A plain link: the API answers no CORS headers a script could read, so nothing fetches it.
+    expect(link.getAttribute("href")).toBe(`${environment.backendUrl}operation/equipment.csv`);
+    expect(textOf(link)).toBe("Download the equipment list (CSV)");
+  });
+
+  it("names the licence, linked, and credits OpenStreetMap beside it", async () => {
+    const host = await render();
+
+    const licence = host.querySelector('[data-testid="odbl-link"]')!;
+    expect(licence.getAttribute("href")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+    expect(licence.getAttribute("target")).toBe("_blank");
+    expect(licence.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(textOf(licence)).toBe("Open Database Licence (ODbL) 1.0 (opens in new tab)");
+
+    expect(host.querySelector('[data-testid="osm-credit"]')?.getAttribute("href")).toBe(
+      "https://www.openstreetmap.org/copyright",
+    );
+  });
+});

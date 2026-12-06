@@ -7,6 +7,7 @@ import {
   type AssetRulesQueryData,
 } from "../../core/methodology/asset-rules.queries";
 import { METHODOLOGY_SECTIONS } from "../../core/methodology/methodology.content";
+import { OpenDataDownload } from "../../domain-ui/open-data-download/open-data-download";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { DisclaimerNote } from "../../ui/disclaimer-note/disclaimer-note";
@@ -34,7 +35,8 @@ const META_DESCRIPTION =
  * numbers, never a number of its own. The page is `RenderMode.Server` (see app.routes.server.ts): it
  * must be indexable and the sources section will gain DATA_PROVENANCE.md's public `dataSources`
  * fetch — until that query lands the section renders the in-progress state, never a hardcoded
- * license string.
+ * license string. The one licence the page does name is the site's own: the equipment download's, in
+ * the `equipment` section while reporting is switched on (`open-data-download`).
  */
 @Component({
   selector: "app-methodology",
@@ -43,6 +45,7 @@ const META_DESCRIPTION =
     AppNavComponent,
     DisclaimerNote,
     MethodologySectionComponent,
+    OpenDataDownload,
     RetryBannerComponent,
   ],
   templateUrl: "./methodology.page.html",
@@ -59,6 +62,9 @@ export class MethodologyPage {
     const rules = this.rules.data()?.assetRules;
     return rules ? assetRuleTokens(rules) : null;
   });
+
+  /** Whether to offer the equipment download: only once the backend has said reporting is on. */
+  protected readonly openData = computed(() => this.rules.data()?.assetRules.enabled === true);
 
   constructor() {
     inject(Meta).updateTag({ name: "description", content: META_DESCRIPTION });

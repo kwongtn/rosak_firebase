@@ -202,7 +202,11 @@ describe("methodology registry drift", () => {
           )
         : [];
 
-    expect(selected.sort()).toEqual(servedThresholds().sort());
+    // `enabled` is no threshold: the page reads it to offer the open-data download.
+    expect(selected).toContain("enabled");
+    expect(selected.filter((field) => field !== "enabled").sort()).toEqual(
+      servedThresholds().sort(),
+    );
     expect(Object.keys(SAMPLE_THRESHOLDS).sort()).toEqual(servedThresholds().sort());
     for (const field of servedThresholds()) {
       expect(equipment, field).toContain(`{{assetRules.${field}}}`);
@@ -258,6 +262,14 @@ describe("methodology registry drift", () => {
     expect(METRIC_DOCS.find((entry) => entry.id === "equipment.limits")?.definition).toContain(
       "A note added later counts as one of them.",
     );
+  });
+
+  it("says what the open-data download holds, and what it leaves out", () => {
+    const metric = METRIC_DOCS.find((entry) => entry.id === "equipment.open-data");
+    expect(metric?.sectionId).toBe("equipment");
+    expect(metric?.definition).toContain("CSV");
+    expect(metric?.definition).toContain("units riders added included");
+    expect(metric?.definition).toContain("no descriptions, notes, photos, reports or accounts");
   });
 
   it("keeps the station popovers' copy free of backend tokens", () => {

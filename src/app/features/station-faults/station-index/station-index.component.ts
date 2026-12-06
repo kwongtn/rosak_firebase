@@ -19,6 +19,7 @@ import { injectIsBrowser } from "../../../core/composables/is-browser";
 import { graphqlResource } from "../../../core/graphql/graphql-client";
 import { metricTooltip } from "../../../core/methodology/methodology-render.util";
 import { readStorageItem, writeStorageItem } from "../../../core/util/web-storage.util";
+import { OpenDataDownload } from "../../../domain-ui/open-data-download/open-data-download";
 import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
 import { HlmButton } from "../../../ui/button/button";
@@ -83,6 +84,7 @@ const DESCRIPTION =
     RetryBannerComponent,
     FinderRowComponent,
     ToReviewComponent,
+    OpenDataDownload,
   ],
   // `app-unit-state` reads its minute clock and class labels from this. Nothing is bound to it, so
   // it reads no board and sends nothing.
@@ -308,6 +310,11 @@ const DESCRIPTION =
             <p class="text-muted-foreground text-base" data-testid="finder-disclaimer">
               Only what riders have reported. A lift with no reports may still be broken.
             </p>
+            <!-- Only while a board has said reporting is on. Its OpenStreetMap credit is the one
+                 for the lists above. -->
+            @if (board.data()?.assetRules.enabled) {
+              <open-data-download />
+            }
           }
         }
       </main>

@@ -18,6 +18,9 @@
               </p>
             }
           }
+          @if (section.id === "equipment" && openData()) {
+            <open-data-download />
+          }
         </app-methodology-section>
       }
     </div>

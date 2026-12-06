@@ -13,6 +13,7 @@ import {
   renderMethodologyCopy,
 } from "../../core/methodology/methodology-render.util";
 import { SAMPLE_THRESHOLDS } from "../../../testing/asset-thresholds";
+import { environment } from "../../../environments/environment";
 import { AppFooterComponent } from "../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../shell/app-nav/app-nav.component";
 import { InfoPopover } from "../../ui/info-popover/info-popover";
@@ -44,8 +45,8 @@ describe("methodology page", () => {
       String((request.body as { query?: string })?.query).includes("query AssetRules"),
     );
 
-  const answerRules = async (rules = SAMPLE_THRESHOLDS): Promise<void> => {
-    rulesRequest().flush({ data: { assetRules: rules } });
+  const answerRules = async (enabled = true): Promise<void> => {
+    rulesRequest().flush({ data: { assetRules: { ...SAMPLE_THRESHOLDS, enabled } } });
     await settle();
   };
 
@@ -221,6 +222,7 @@ describe("methodology page", () => {
 
       expect(textOf(equipment())).toContain("Couldn't load the current numbers.");
       expect(equipment().querySelector("dl")).toBeNull();
+      expect(equipment().querySelector('[data-testid="open-data-download"]')).toBeNull();
 
       const retry = [...equipment().querySelectorAll("button")].find(
         (button) => button.textContent?.trim() === "Try Now",
@@ -234,7 +236,35 @@ describe("methodology page", () => {
     });
   });
 
-  it("never renders a license or attribution literal", () => {
-    expect(root.innerHTML).not.toMatch(/CC[- ]?BY|ODbL|OpenStreetMap|data\.gov\.my/i);
+  describe("lifts and escalators: the open-data download (a licence duty)", () => {
+    const download = () =>
+      sectionEl("equipment").querySelector('[data-testid="open-data-download"]');
+
+    it("is offered, with its licence and the credit, while reporting is switched on", async () => {
+      expect(download()).toBeNull();
+      await answerRules(true);
+
+      expect(
+        download()?.querySelector('[data-testid="open-data-link"]')?.getAttribute("href"),
+      ).toBe(`${environment.backendUrl}operation/equipment.csv`);
+      expect(download()?.querySelector('[data-testid="odbl-link"]')).not.toBeNull();
+      expect(download()?.querySelector('[data-testid="osm-credit"]')).not.toBeNull();
+    });
+
+    it("is not offered while reporting is switched off", async () => {
+      await answerRules(false);
+
+      expect(sectionEl("equipment").querySelector("dl")).not.toBeNull();
+      expect(download()).toBeNull();
+    });
+  });
+
+  it("names a licence or a data source only in the open-data download", async () => {
+    // The sources list is the backend's to say; the licence of the download is the site's own duty.
+    await answerRules(true);
+    const copy = root.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[data-testid="open-data-download"]').forEach((node) => node.remove());
+
+    expect(copy.innerHTML).not.toMatch(/CC[- ]?BY|ODbL|OpenStreetMap|data\.gov\.my/i);
   });
 });

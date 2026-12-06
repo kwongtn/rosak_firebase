@@ -22,6 +22,7 @@ import {
   finderUnit,
 } from "../../../../testing/finder-fixtures";
 import { mytInstant } from "../../../../testing/naive-myt";
+import { environment } from "../../../../environments/environment";
 import { AuthService } from "../../../core/auth/auth.service";
 import { AppFooterComponent } from "../../../shell/app-footer/app-footer.component";
 import { AppNavComponent } from "../../../shell/app-nav/app-nav.component";
@@ -395,6 +396,43 @@ describe("StationIndexPage", () => {
       expect(textOf(page.byTestId("finder-disclaimer"))).toBe(
         "Only what riders have reported. A lift with no reports may still be broken.",
       );
+    });
+
+    it("links the open-data download, its licence and one OpenStreetMap credit under the lists", async () => {
+      const page = await showing([
+        finderUnit(PASAR_SENI, {
+          code: "BROKEN_CONFIRMED",
+          openIssues: [faultIssue()],
+          asset: { id: "o1", source: "OSM" },
+        }),
+      ]);
+
+      const download = page.byTestId("open-data-download");
+      expect(download?.querySelector('[data-testid="open-data-link"]')?.getAttribute("href")).toBe(
+        `${environment.backendUrl}operation/equipment.csv`,
+      );
+      expect(download?.querySelector('[data-testid="odbl-link"]')).not.toBeNull();
+      expect(page.allByTestId("osm-credit")).toHaveLength(1);
+      await expectNoAxeViolations(page.fixture);
+    });
+
+    it("offers no download until a board has said reporting is on", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      expect(page.byTestId("open-data-download")).toBeNull();
+
+      await page.failBoard();
+      expect(page.byTestId("finder-disclaimer")).not.toBeNull();
+      expect(page.byTestId("open-data-download")).toBeNull();
+    });
+
+    it("offers no download when the board says reporting is off", async () => {
+      const page = await createPage();
+      await page.answerStations();
+      await page.answerBoard(finderBoard([BROKEN], { enabled: false }));
+      await page.answerFlag(false);
+
+      expect(page.byTestId("open-data-download")).toBeNull();
     });
 
     it("explains the states and the fixed list, with a link to the method", async () => {

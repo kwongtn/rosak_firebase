@@ -176,6 +176,17 @@ test("lists every problem and fix, with rider numbers as text and no vote button
   await expect(page.getByTestId("finder-disclaimer")).toHaveText(
     "Only what riders have reported. A lift with no reports may still be broken.",
   );
+  // The licence duties: the download, its licence, and one credit for the unit from OpenStreetMap.
+  await expect(page.getByTestId("open-data-link")).toHaveText("Download the equipment list (CSV)");
+  await expect(page.getByTestId("open-data-link")).toHaveAttribute(
+    "href",
+    "http://localhost:8000/operation/equipment.csv",
+  );
+  await expect(page.getByTestId("odbl-link")).toHaveAttribute(
+    "href",
+    "https://opendatacommons.org/licenses/odbl/1-0/",
+  );
+  await expect(page.getByTestId("osm-credit")).toHaveCount(1);
   const reads = (await recordedCalls()).filter((call) => call.operationName === "FinderBoard");
   expect(reads.map((call) => call.authKey)).toEqual([null]);
 
@@ -250,6 +261,7 @@ test("while ASSET_FAULTS is off: a short note and the way home, and no link anyw
 
   await expect(page.getByTestId("finder-off")).toHaveText("This page is not available right now.");
   await expect(page.locator("main")).not.toContainText(/lift|escalator/i);
+  await expect(page.getByTestId("open-data-download")).toHaveCount(0);
   await expect(page).toHaveTitle("MLPTF | Station");
   expect((await recordedCalls()).map((call) => call.operationName)).not.toContain("FinderBoard");
   await expectNoNewAxeViolations(page, "station finder, off", ["region"]);
@@ -343,6 +355,7 @@ for (const [width, percent] of [
       picker(page),
       ...(await page.getByTestId("finder-recent").getByRole("link").all()),
       ...(await finder.getByTestId("finder-row").all()),
+      ...(await finder.getByTestId("open-data-download").getByRole("link").all()),
     ];
     for (const target of targets) {
       expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);

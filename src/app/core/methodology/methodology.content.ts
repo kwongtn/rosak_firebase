@@ -176,6 +176,13 @@ const REVIEWED_AT_FINDER = "2026-12-06";
  */
 const REVIEWED_AT_NOTES = "2026-12-06";
 
+/**
+ * Bumped when the equipment list became an open-data download (2026-12-06): this section publishes
+ * what the file holds and what it leaves out. The licence's own name stays out of the registry: the
+ * page's download block says it. A constant of its own for the reason every one above has one.
+ */
+const REVIEWED_AT_OPEN_DATA = "2026-12-06";
+
 /** The disclaimer of spec 8.4, with the contact address once one is set. */
 const NOTES_DISCLAIMER = notesDisclaimer(environment.assetFaults.contactAddress);
 
@@ -253,7 +260,7 @@ export const METHODOLOGY_SECTIONS: MethodologySection[] = [
     body: "Riders and moderators of this site, not the operator, report whether station lifts and escalators work. The numbers below are this site's current settings, read from its server. None of them comes from a standard: treat them as starting values.",
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
-    lastReviewed: REVIEWED_AT_NOTES,
+    lastReviewed: REVIEWED_AT_OPEN_DATA,
     inProgress: false,
     backendValues: true,
   },
@@ -913,5 +920,15 @@ export const METRIC_DOCS: MetricDoc[] = [
     ownerRoute: null,
     sourceSpec: "ASSET_FAULT_TRACKING.md",
     lastReviewed: REVIEWED_AT_NOTES,
+  },
+  {
+    id: "equipment.open-data",
+    sectionId: "equipment",
+    title: "The equipment list as open data",
+    definition:
+      "While reporting is switched on, anyone can download the lifts and escalators listed on this site, units riders added included, as a CSV file. It holds facts about each machine only: no descriptions, notes, photos, reports or accounts.",
+    ownerRoute: null,
+    sourceSpec: "ASSET_FAULT_TRACKING.md",
+    lastReviewed: REVIEWED_AT_OPEN_DATA,
   },
 ];

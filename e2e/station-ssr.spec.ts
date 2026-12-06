@@ -244,7 +244,7 @@ test.describe("the server render says nothing it has not read", () => {
   });
 
   test("/methodology's HTML lists the backend's own numbers", async () => {
-    await configureMock({ AssetRules: { assetRules: SAMPLE_THRESHOLDS } });
+    await configureMock({ AssetRules: { assetRules: { ...SAMPLE_THRESHOLDS, enabled: true } } });
 
     const body = await html("/methodology");
 
@@ -252,5 +252,17 @@ test.describe("the server render says nothing it has not read", () => {
     expect(body).toContain("after reports from 3 riders");
     expect(body).toContain("17 days");
     expect(body).not.toContain("{{");
+    expect(body).toContain('href="http://localhost:8000/operation/equipment.csv"');
+    expect(body).toContain("Open Database Licence (ODbL) 1.0");
+  });
+
+  test("/methodology offers no download while reporting is switched off", async () => {
+    await configureMock({ AssetRules: { assetRules: { ...SAMPLE_THRESHOLDS, enabled: false } } });
+
+    const body = await html("/methodology");
+
+    expect(body).toContain("after reports from 3 riders");
+    expect(body).not.toContain("equipment.csv");
+    expect(body).not.toContain("openstreetmap.org/copyright");
   });
 });

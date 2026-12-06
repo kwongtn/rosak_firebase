@@ -127,7 +127,7 @@ test("takes a vote either way", async ({ page }) => {
 test("explains the tally beside the count, with the backend's own numbers", async ({ page }) => {
   await configureMock(
     unitStubs(brokenUnit(), history(), false, {
-      AssetRules: { assetRules: SAMPLE_THRESHOLDS },
+      AssetRules: { assetRules: { ...SAMPLE_THRESHOLDS, enabled: true } },
     }),
   );
   await page.goto("/station/7/unit/42");

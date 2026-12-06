@@ -8,6 +8,7 @@ import type { AssetThresholds } from "./asset-rule-tokens.util";
 export const ASSET_RULES_QUERY = gql`
   query AssetRules {
     assetRules {
+      enabled
       ridersToConfirm
       ridersToClose
       quietCloseHours
@@ -33,5 +34,6 @@ export const ASSET_RULES_QUERY = gql`
 `;
 
 export interface AssetRulesQueryData {
-  assetRules: AssetThresholds;
+  /** `enabled` is no threshold: the page offers the open-data download only while it is true. */
+  assetRules: AssetThresholds & { enabled: boolean };
 }
