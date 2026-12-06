@@ -372,9 +372,7 @@ let nextId = 0;
         </div>
       </div>
 
-      <p class="text-muted-foreground text-sm">
-        These unit details will be published as open data.
-      </p>
+      <p class="text-muted-foreground text-sm">These unit details are published as open data.</p>
 
       @if (actions.notesOpen()) {
         <app-note-field

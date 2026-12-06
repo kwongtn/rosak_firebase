@@ -601,6 +601,15 @@ describe("ReportSheetComponent: Not in this list", () => {
     h.http.expectNone(() => true);
   });
 
+  it("says the unit details are published as open data", async () => {
+    await addStep();
+
+    expect(textOf(h.byTestId("add-unit"))).toContain(
+      "These unit details are published as open data.",
+    );
+    expect(textOf(h.byTestId("add-unit"))).not.toContain("will be published");
+  });
+
   it("lets 'Not sure' clear the other floors", async () => {
     await addStep();
     await choose("add-level", "Street");
