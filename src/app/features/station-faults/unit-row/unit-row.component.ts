@@ -28,6 +28,7 @@ import {
   classWord,
   evidenceText,
   expectedBackLine,
+  isBlankNote,
   keptSendText,
   openIssue,
   spokenUnit,
@@ -56,8 +57,9 @@ const ACTION =
 
 /** An inline question that replaces the buttons until it is answered. */
 type Question =
-  // `seen`: the issue's `lastBrokenAt` when it was asked, which a moderator's answer is about.
-  | { kind: "works"; retry: PendingSend | null; seen?: string }
+  // As it was asked. `seen`: the issue's `lastBrokenAt`, which a moderator's answer is about.
+  // `noted`: with the note box of a team mark's claim.
+  | { kind: "works"; retry: PendingSend | null; seen?: string; noted?: boolean }
   | { kind: "problem" }
   | { kind: "still-broken"; pending: PendingSend };
 
@@ -165,7 +167,7 @@ let nextId = 0;
                       variant="outline"
                       class="basis-28"
                       [class]="action"
-                      (click)="closeQuestion('works')"
+                      (click)="cancelWorks()"
                       data-testid="works-no"
                     >
                       No, go back
@@ -596,16 +598,15 @@ export class UnitRowComponent {
     return state?.kind === "not-sent" ? keptSendText(state.pending) : "";
   });
 
-  /** The note box of a team mark's "works": a note moderators alone read (spec 7.4). */
+  /** A "works" sent now would be a team claim, whose note moderators alone read. */
+  private readonly takesTeamNote = computed(
+    () => this.actions.notesOpen() && this.teamMarked() && !this.issue(),
+  );
+  /** The note box of that claim (spec 7.4). Kept for a question asked with it, so a re-read does
+   *  not pull it from under the typing: "Yes" then checks it still applies. */
   protected readonly teamNote = computed(() => {
     const question = this.question();
-    return (
-      question?.kind === "works" &&
-      !question.retry &&
-      this.actions.notesOpen() &&
-      this.teamMarked() &&
-      !this.issue()
-    );
+    return question?.kind === "works" && !!question.noted && this.actions.notesOpen();
   });
   protected readonly teamKey = computed(() => draftKey("team", this.unit().asset.id));
 
@@ -680,12 +681,24 @@ export class UnitRowComponent {
 
   /** A showing of the "works" question: what it is about is captured as it appears. */
   private worksNow(): Question {
-    return { kind: "works", retry: null, seen: this.issue()?.lastBrokenAt };
+    return {
+      kind: "works",
+      retry: null,
+      seen: this.issue()?.lastBrokenAt,
+      noted: this.takesTeamNote(),
+    };
   }
 
   protected confirmWorks(withNote = true): void {
     const question = this.question();
     if (question?.kind !== "works") return;
+    // A typed note the claim can no longer take: nothing goes without it unless the rider says so.
+    if (withNote && this.keepLostNote()) {
+      this.closeQuestion("works");
+      this.actions.sayNoteNotSent(this.unit().asset.id);
+      this.showAnswer();
+      return;
+    }
     // The key is made at this tap (the one that sends), or reused from the send being retried.
     const retry = question.retry;
     const note = this.teamNote() ? this.actions.noteToSend(this.teamKey(), withNote) : undefined;
@@ -694,6 +707,22 @@ export class UnitRowComponent {
       const draft = this.actions.worksDraft(this.unit(), note, question.seen);
       this.track(this.actions.send(draft), "WORKS");
     } else if (this.isCurrent(retry)) this.track(this.actions.retry(retry), "WORKS");
+  }
+
+  protected cancelWorks(): void {
+    this.keepLostNote();
+    this.closeQuestion("works");
+  }
+
+  /** A re-read can take the team claim from under its filled box. The text is then marked unsent,
+   *  so it stays on the row to be read. `false` when there is nothing to lose. */
+  private keepLostNote(): boolean {
+    const question = this.question();
+    if (question?.kind !== "works" || !question.noted || this.takesTeamNote()) return false;
+    const text = this.actions.drafts.text(this.teamKey());
+    if (isBlankNote(text)) return false;
+    this.actions.drafts.keep(this.teamKey(), text);
+    return true;
   }
 
   protected confirmStillBroken(): void {
@@ -762,9 +791,10 @@ export class UnitRowComponent {
       // The re-read after a send can drop this row (the unit is gone): emitting then only warns.
       if (this.destroyRef.destroyed) return;
       if (result) this.sent.emit({ kind, result });
-      // A team mark's note was refused: ask again, with the text still in its box.
+      // A team mark's note was refused: ask again, with the text still in its box. Not once an issue
+      // is open: the box would be gone, so the text is shown as not sent instead.
       const refused = result?.error === "NOTE_REJECTED" || result?.error === "NOTE_HELD";
-      if (refused && kind === "WORKS" && this.teamMarked()) {
+      if (refused && kind === "WORKS" && this.teamMarked() && !this.issue()) {
         this.question.set(this.worksNow());
       }
       this.afterNote();

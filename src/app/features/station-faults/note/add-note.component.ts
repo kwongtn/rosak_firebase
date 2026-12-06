@@ -25,8 +25,9 @@ let nextId = 0;
 /**
  * **Add a note** to the viewer's own claim, wherever the server says one can be added
  * (`viewerCanAddNote`): right after a vote, on the row it was made on, and on the sheet's Sent
- * step. A note a report did not save is offered here too, with its text. Answers show on the
- * unit's status line. Nothing shows while notes are closed.
+ * step. A note a send did not save is shown here too, with its text: in the form when the claim
+ * takes it, else as not sent. Answers show on the unit's status line. Nothing shows while notes
+ * are closed.
  */
 @Component({
   selector: "app-add-note",
@@ -88,17 +89,27 @@ let nextId = 0;
             Add a note
           </button>
         }
-      } @else if (leftover(); as leftover) {
+      }
+      @for (leftover of leftovers(); track leftover.key) {
         <div class="flex max-w-lg flex-col gap-2" data-testid="note-unsaved">
-          <p class="text-base font-medium">Your note has not been sent.</p>
-          <p class="text-base wrap-anywhere whitespace-pre-line">{{ leftover.text }}</p>
+          <p class="text-base font-medium">
+            {{
+              leftover.toModerators
+                ? "Your note to the moderators has not been sent."
+                : "Your note has not been sent."
+            }}
+          </p>
+          <p [id]="leftover.textId" class="text-base wrap-anywhere whitespace-pre-line">
+            {{ leftover.text }}
+          </p>
           <button
             hlmBtn
             size="xl"
             variant="outline"
             class="self-start"
             [attr.aria-label]="'Discard note, ' + spoken()"
-            (click)="actions.drafts.clear(leftover.key)"
+            [attr.aria-describedby]="leftover.textId"
+            (click)="discard(leftover.key)"
             data-testid="discard-note"
           >
             Discard note
@@ -150,13 +161,23 @@ export class AddNoteComponent {
   protected readonly draft = computed(() => this.actions.drafts.text(this.key()));
   protected readonly unsaved = computed(() => this.actions.drafts.isUnsaved(this.key()));
   protected readonly formOpen = computed(() => this.opened() || this.unsaved());
-  /** A note not taken, with no claim left to add it to: shown, so it can be copied or dropped. */
-  protected readonly leftover = computed(() => {
-    for (const box of ["add", "add-team"] as const) {
-      const key = draftKey(box, this.unit().asset.id);
-      if (this.actions.drafts.isUnsaved(key)) return { key, text: this.actions.drafts.text(key) };
-    }
-    return null;
+  /** Notes not taken that no box on screen holds: shown, so they can be copied or dropped. A team
+   *  claim's note stays apart, never put into a box everyone reads. */
+  protected readonly leftovers = computed(() => {
+    const unit = this.unit();
+    const inForm = this.target() ? this.key() : null;
+    // The team mark's own box offers its text again, while that question can still be asked.
+    const asked = unit.code === "TEAM_MAINTENANCE" && !openIssue(unit) && unit.viewerCanSayWorks;
+    return (["team", "add", "add-team"] as const)
+      .filter((box) => box !== "team" || !asked)
+      .map((box) => ({ box, key: draftKey(box, unit.asset.id) }))
+      .filter(({ key }) => key !== inForm && this.actions.drafts.isUnsaved(key))
+      .map(({ box, key }) => ({
+        key,
+        textId: `${this.fieldId}-${box}`,
+        text: this.actions.drafts.text(key),
+        toModerators: box !== "add",
+      }));
   });
   protected readonly spoken = computed(() => spokenUnit(this.unit().asset));
   protected readonly busy = computed(() => {
@@ -180,6 +201,12 @@ export class AddNoteComponent {
     this.opened.set(false);
     this.error.set(null);
     afterNextRender(() => this.addButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** The block goes with its text, and the button that had focus with it. */
+  protected discard(key: string): void {
+    this.actions.drafts.clear(key);
+    this.done.emit();
   }
 
   protected send(entryId: string): void {

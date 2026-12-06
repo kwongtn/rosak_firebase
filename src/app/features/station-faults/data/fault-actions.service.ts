@@ -112,6 +112,8 @@ export interface NoteActionAnswer {
   text: string;
 }
 
+/** A team claim's note that went nowhere; the text itself is shown on the row. */
+const NOTE_LEFT = `${FAULT_TEXT.changed} ${FAULT_TEXT.noteLeft}`;
 /** How long a write may take before it counts as not sent (a dead link never answers). */
 const SEND_TIMEOUT_MS = 20_000;
 /** How long to wait for the session after the sign-in popup returned a user. */
@@ -381,6 +383,15 @@ export class FaultActionsService {
     }
     const note = this.drafts.text(key);
     return isBlankNote(note) ? undefined : note;
+  }
+
+  /** Nothing was sent: the claim could no longer take the typed note. Said on the row, unless a
+   *  send there is still waiting, whose words and buttons stay. */
+  sayNoteNotSent(unitKey: string): void {
+    const kind = this.rowState(unitKey)?.kind;
+    if (!kind || kind === "message") {
+      this.setRow(unitKey, { kind: "message", text: NOTE_LEFT });
+    }
   }
 
   /** The unit's last send was refused because a note of this account was hidden. */
@@ -823,7 +834,9 @@ export class FaultActionsService {
     result: AssetReportResult,
     earlierAt: string | null,
   ): string {
-    if (result.error) return this.errorText(result);
+    // "Changed" to a team claim: its box is gone with the claim, so say the note did not go.
+    const lost = result.error === "CHANGED" && draft.kind === "WORKS" && draft.input.note;
+    if (result.error) return lost ? NOTE_LEFT : this.errorText(result);
     if (!result.outcome) return FAULT_TEXT.changed;
     // A moderator's claim on the open issue confirms it, or closes it, at once (spec 7.10).
     const onIssue = "issueId" in draft.input && draft.input.issueId !== undefined;

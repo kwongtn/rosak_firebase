@@ -412,6 +412,7 @@ export const FAULT_TEXT = {
   noteToModerators: "Your note is sent to the moderators.",
   noteHasOne: "That report already has a note.",
   noteNotSent: "Not sent. Check your connection and send the note again.",
+  noteLeft: "Your note was not sent.",
   noteEmpty: "Write a note first.",
   flagQuestion: "Why are you flagging this note?",
   flagChoose: "Choose why first.",

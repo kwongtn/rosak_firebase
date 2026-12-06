@@ -16,6 +16,7 @@ import {
   type Harness,
 } from "../../../../testing/fault-harness";
 import type { FaultRules, UnitStatus } from "../data/fault.queries";
+import { PENDING_SEND_KEY } from "../data/pending-send.util";
 
 const NOW = new Date("2026-12-04T19:00:00+08:00");
 const ON: FaultRules = { ...RULES, notesEnabled: true, noteMaxLength: 200 };
@@ -388,6 +389,162 @@ describe("a note on a team-marked unit's 'It works now'", () => {
     expect(textOf(inRow("a3", "unit-status-line"))).toContain("Send without a note.");
     await h.click(inRow("a3", "works-without-note"));
     expect(sent("ReportAssetWorking")).not.toHaveProperty("note");
+  });
+});
+
+describe("a note for moderators that the claim can no longer take", () => {
+  const NOT_SENT = "This changed. Check again. Your note was not sent.";
+  /** A "broken" has landed on the team-marked lift: a "works" now is a vote on that issue. */
+  const markedAndBroken = unitStatus({
+    ...markedLift,
+    openIssues: [faultIssue({ id: "i3" })],
+    viewerCanSayBroken: true,
+  });
+  const answered = (error: "CHANGED" | "NOTE_HELD") => ({
+    data: { reportAssetWorking: result({ outcome: null, error, entryId: null }) },
+  });
+
+  async function typed(): Promise<void> {
+    await open();
+    await h.click(inRow("a3", "vote-works"));
+    await type(inRow("a3", "note-input"), "Saw it running");
+  }
+
+  async function reread(a3: UnitStatus, next = rules): Promise<void> {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await h.settle();
+    await refreshed([brokenLift, quietLift, a3], next);
+  }
+
+  /** The text, shown as not sent, with no box that everyone would read it from. */
+  function expectKept(): void {
+    const kept = textOf(inRow("a3", "note-unsaved"));
+    expect(kept).toContain("Your note to the moderators has not been sent.");
+    expect(kept).toContain("Saw it running");
+    expect(inRow("a3", "note-input")).toBeNull();
+  }
+
+  it("is shown as not sent when the server refuses the claim: an issue had opened", async () => {
+    await typed();
+    await h.click(inRow("a3", "works-yes"));
+    const write = h.expectOp("ReportAssetWorking");
+    expect(write.request.body.variables.input).not.toHaveProperty("issueId");
+    write.flush(answered("CHANGED"));
+    await h.settle();
+    // The rider has an earlier claim on that issue, which can take a note for everyone.
+    const mine = { ...MINE, viewerCanAddNote: true };
+    await refreshed([
+      brokenLift,
+      quietLift,
+      unitStatus({
+        ...markedAndBroken,
+        myLastEntry: mine,
+        openIssues: [faultIssue({ id: "i3", mySide: "BROKEN", myLastEntry: mine })],
+      }),
+    ]);
+
+    expect(textOf(inRow("a3", "unit-status-line"))).toBe(NOT_SENT);
+    expectKept();
+    await expectNoAxeViolations(h.fixture);
+
+    // The box for everyone opens empty, and the words for moderators stay apart from it.
+    await h.click(inRow("a3", "add-note"));
+    expect((inRow("a3", "note-input") as HTMLTextAreaElement).value).toBe("");
+    expect(textOf(inRow("a3", "note-unsaved"))).toContain("Saw it running");
+
+    const discard = inRow("a3", "discard-note")!;
+    discard.focus();
+    await h.click(discard);
+    expect(inRow("a3", "note-unsaved")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("is shown as not sent when a kept 'Not sent' claim is refused on Retry", async () => {
+    const pending = {
+      kind: "WORKS",
+      stationId: "7",
+      unitKey: "a3",
+      unitText: "lift Ticket level to platform 4",
+      assetType: "LIFT",
+      tappedAt: NOW.getTime() - 600_000,
+      input: {
+        assetId: "a3",
+        note: "Saw it running",
+        clientKey: "11111111-1111-4111-8111-111111111111",
+      },
+    };
+    localStorage.setItem(PENDING_SEND_KEY, JSON.stringify({ u1: { "7/a3": pending } }));
+    await open([markedAndBroken]);
+    await h.click(inRow("a3", "retry"));
+    await h.click(inRow("a3", "works-yes"));
+    const write = h.expectOp("ReportAssetWorking");
+    expect(write.request.body.variables.input).toEqual(pending.input);
+    write.flush(answered("CHANGED"));
+    await h.settle();
+    await refreshed([markedAndBroken]);
+
+    expect(textOf(inRow("a3", "unit-status-line"))).toBe(NOT_SENT);
+    expectKept();
+    expect(localStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+  });
+
+  it.each([
+    ["an issue opens", markedAndBroken],
+    ["the team mark is cleared", unitStatus({ asset: markedLift.asset })],
+  ])("is not left out of the claim: nothing is sent when %s before 'Yes'", async (_, a3) => {
+    await typed();
+    await reread(a3);
+    // Not pulled from under the typing.
+    expect((inRow("a3", "note-input") as HTMLTextAreaElement).value).toBe("Saw it running");
+
+    await h.click(inRow("a3", "works-yes"));
+    h.http.expectNone(() => true);
+    expect(inRow("a3", "works-question")).toBeNull();
+    expect(textOf(inRow("a3", "unit-status-line"))).toBe(NOT_SENT);
+    expectKept();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("is not sent, and is not shown, when notes are switched off before 'Yes'", async () => {
+    await typed();
+    await reread(markedLift, { ...ON, notesEnabled: false });
+    expect(inRow("a3", "note-input")).toBeNull();
+    await h.click(inRow("a3", "works-yes"));
+
+    h.http.expectNone(() => true);
+    expect(textOf(inRow("a3", "unit-status-line"))).toBe(NOT_SENT);
+    expect(textOf(row("a3"))).not.toContain("Saw it running");
+  });
+
+  it("is still shown after 'No, go back' once the box would not come back", async () => {
+    await typed();
+    await reread(markedAndBroken);
+    await h.click(inRow("a3", "works-no"));
+
+    expectKept();
+    h.http.expectNone(() => true);
+  });
+
+  it("does not hold back a claim with nothing typed", async () => {
+    await open();
+    await h.click(inRow("a3", "vote-works"));
+    await reread(markedAndBroken);
+    await h.click(inRow("a3", "works-yes"));
+
+    const input = sent("ReportAssetWorking");
+    expect(input).toMatchObject({ assetId: "a3", issueId: "i3" });
+    expect(input).not.toHaveProperty("note");
+  });
+
+  it("is not asked about again once refused with an issue open: it is shown instead", async () => {
+    await typed();
+    await h.click(inRow("a3", "works-yes"));
+    h.expectOp("ReportAssetWorking").flush(answered("NOTE_HELD"));
+    await h.settle();
+    await refreshed([brokenLift, quietLift, markedAndBroken]);
+
+    expect(inRow("a3", "works-question")).toBeNull();
+    expectKept();
   });
 });
 
